@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# epic-qa-gate skill installation: for Claude Code, OpenAI Codex and OpenCode.
+# devflow skill installation: for Claude Code, OpenAI Codex and OpenCode.
+# The skill bundles the kit skeleton; use it in a project with `/devflow init` and `/devflow update`.
 #
 # Usage:
 #   ./install-skill.sh                         user level, install for all three tools
@@ -7,22 +8,24 @@
 #   ./install-skill.sh -t codex,opencode       multiple targets
 #   ./install-skill.sh -s project -p ~/project   install inside a project
 #   ./install-skill.sh --link                  create a symlink instead of copying
-#   ./install-skill.sh --init ~/project       copy the directive skeleton (AGENTS.md, docs, scripts, plan, logs) into a project
+#   ./install-skill.sh --init ~/project       shortcut for `devflow.sh init` on a project (without an AI tool)
 #   ./install-skill.sh --uninstall             remove the installation
 #   ./install-skill.sh --dry-run               show what would be done, do nothing
 #
 # Target folders (per the tools' documentation; override with the environment variable if different):
-#   Claude Code  user: ~/.claude/skills            project: <proje>/.claude/skills      (CLAUDE_SKILLS_DIR)
-#   Codex        user: ~/.agents/skills            project: <proje>/.agents/skills      (CODEX_SKILLS_DIR)
-#   OpenCode     user: ~/.config/opencode/skills   project: <proje>/.opencode/skills    (OPENCODE_SKILLS_DIR)
+#   Claude Code  user: ~/.claude/skills            project: <project>/.claude/skills      (CLAUDE_SKILLS_DIR)
+#   Codex        user: ~/.agents/skills            project: <project>/.agents/skills      (CODEX_SKILLS_DIR)
+#   OpenCode     user: ~/.config/opencode/skills   project: <project>/.opencode/skills    (OPENCODE_SKILLS_DIR)
 set -euo pipefail
 
-SKILL="epic-qa-gate"
+SKILL="devflow"
+OLD_SKILL="epic-qa-gate"
+KIT_ITEMS="AGENTS.md CLAUDE.md docs scripts plan logs .github .claude .gitignore VERSION"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="$HERE/skills/$SKILL"
 TARGETS="all"; SCOPE="user"; PROJECT_DIR="$PWD"; MODE="copy"; DRY=0; UNINSTALL=0; INIT_DIR=""
 
-usage() { sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 die() { echo "Error: $*" >&2; exit 1; }
 do_cmd() { if [ "$DRY" = 1 ]; then echo "[dry-run] $*"; else "$@"; fi; }
 
@@ -55,20 +58,10 @@ dest_for() {
   esac
 }
 
-# --- skeleton copy ---
+# --- skeleton copy (no AI tool needed) ---
 if [ -n "$INIT_DIR" ]; then
   [ -d "$INIT_DIR" ] || die "directory not found: $INIT_DIR"
-  for item in AGENTS.md CLAUDE.md docs scripts plan logs .github .claude .gitignore; do
-    if [ -e "$INIT_DIR/$item" ]; then
-      echo "SKIPPED (already exists): $INIT_DIR/$item"
-    else
-      do_cmd cp -R "$HERE/$item" "$INIT_DIR/$item"
-      echo "copied: $INIT_DIR/$item"
-    fi
-  done
-  do_cmd mkdir -p "$INIT_DIR/skills"
-  if [ ! -e "$INIT_DIR/skills/$SKILL" ]; then do_cmd cp -R "$SRC" "$INIT_DIR/skills/$SKILL"; echo "copied: $INIT_DIR/skills/$SKILL"; fi
-  echo "Next step: fill in $INIT_DIR/scripts/qa.conf for your project."
+  do_cmd "$SRC/scripts/devflow.sh" init --project "$INIT_DIR"
   exit 0
 fi
 
@@ -78,6 +71,7 @@ IFS=',' read -r -a LIST <<< "$TARGETS"
 for t in "${LIST[@]}"; do
   base="$(dest_for "$t")"
   target="$base/$SKILL"
+  if [ -e "$base/$OLD_SKILL" ] || [ -L "$base/$OLD_SKILL" ]; then do_cmd rm -rf "$base/$OLD_SKILL"; echo "[$t] removed old skill: $base/$OLD_SKILL"; fi
   if [ "$UNINSTALL" = 1 ]; then
     if [ -e "$target" ] || [ -L "$target" ]; then do_cmd rm -rf "$target"; echo "[$t] removed: $target"; else echo "[$t] not installed: $target"; fi
     continue
@@ -90,7 +84,15 @@ for t in "${LIST[@]}"; do
   if [ "$MODE" = "link" ]; then
     do_cmd ln -s "$SRC" "$target"; echo "[$t] linked: $target -> $SRC"
   else
-    do_cmd cp -R "$SRC" "$target"; echo "[$t] copied: $target"
+    do_cmd cp -R "$SRC" "$target"
+    do_cmd mkdir -p "$target/kit"
+    for item in $KIT_ITEMS; do do_cmd cp -R "$HERE/$item" "$target/kit/$item"; done
+    # Drop local noise and the maintainer's own runtime data from the bundle.
+    do_cmd rm -rf "$target/kit/.claude/worktrees" "$target/kit/.claude/settings.local.json" "$target/kit/logs/qa" "$target/kit/plan/epics"
+    do_cmd mkdir -p "$target/kit/logs/qa" "$target/kit/plan/epics"
+    do_cmd touch "$target/kit/logs/.gitkeep" "$target/kit/logs/qa/.gitkeep" "$target/kit/plan/epics/.gitkeep"
+    do_cmd find "$target/kit" -name .DS_Store -delete
+    echo "[$t] copied: $target (with kit skeleton)"
   fi
 done
 
@@ -98,5 +100,5 @@ if [ "$UNINSTALL" = 0 ]; then
   echo
   echo "Done. Restart the tool or open a new session. Skill name: $SKILL"
   echo "Note: Codex and OpenCode read AGENTS.md in the project root; Claude Code reads CLAUDE.md (which contains @AGENTS.md)."
-  echo "To add the directive skeleton to a project: $0 --init <project-dir>"
+  echo "In a project, run: /devflow init   (later: /devflow update)"
 fi

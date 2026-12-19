@@ -3,7 +3,8 @@
 #   scripts/cleanup.sh            only LISTS (default, deletes nothing)
 #   scripts/cleanup.sh --apply    deletes the listed items
 # Deleted (only these):
-#   1. local feature/* and hotfix/* branches merged into develop
+#   1. local feature/* and hotfix/* branches merged into develop (or main if there is no develop),
+#      or whose remote branch is gone (squash-merged and deleted on the remote)
 #   2. Finished frozen QA copies (../.qa-worktrees/*) and stale worktree records
 #   3. Tracking branches whose remote branch was deleted (git fetch --prune)
 #   4. TEMP_PATHS and TEMP_DOCKER_IMAGES in qa.conf (only those named there)
@@ -16,10 +17,19 @@ say() { echo "$@"; }
 run() { if [ "$APPLY" = 1 ]; then "$@"; fi; }
 
 cur=$(git rev-parse --abbrev-ref HEAD)
-say "== Merged local branches =="
-for b in $(git branch --merged develop --format='%(refname:short)' | grep -E '^(feature|hotfix)/' ); do
+BASE=develop; git show-ref --verify --quiet refs/heads/develop || BASE=main
+say "== Merged local branches (base: $BASE) =="
+if [ "$APPLY" = 1 ] && git remote | grep -q .; then git fetch --prune >/dev/null 2>&1; fi
+merged=$(git branch --merged "$BASE" --format='%(refname:short)' 2>/dev/null | grep -E '^(feature|hotfix)/' || true)
+gone=$(git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads | awk '$2=="[gone]"{print $1}' | grep -E '^(feature|hotfix)/' || true)
+for b in $merged; do
   [ "$b" = "$cur" ] && { say "  (skipped, current branch) $b"; continue; }
   say "  branch: $b"; run git branch -d "$b"
+done
+for b in $gone; do
+  echo "$merged" | grep -qx "$b" && continue
+  [ "$b" = "$cur" ] && { say "  (skipped, current branch) $b"; continue; }
+  say "  branch (remote gone, squash-merged): $b"; run git branch -D "$b"
 done
 
 say "== QA worktrees =="

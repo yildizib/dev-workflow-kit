@@ -25,10 +25,27 @@ if re.search(r"git\s+push\b[^|;&]*(--force|--force-with-lease|\s-f(\s|$))", comm
     block("force push is forbidden.")
 if re.search(r"git\s+push\b[^|;&]*[\s:/](main|develop)(\s|$)", command):
     block("no direct push to main/develop; use a PR.")
-if re.search(r"git\s+(commit|merge|rebase|cherry-pick)\b", command):
+GUARDED_SUBCOMMANDS = {"commit", "merge", "rebase", "cherry-pick"}
+GIT_SUBCOMMAND = re.compile(r"^\s*git(?:\s+-[cC]\s+\S+)*\s+([a-z][a-z-]*)")
+
+
+def runs_guarded_subcommand(cmd):
+    """True if any command segment is `git <commit|merge|rebase|cherry-pick>`.
+    Matching the subcommand exactly keeps `git merge-base` and text inside messages from triggering."""
+    for segment in re.split(r"&&|\|\||;|\||\n", cmd):
+        m = GIT_SUBCOMMAND.match(segment)
+        if m and m.group(1) in GUARDED_SUBCOMMANDS:
+            return True
+    return False
+
+
+if runs_guarded_subcommand(command):
+    # Ask git about the directory the command runs in (a worktree can be on another branch
+    # than the directory the hook was started from).
+    cwd = data.get("cwd") or None
     try:
         branch = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"],
-                             capture_output=True, text=True).stdout.strip()
+                                capture_output=True, text=True, cwd=cwd).stdout.strip()
     except OSError:
         branch = ""
     if branch in ("main", "develop"):

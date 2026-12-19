@@ -18,7 +18,7 @@ It tries to solve three problems:
 |---|---|
 | Entry file for AI assistants and developers | `AGENTS.md` (`CLAUDE.md` just imports it) |
 | Directives | `docs/`: git workflow, planning and tracking, issue writing, session handoff, QA standard, test structure, bug fixing, security, ADRs |
-| Installable skill (epic QA gate) | `skills/epic-qa-gate/SKILL.md`, installer: `install-skill.sh` (Claude Code, Codex, OpenCode) |
+| Installable skill (`/devflow init`, `update`, `gate`) | `skills/devflow/`, installer: `install-skill.sh` (Claude Code, Codex, OpenCode); epic QA gate directive: `docs/qa/epic-qa-gate.md` |
 | Scripts | `scripts/`: quick layer, full QA on a frozen copy, evidence and audit (`verify.py`), git hooks, post-merge cleanup |
 | Templates | `plan/_templates/`, `.github/` issue and PR templates |
 | Claude Code guard | `.claude/settings.json` (asks before push/PR/issue/tag, blocks `--no-verify` and force push) |
@@ -33,13 +33,19 @@ It tries to solve three problems:
 
 ## Quick start
 
+Install the `devflow` skill once (it bundles the kit), then use it in any project:
+
 ```
-./install-skill.sh --init ~/my-project   # copy the scaffold and install the skill into a project
-cd ~/my-project
-scripts/install-hooks.sh                     # enable git hooks (once)
-# fill scripts/qa.conf and the "Project profile" in AGENTS.md
-python3 scripts/verify.py audit       # audit the plan files
+./install-skill.sh                 # once, from this repository
+# then, in your AI tool, inside a project:
+/devflow init                      # add the skeleton, install git hooks, fill qa.conf and the Project profile
+/devflow update                    # later: bring the project up to the installed kit version (dry run first)
+/devflow gate                      # run the layered QA / epic closing gate
 ```
+
+Without an AI tool: `./install-skill.sh --init ~/my-project`, then fill `scripts/qa.conf` and the "Project profile" in `AGENTS.md`. Check the plan with `python3 scripts/verify.py audit`.
+
+`update` replaces kit files you have not changed, adds new ones, and writes `<file>.new` for files you changed. It never touches `scripts/qa.conf`, `plan/` or `logs/`. The state is kept in `.devflow/` (commit it).
 
 See the sections below for install options and commands.
 
@@ -101,9 +107,9 @@ Conversation may be in your language, but everything written to the repo is Engl
 2. **"Bitti" demenin kanıtı.** Kabul kriterleri kimlik taşır (`E01-C1`); kanıt tablosunu asistan değil test koşusu doldurur. Otomatik test edilemeyen kriterler için betik sana evet/hayır sorar.
 3. **Kuralların gerçekten uygulanması.** Kurallar yalnızca yazılı bırakılmaz; git hook'ları, Claude Code koruması ve denetim betiğiyle zorlanır.
 
-**İçerik:** yönergeler (`docs/`), giriş dosyası (`AGENTS.md`), kurulabilir skill (`skills/epic-qa-gate`), betikler (`scripts/`), plan ve GitHub şablonları, Claude Code koruması (`.claude/settings.json`).
+**İçerik:** yönergeler (`docs/`), giriş dosyası (`AGENTS.md`), kurulabilir skill (`skills/devflow`; `/devflow init`, `update`, `gate`), betikler (`scripts/`), plan ve GitHub şablonları, Claude Code koruması (`.claude/settings.json`).
 
-**Hızlı başlangıç:** yukarıdaki *Quick start* ve *Skill installation* bölümlerindeki komutlar aynen geçerlidir. Kurulumdan sonra `scripts/qa.conf` ve `AGENTS.md` içindeki "Proje profili" doldurulur, `scripts/install-hooks.sh` bir kez çalıştırılır.
+**Hızlı başlangıç:** `./install-skill.sh` ile skill bir kez kurulur; sonra her projede `/devflow init` iskeleti ekler, git hook'larını açar ve `qa.conf` ile "Proje profili"ni doldurur. `/devflow update` projeyi kurulu kit sürümüne getirir: değiştirmediğin dosyaları yeniler, değiştirdiklerin için `<dosya>.new` yazar. Ayrıntı için yukarıdaki *Quick start* bölümüne bak.
 
 **Durum (dürüst not):** Mekanik parçalar küçük deneme projelerinde sınandı; 20 iterasyonluk denemede tohumlanmış 11 hatanın 11'i yakalandı, ancak bu bir oyuncak proje olduğundan gerçek projeyi kanıtlamaz. `gh`/`glab` komutları belgelerden yazıldı; mobil bölümü ve araçların skill'i gerçekten yüklemesi denenmedi. Denetim kapısı yalnızca dosyalardaki izlere bakar: "yazdığımız kurallar uygulandı mı" sorusunu cevaplar, "yazılım doğru mu" sorusunu değil.
 

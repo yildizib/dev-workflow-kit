@@ -1,6 +1,6 @@
 # Test structure: layers, scenarios, speed and coverage
 
-This guideline works together with the [General QA standard](general-qa-standard.md) and [Epic QA Gate](../../skills/epic-qa-gate/SKILL.md). They answer *when*; this guideline answers *which tests and how many*.
+This guideline works together with the [General QA standard](general-qa-standard.md) and [Epic QA Gate](epic-qa-gate.md). They answer *when*; this guideline answers *which tests and how many*.
 
 ## 1. Layers (pyramid)
 

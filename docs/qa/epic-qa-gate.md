@@ -1,15 +1,10 @@
----
-name: epic-qa-gate
-description: Layered QA and epic closing gate. Runs quick tests during development, the contract test when a sub-task finishes, and full QA in the background when an epic finishes; closes the epic if full QA is green. Use when planning epics/sub-tasks, when finishing a sub-task or an epic, or when told "run QA" or "close the epic".
----
-
 # Epic QA Gate
 
 Goal: move fast without compromising quality. Heavy tests run at the right point, not at every step.
 
-> For test layers, scenarios, speed and the coverage threshold: [Test structure](../../docs/qa/test-structure.md).
+> For test layers, scenarios, speed and the coverage threshold: [Test structure](test-structure.md).
 
-> This guideline is used together with the **General QA Standard**, which describes the daily working rules ([General QA standard](../../docs/qa/general-qa-standard.md)). The general standard applies to every change; this guideline applies to the epic gate.
+> This guideline is used together with the **General QA Standard**, which describes the daily working rules ([General QA standard](general-qa-standard.md)). The general standard applies to every change; this guideline applies to the epic gate.
 
 ## Three layers
 
@@ -76,7 +71,7 @@ Two more steps enter the epic gate in mobile apps. This section has not yet been
 At the very start of the project, set up a single thin end-to-end flow and run it at the end of every epic. Example: the app opens -> a message is sent -> the server receives it -> it appears on the other device. It must not take minutes. The same line is extended in every epic.
 
 ## Trial result (20 iterations, 11 seeded bugs)
-Tried on a small example project: 11 of 11 bugs were caught, 0 escaped. 4 were caught in the quick layer (unused import, mock drift, fixed nonce, TTL unit error), 7 at the epic gate. Those caught at the epic gate surfaced 0-4 iterations late. Most of these 7 bugs could have been caught in the quick layer by the cheap tests above; that is why the classification-by-cost rule was added. Details: [Trial results](../../docs/qa/trial-results.md).
+Tried on a small example project: 11 of 11 bugs were caught, 0 escaped. 4 were caught in the quick layer (unused import, mock drift, fixed nonce, TTL unit error), 7 at the epic gate. Those caught at the epic gate surfaced 0-4 iterations late. Most of these 7 bugs could have been caught in the quick layer by the cheap tests above; that is why the classification-by-cost rule was added. Details: [Trial results](trial-results.md).
 
 ## Definition of done
 Write it at the start of every project: "If these N scenarios work, the first release is complete." Perfectionist QA must not stop the project from finishing; if the first-release criteria are green, ship, and leave the rest to later epics.

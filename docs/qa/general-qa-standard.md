@@ -2,7 +2,7 @@
 
 This guideline applies to every development change. Goal: never skip the fast, cheap checks on any change, and run the heavy tests at the right place (at the end of an epic).
 
-**Link to full QA:** the heavy, epic-level test process is described in the [Epic QA Gate guideline](../../skills/epic-qa-gate/SKILL.md). This standard and that guideline work together: this standard governs every change, that guideline governs epic closure.
+**Link to full QA:** the heavy, epic-level test process is described in the [Epic QA Gate guideline](epic-qa-gate.md). This standard and that guideline work together: this standard governs every change, that guideline governs epic closure.
 
 ## 1. What to do on every change (in order)
 
@@ -23,7 +23,7 @@ When both conditions hold, the sub-task is done.
 
 ## 3. When an epic is finished
 
-When an epic is finished, full QA runs. For details, commands, code freezing and the run-in-background rule, see the [Epic QA Gate guideline](../../skills/epic-qa-gate/SKILL.md). Summary:
+When an epic is finished, full QA runs. For details, commands, code freezing and the run-in-background rule, see the [Epic QA Gate guideline](epic-qa-gate.md). Summary:
 
 - Full build, all unit and integration tests, regression, functional tests of all screens.
 - Verification in the database of data entered on screen.

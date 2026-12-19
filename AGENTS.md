@@ -8,7 +8,7 @@ Details live under `docs/`; when starting a relevant task, read the relevant fil
 
 1. **Do not open a branch without an issue.** Never commit directly to `main` or `develop`. Branch name: `feature/<issue-no>/<short-description>`. Every change goes to `develop` via a PR. Details: [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md)
 2. **On every change:** static check, format, cleanup of unused imports, re-evaluation of affected places, targeted tests for the change and its effects. Not a full build or full test run. Details: [docs/qa/general-qa-standard.md](docs/qa/general-qa-standard.md)
-3. **When a sub-task is done:** quick layer and contract test green. **When an epic is done:** the code is tagged and the full QA runs in the background on a frozen copy; if green, the epic closes. Details: [skills/epic-qa-gate/SKILL.md](skills/epic-qa-gate/SKILL.md)
+3. **When a sub-task is done:** quick layer and contract test green. **When an epic is done:** the code is tagged and the full QA runs in the background on a frozen copy; if green, the epic closes. Details: [docs/qa/epic-qa-gate.md](docs/qa/epic-qa-gate.md)
 4. **Every issue** contains a goal, testable acceptance criteria, and out of scope. Details: [docs/workflow/issue-writing.md](docs/workflow/issue-writing.md)
 5. **The plan lives in local files** (the `plan/` folder); GitHub issues mirror it. The assistant updates task files itself; **the script generates the verification file** (`scripts/verify.py`), the assistant or developer never writes it by hand. Acceptance criteria carry an ID such as `E01-C1`, and the proving test carries the ID in its name. If there is an EMPTY or RED verification row, the epic does not close (gate: `verify.py close`). Details: [docs/workflow/planning-and-tracking.md](docs/workflow/planning-and-tracking.md)
 6. **Bug fixes start with a test:** first a red test that reproduces the bug, then the fix. Details: [docs/qa/bug-fixing.md](docs/qa/bug-fixing.md)
@@ -34,7 +34,7 @@ The following affect the remote system or are hard to undo. Do not do them unles
 | You are writing an issue or defining a sub-task | docs/workflow/issue-writing.md |
 | You are opening a branch, committing, opening a PR, cutting a release | docs/workflow/git-workflow.md |
 | You are changing code | docs/qa/general-qa-standard.md |
-| You are closing a sub-task or an epic | skills/epic-qa-gate/SKILL.md |
+| You are closing a sub-task or an epic | docs/qa/epic-qa-gate.md |
 | The topic involves keys, tokens, dependencies, or giving data to the assistant | docs/security/security.md |
 | You are making a significant technology or structure choice, or looking for an old decision | docs/architecture/decision-records.md |
 | You are writing tests, or the topic is scenarios, coverage, or test speed | docs/qa/test-structure.md |
@@ -69,5 +69,5 @@ Definition of done for the first release (N scenarios):
 - If you use Claude Code, write a single line in the project root's `CLAUDE.md`: `@AGENTS.md`. That way the same entry file is used.
 - Remote operations use the `gh` CLI on GitHub and the `glab` CLI on GitLab (details: docs/workflow/git-workflow.md, section 0).
 - **Enforcement layer:** compliance with the rules is not left to the guidelines alone. `scripts/install-hooks.sh` enables the git hooks (no commit or push to main/develop, branch name, issue number in the commit message, secret scan). `.claude/settings.json` blocks the hook-skipping flag and force push in Claude Code, and asks you on push/PR/issue/tag steps. `python3 scripts/verify.py audit` audits the plan.
-- Skill installation: `./install-skill.sh` (Claude Code, Codex, and OpenCode). Details in README.md, which also has a Turkish section.
+- Skill installation: `./install-skill.sh` installs the `devflow` skill (Claude Code, Codex, and OpenCode); use `/devflow init` and `/devflow update` in a project. Details in README.md, which also has a Turkish section.
 - `plan/` is the home of the planning files, `logs/` of the full QA reports and outputs (`logs/qa/`). Commands are defined in the `scripts/qa.conf` file.
