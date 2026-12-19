@@ -45,7 +45,7 @@ def git(*a, root=None):
 
 
 def frontmatter(path):
-    """Simple 'key: value' front matter (comments are dropped with #)."""
+    """Simple 'key: value' front matter. '# text' is a comment, '#5' is a value."""
     text = open(path, encoding="utf-8").read()
     data, body = {}, text
     if text.startswith("---"):
@@ -54,7 +54,7 @@ def frontmatter(path):
             for line in parts[1].splitlines():
                 if ":" in line and not line.lstrip().startswith("#"):
                     k, v = line.split(":", 1)
-                    data[k.strip()] = v.split("#")[0].strip()
+                    data[k.strip()] = re.sub(r"(^|\s)#(?!\d).*$", "", v).strip()
             body = parts[2]
     return data, body
 
@@ -97,8 +97,21 @@ def tag_regex(cid):
     return re.compile(r"(?<![0-9A-Za-z])" + cid.replace("-", "[-_]") + r"(?![0-9])")
 
 
+def test_dirs(root):
+    """TEST_DIRS from the environment (full_qa.sh exports it), else from scripts/qa.conf, else the usual names."""
+    if os.environ.get("TEST_DIRS"):
+        return os.environ["TEST_DIRS"].split()
+    try:
+        with open(os.path.join(root, "scripts", "qa.conf"), encoding="utf-8") as f:
+            found = re.findall(r"""(?m)^TEST_DIRS=(?:"([^"]*)"|'([^']*)'|(\S*))""", f.read())
+    except OSError:
+        found = []
+    value = "".join(found[-1]) if found else ""
+    return (value or "tests test src/test __tests__ spec").split()
+
+
 def search_in_test_files(root, cids):
-    dirs = os.environ.get("TEST_DIRS", "tests test src/test __tests__ spec").split()
+    dirs = test_dirs(root)
     found = {c: [] for c in cids}
     regexes = {c: tag_regex(c) for c in cids}
     for dz in dirs:
@@ -146,14 +159,16 @@ def evidence_path(folder):
 
 def read_evidence(folder):
     try:
-        return json.load(open(evidence_path(folder), encoding="utf-8"))
+        with open(evidence_path(folder), encoding="utf-8") as f:
+            return json.load(f)
     except (OSError, ValueError):
         return None
 
 
 def write_evidence(folder, data):
-    json.dump(data, open(evidence_path(folder), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    open(evidence_path(folder), "a").write("\n")
+    with open(evidence_path(folder), "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
 
 
 def generate_table(folder, epic, root, data):
@@ -348,7 +363,7 @@ def audit_epic(root, epic, b, closing=False):
         if rc != 0:
             b.add("ERROR", epic, "evidence tag %s does not exist in the repo" % tag)
         else:
-            rc, _ = git("diff", "--quiet", tag, "HEAD", "--", ".", ":(exclude)plan", ":(exclude)logs", root=root)
+            rc, _ = git("diff", "--quiet", tag, "HEAD", "--", ".", ":(exclude)plan", ":(exclude)logs", ":(exclude).devflow", root=root)
             if rc != 0:
                 b.add("ERROR", epic, "code changed after tag %s; rerun full QA" % tag)
         report = os.path.join(root, "logs", "qa", epic + ".md")

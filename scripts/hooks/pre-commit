@@ -5,9 +5,9 @@ branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
 case "$branch" in
   main|develop)
     echo "BLOCKED: no direct commits to $branch. Open an issue, work on a feature/<issue-no>/<description> branch, merge via PR." >&2; exit 1 ;;
-  HEAD) exit 0 ;;
 esac
-if ! echo "$branch" | grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$'; then
+# Detached HEAD (e.g. during a rebase) has no branch name to check; the secrets scan still runs.
+if [ "$branch" != HEAD ] && ! echo "$branch" | grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$'; then
   echo "BLOCKED: branch name violates the rule: $branch (feature/<issue-no>/<short-description>)" >&2; exit 1
 fi
 [ -f scripts/qa.conf ] && . scripts/qa.conf

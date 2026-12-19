@@ -86,7 +86,7 @@ For `main` and `develop`:
 
 1. When `develop` is stable, `release/<version>` is created.
 2. On the release branch only bug fixes and the version number change.
-3. The **full QA** runs on the release branch ([Epic QA Gate guideline](../../skills/epic-qa-gate/SKILL.md)). Do not proceed unless green.
+3. The **full QA** runs on the release branch ([Epic QA Gate guideline](../qa/epic-qa-gate.md)). Do not proceed unless green.
 4. It merges into `main` with a PR, and the merge commit is tagged: `v1.4.0`.
 5. The same branch merges back into `develop` (so fixes are not lost).
 6. The release branch is deleted. The release notes (which issues went in) are attached to the tag.
