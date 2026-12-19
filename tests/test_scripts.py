@@ -256,6 +256,134 @@ class CleanupTest(Base):
         self.assertIn(self.BRANCH, self.branches())
 
 
+class ReceiptTest(Base):
+    """E01: a commit needs a quick.sh receipt for exactly the staged content (named test_E01_Cn_...)."""
+
+    def setUp(self):
+        super().setUp()
+        self.marker = self.path("marker")
+        self.p = self.ready("echo run >> %s" % self.marker)
+
+    def ready(self, quick, name="p"):
+        """A project on a feature branch whose configuration is committed and whose hooks are on."""
+        p = self.project(name)
+        self.git("switch", "-q", "-c", "feature/1/x", cwd=p)
+        self.set_conf(name, QUICK_TEST_CMD=quick)
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-q", "-m", "conf", cwd=p)
+        self.git("config", "core.hooksPath", "scripts/hooks", cwd=p)
+        return p
+
+    def stage(self, rel="a.py", text="x = 1\n", cwd=None):
+        cwd = cwd or self.p
+        with open(os.path.join(cwd, rel), "w", encoding="utf-8") as f:
+            f.write(text)
+        self.git("add", rel, cwd=cwd)
+
+    def quick(self, cwd=None):
+        return self.run_cmd("scripts/quick.sh", cwd=cwd or self.p)
+
+    def receipt(self, cwd=None):
+        cwd = cwd or self.p
+        path = os.path.join(cwd, self.git("rev-parse", "--git-path", "devflow-quick-receipt", cwd=cwd))
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+
+    def commit(self, cwd=None):
+        return self.run_cmd("git", "commit", "-q", "-m", "#1 x", cwd=cwd or self.p)
+
+    def runs(self):
+        return open(self.marker).read().count("run") if os.path.exists(self.marker) else 0
+
+    def test_E01_C1_green_run_saves_the_fingerprint_of_the_staged_content(self):
+        self.stage()
+        self.assertEqual(self.quick().returncode, 0)
+        self.assertEqual(self.receipt(), self.git("write-tree", cwd=self.p))
+
+    def test_E01_C2_red_or_unconfigured_run_saves_no_receipt(self):
+        self.stage()
+        self.quick()
+        self.assertIsNotNone(self.receipt())
+        self.set_conf("p", QUICK_TEST_CMD="false")
+        self.git("add", "-A", cwd=self.p)
+        self.assertNotEqual(self.quick().returncode, 0)
+        self.assertIsNone(self.receipt(), "a red run must also remove an older receipt")
+        self.set_conf("p", QUICK_TEST_CMD="")
+        self.git("add", "-A", cwd=self.p)
+        self.assertNotEqual(self.quick().returncode, 0)
+        self.assertIsNone(self.receipt())
+
+    def test_E01_C3_unstaged_or_untracked_files_prevent_the_receipt(self):
+        self.stage()
+        self.write("p/a.py", "x = 2\n")
+        r = self.quick()
+        self.assertEqual(r.returncode, 0)
+        self.assertIsNone(self.receipt())
+        self.assertIn("receipt", r.stdout)
+        self.git("add", "a.py", cwd=self.p)
+        self.write("p/new.txt", "untracked\n")
+        r = self.quick()
+        self.assertEqual(r.returncode, 0)
+        self.assertIsNone(self.receipt())
+        self.assertIn("receipt", r.stdout)
+
+    def test_E01_C3_ignored_files_do_not_prevent_the_receipt(self):
+        self.stage(".gitignore", "ignored.txt\n")
+        self.write("p/ignored.txt", "noise\n")
+        self.assertEqual(self.quick().returncode, 0)
+        self.assertIsNotNone(self.receipt())
+
+    def test_E01_C4_matching_receipt_lets_the_commit_through_without_running_tests(self):
+        self.stage()
+        self.quick()
+        self.assertEqual(self.runs(), 1)
+        r = self.commit()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.runs(), 1, "pre-commit must not run the tests itself")
+
+    def test_E01_C5_missing_or_stale_receipt_blocks_the_commit(self):
+        self.stage()
+        r = self.commit()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("scripts/quick.sh", r.stdout)
+        self.quick()
+        self.stage("b.py", "y = 2\n")  # staged content changed after the run
+        r = self.commit()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("scripts/quick.sh", r.stdout)
+
+    def test_E01_C6_markdown_only_commit_needs_no_receipt(self):
+        self.stage("NOTES.md", "notes\n")
+        self.assertEqual(self.commit().returncode, 0)
+        self.stage("NOTES.md", "more notes\n")
+        self.stage()
+        self.assertNotEqual(self.commit().returncode, 0, "a code file next to a .md file still needs a receipt")
+
+    def test_E01_C7_unconfigured_project_is_not_locked_out(self):
+        p = self.ready("", name="q")
+        self.stage(cwd=p)
+        r = self.commit(cwd=p)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_E01_C8_each_worktree_has_its_own_receipt(self):
+        wt = self.path("wt")
+        self.git("worktree", "add", "-q", "-b", "feature/1/y", wt, cwd=self.p)
+        self.stage()
+        self.stage(cwd=wt)
+        self.assertEqual(self.git("write-tree", cwd=self.p), self.git("write-tree", cwd=wt))
+        self.quick()
+        self.assertNotEqual(self.commit(cwd=wt).returncode, 0)
+        self.assertEqual(self.commit().returncode, 0)
+
+    def test_commits_during_a_rebase_need_no_receipt(self):
+        self.stage()
+        os.makedirs(os.path.join(self.p, self.git("rev-parse", "--git-path", "rebase-merge", cwd=self.p)))
+        r = self.commit()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+
 class VerifyTest(Base):
     def task(self, issue):
         p = self.project("p")

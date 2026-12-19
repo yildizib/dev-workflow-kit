@@ -14,3 +14,18 @@ fi
 if [ -n "${SECRETS_CMD:-}" ]; then
   bash -c "$SECRETS_CMD" || { echo "BLOCKED: the secrets scan reported a finding. Remove it; a secret that has been committed once is considered compromised." >&2; exit 1; }
 fi
+# Proof of testing: scripts/quick.sh must have been green on exactly the content being committed.
+# Skipped when the project has no quick test yet, for documentation-only commits, and while a rebase,
+# merge or cherry-pick is replaying content that was checked when it was first committed.
+if [ -n "${QUICK_TEST_CMD:-}" ]; then
+  replaying=0
+  for state in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+    [ -e "$(git rev-parse --git-path "$state")" ] && replaying=1
+  done
+  if [ "$replaying" = 0 ] && git diff --cached --name-only | grep -qv '\.md$'; then
+    receipt="$(git rev-parse --absolute-git-dir)/devflow-quick-receipt"
+    if [ "$(cat "$receipt" 2>/dev/null)" != "$(git write-tree 2>/dev/null)" ] || [ ! -f "$receipt" ]; then
+      echo "BLOCKED: scripts/quick.sh has not passed on exactly this content. Run: git add <everything you commit>; scripts/quick.sh; then commit again. (Unstaged or untracked files prevent the receipt: set them aside.)" >&2; exit 1
+    fi
+  fi
+fi

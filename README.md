@@ -88,7 +88,7 @@ Override with `CLAUDE_SKILLS_DIR`, `CODEX_SKILLS_DIR`, `OPENCODE_SKILLS_DIR` if 
 python3 scripts/verify.py audit           # audit plan files (session start)
 python3 scripts/verify.py close E01         # epic closing gate
 python3 scripts/verify.py approve E01-C3 evet  # record your manual yes/no answer
-scripts/quick.sh                             # quick layer, every change
+scripts/quick.sh                             # quick layer, every change; a green run leaves the receipt that pre-commit checks
 scripts/full_qa.sh --freeze E01              # full QA on a frozen copy; result in logs/qa/E01.md
 ```
 

@@ -12,7 +12,7 @@ This guideline applies to every development change. Goal: never skip the fast, c
 4. **Impact assessment (not a full build).** Find the places that use the changed symbols, functions and contracts: callers, dependent modules, implementers of the same interface. Rebuild and type-check these affected places. Not the whole project, only the change plus what it affects.
 5. **Targeted tests.** Run only the tests of the change and the places it affects: unit tests and tests with mocks. If there is new behavior or a bug fix, add or update a test for it. A bug fix is not done without a test that would have caught that bug beforehand.
 6. **Criterion ID.** Put the ID in the test that proves an acceptance criterion (`test_E01_C1_...` or `# proves: E01-C1`). A test without a tag does not count as proving the criterion.
-7. **Result record.** Write which checks ran and their result in the commit or task note. If it is not green, the work is not done.
+7. **Result record.** Write which checks ran and their result in the commit or task note. If it is not green, the work is not done. The record is also enforced: `git add` what you commit, run `scripts/quick.sh`, then commit; `pre-commit` checks the receipt that a green run leaves ([details](../workflow/git-workflow.md), section 10).
 
 ## 2. When a sub-task is finished
 
