@@ -2,10 +2,10 @@
 id: T01
 epic: E06
 title: Fix the evidence gate, guard and cleanup gaps found by the second full review
-status: in_progress
+status: completed
 issue: 17
 branch: feature/17/review-fixes
-pr:
+pr: 18
 ---
 ## Goal
 Fix what the second full review of the kit found.
