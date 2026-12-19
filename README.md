@@ -29,6 +29,7 @@ It tries to solve three problems:
 - **Sub-task done:** contract test plus affected-area tests.
 - **Epic done:** the code is tagged and frozen in a git worktree, full QA runs in the background (tagged scenarios, smoke set, integration, screens, coverage threshold, secret and dependency scans). The script binds test results to criteria IDs and writes the verification table. Closing the epic goes through `scripts/verify.py close <epic>`; a red or empty row blocks it.
 - **After merge:** `scripts/cleanup.sh` lists known temporary branches, worktrees, files and images; it deletes only after you approve.
+- **Single agent:** one agent does all the work and switches roles; in Claude Code a hook stops sub-agents and warns you.
 - Pushes, PRs, issues, tags and releases always need the user's explicit approval.
 
 ## Quick start
@@ -45,7 +46,9 @@ Install the `devflow` skill once (it bundles the kit), then use it in any projec
 
 Without an AI tool: `./install-skill.sh --init ~/my-project`, then fill `scripts/qa.conf` and the "Project profile" in `AGENTS.md`. Check the plan with `python3 scripts/verify.py audit`.
 
-`update` replaces kit files you have not changed, adds new ones, and writes `<file>.new` for files you changed. It never touches `scripts/qa.conf`, `plan/` or `logs/`. The state is kept in `.devflow/` (commit it).
+`init` scans the project (CI, build files, linter and test configuration) and fills `scripts/qa.conf` with the commands it finds, tries them and shows you the result. Steps the project has no tool for stay empty; a configuration without any test command never counts as green.
+
+`update` replaces kit files you have not changed, adds new ones, removes unchanged ones the kit dropped, and writes `<file>.new` for files you changed. It never touches `scripts/qa.conf`, `plan/` or `logs/`. The state is kept in `.devflow/` (commit it).
 
 See the sections below for install options and commands.
 
@@ -91,6 +94,12 @@ scripts/full_qa.sh --freeze E01              # full QA on a frozen copy; result 
 
 Criteria carry IDs (`E01-C1`) and the proving test carries the ID in its name (`test_E01_C1_...`). Tests emit JUnit XML (`JUNIT_GLOB` in `scripts/qa.conf`); full QA fills the verification table from it.
 
+## Developing the kit
+
+```
+python3 -m unittest discover -s tests   # tests of the kit's own scripts, in temporary directories
+```
+
 ## Language rule
 
 Conversation may be in your language, but everything written to the repo is English: commit messages, PR and issue text, `.md` files, code comments.
@@ -112,5 +121,7 @@ Conversation may be in your language, but everything written to the repo is Engl
 **Hızlı başlangıç:** `./install-skill.sh` ile skill bir kez kurulur; sonra her projede `/devflow init` iskeleti ekler, git hook'larını açar ve `qa.conf` ile "Proje profili"ni doldurur. `/devflow update` projeyi kurulu kit sürümüne getirir: değiştirmediğin dosyaları yeniler, değiştirdiklerin için `<dosya>.new` yazar. Ayrıntı için yukarıdaki *Quick start* bölümüne bak.
 
 **Durum (dürüst not):** Mekanik parçalar küçük deneme projelerinde sınandı; 20 iterasyonluk denemede tohumlanmış 11 hatanın 11'i yakalandı, ancak bu bir oyuncak proje olduğundan gerçek projeyi kanıtlamaz. `gh`/`glab` komutları belgelerden yazıldı; mobil bölümü ve araçların skill'i gerçekten yüklemesi denenmedi. Denetim kapısı yalnızca dosyalardaki izlere bakar: "yazdığımız kurallar uygulandı mı" sorusunu cevaplar, "yazılım doğru mu" sorusunu değil.
+
+**Tek ajan kuralı:** Bütün işi tek ajan yapar, gerekirse rol değiştirir (planlayan, geliştiren, gözden geçiren, QA). Alt ajan açılmaz; Claude Code'da bir hook bunu durdurur ve uyarı gösterir.
 
 **Dil kuralı:** Konuşma kendi dilinde olabilir; ama commit mesajları, PR/issue metinleri, `.md` dosyaları ve kod yorumları dahil repoya yazılan her şey İngilizcedir.

@@ -12,8 +12,8 @@ SELF="${BASH_SOURCE[0]}"
 while [ -L "$SELF" ]; do
   d="$(cd "$(dirname "$SELF")" && pwd)"; SELF="$(readlink "$SELF")"; case "$SELF" in /*) ;; *) SELF="$d/$SELF" ;; esac
 done
-SKILL_DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
-if [ -d "$SKILL_DIR/kit" ]; then KIT="$SKILL_DIR/kit"; else KIT="$(cd "$SKILL_DIR/../.." && pwd)"; fi
+SKILL_DIR="$(cd -P "$(dirname "$SELF")/.." && pwd -P)"   # -P: the skill directory itself may be a symlink
+if [ -d "$SKILL_DIR/kit" ]; then KIT="$SKILL_DIR/kit"; else KIT="$(cd -P "$SKILL_DIR/../.." && pwd -P)"; fi
 [ -f "$KIT/AGENTS.md" ] || { echo "Error: kit payload not found ($KIT)" >&2; exit 1; }
 
 ITEMS="AGENTS.md CLAUDE.md docs scripts plan logs .github .claude .gitignore"
@@ -43,7 +43,7 @@ PROJECT="$(cd "$PROJECT" && pwd)"
 # Kit files: everything under ITEMS except local noise and the maintainer's own runtime data
 # (worktrees, local settings, QA reports, epic folders); only the .gitkeep placeholders of logs/ and plan/epics/ ship.
 kit_files() {
-  (cd "$KIT" && for i in $ITEMS; do [ -e "$i" ] && find "$i" -type f ! -name .DS_Store ! -name '*.new'; done \
+  (cd "$KIT" && for i in $ITEMS; do [ -e "$i" ] && find "$i" -type f ! -name .DS_Store ! -name '*.new' ! -name '*.pyc'; done \
     | grep -Ev '^\.claude/(worktrees/|settings\.local\.json)|^logs/.+|^plan/epics/.+' | LC_ALL=C sort
    for k in logs/.gitkeep logs/qa/.gitkeep plan/epics/.gitkeep; do [ -f "$k" ] && echo "$k"; done | LC_ALL=C sort -u)
 }
@@ -52,40 +52,49 @@ MANIFEST="$PROJECT/.devflow/manifest.tsv"
 
 manifest_hash() { [ -f "$MANIFEST" ] && awk -F'\t' -v p="$1" '$2==p{print $1}' "$MANIFEST" || true; }
 
-write_manifest() {
-  mkdir -p "$PROJECT/.devflow"
-  : > "$MANIFEST.tmp"
-  kit_files | while read -r f; do
-    is_project_owned "$f" && continue
-    printf '%s\t%s\n' "$(sha "$KIT/$f")" "$f" >> "$MANIFEST.tmp"
+# Files init must not overwrite, but without which the rules stay inactive.
+check_active() {
+  grep -q '@AGENTS.md' "$PROJECT/CLAUDE.md" || echo "ATTENTION: CLAUDE.md does not contain @AGENTS.md; Claude Code will not load the rules."
+  grep -q 'docs/workflow/' "$PROJECT/AGENTS.md" || echo "ATTENTION: AGENTS.md is the project's own; merge the kit rules into it ($KIT/AGENTS.md)."
+  for h in claude-guard.py single-agent-guard.py; do
+    grep -q "/$h" "$PROJECT/.claude/settings.json" || echo "ATTENTION: .claude/settings.json does not run $h; this guard is off (merge $KIT/.claude/settings.json)."
   done
-  mv "$MANIFEST.tmp" "$MANIFEST"
-  echo "$KIT_VERSION" > "$PROJECT/.devflow/version"
+  (cd "$PROJECT" && git check-ignore -q logs/qa/x.md 2>/dev/null) || grep -q '^/*logs/' "$PROJECT/.gitignore" || echo "ATTENTION: .gitignore does not cover logs/qa/; QA reports would be committed (see $KIT/.gitignore)."
 }
 
 case "$CMD" in
   init)
-    [ -f "$PROJECT/.devflow/version" ] && echo "Note: this project already has devflow $(cat "$PROJECT/.devflow/version"); use update to refresh it."
-    kit_files | while read -r f; do
-      if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
-        mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$KIT/$f" "$PROJECT/$f"; echo "copied: $f"
-      fi
-    done
-    # Manifest records the kit hash only for files that are identical to the kit now,
-    # so later local edits to them are detected and pre-existing project files are not claimed.
+    FIRST=1; [ -f "$MANIFEST" ] && FIRST=0
+    [ $FIRST = 1 ] || echo "Note: already initialised with devflow $(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown); only missing files are added. Use update to refresh."
     mkdir -p "$PROJECT/.devflow"; : > "$MANIFEST.tmp"
-    kit_files | while read -r f; do
+    while read -r f; do
+      # The manifest records the kit version of a file the project has, so later local edits can be
+      # told from kit changes. An existing entry is the baseline and stays; pre-existing project files
+      # that differ from the kit are not claimed.
+      base="$(manifest_hash "$f")"
+      if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
+        mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$KIT/$f" "$PROJECT/$f"; echo "copied: $f"; base=""
+      fi
       is_project_owned "$f" && continue
-      if [ "$(sha "$KIT/$f")" = "$(sha "$PROJECT/$f")" ]; then printf '%s\t%s\n' "$(sha "$KIT/$f")" "$f" >> "$MANIFEST.tmp"; fi
-    done
-    mv "$MANIFEST.tmp" "$MANIFEST"; echo "$KIT_VERSION" > "$PROJECT/.devflow/version"
-    if [ -d "$PROJECT/.git" ] && [ -x "$PROJECT/scripts/install-hooks.sh" ]; then (cd "$PROJECT" && scripts/install-hooks.sh) || echo "Warning: hook installation failed"; else echo "Not a git repository or no install-hooks.sh: hooks not installed."; fi
+      if [ -z "$base" ] && [ "$(sha "$KIT/$f")" = "$(sha "$PROJECT/$f")" ]; then base="$(sha "$KIT/$f")"; fi
+      if [ -n "$base" ]; then printf '%s\t%s\n' "$base" "$f" >> "$MANIFEST.tmp"; fi
+    done < <(kit_files)
+    if [ $FIRST = 0 ]; then  # keep entries of files the kit no longer has; update removes them
+      kit_files > "$MANIFEST.kit"
+      while IFS=$'\t' read -r h f; do grep -qxF "$f" "$MANIFEST.kit" || printf '%s\t%s\n' "$h" "$f" >> "$MANIFEST.tmp"; done < "$MANIFEST"
+      rm -f "$MANIFEST.kit"
+    else
+      echo "$KIT_VERSION" > "$PROJECT/.devflow/version"
+    fi
+    mv "$MANIFEST.tmp" "$MANIFEST"
+    if git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ] && [ -x "$PROJECT/scripts/install-hooks.sh" ]; then (cd "$PROJECT" && scripts/install-hooks.sh) || echo "Warning: hook installation failed"; else echo "Not a git repository or no install-hooks.sh: hooks not installed."; fi
+    check_active
     echo "Done (devflow $KIT_VERSION). Next: fill scripts/qa.conf and the Project profile in AGENTS.md."
     ;;
   update)
     [ -f "$MANIFEST" ] || die "not initialised (no .devflow/manifest.tsv); run init first"
     echo "Installed: $(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown)  ->  kit: $KIT_VERSION"
-    n_new=0; n_upd=0; n_conf=0
+    n_new=0; n_upd=0; n_conf=0; n_rem=0
     NEWMAN="$MANIFEST.tmp"; : > "$NEWMAN"
     while read -r f; do
       is_project_owned "$f" && continue
@@ -108,7 +117,20 @@ case "$CMD" in
         printf '%s\t%s\n' "$kh" "$f" >> "$NEWMAN"   # acknowledged once the .new file is written
       fi
     done < <(kit_files)
-    echo "Summary: $n_new to add, $n_upd to update, $n_conf conflicts."
+    kit_files > "$MANIFEST.kit"
+    while IFS=$'\t' read -r mh f; do  # files an earlier kit version installed and this one no longer has
+      grep -qxF "$f" "$MANIFEST.kit" && continue
+      case "$f" in ""|/*|*..*) continue ;; esac
+      [ -f "$PROJECT/$f" ] || continue
+      if [ "$(sha "$PROJECT/$f")" = "$mh" ]; then
+        echo "REMOVE    $f"; n_rem=$((n_rem+1))
+        if [ $APPLY = 1 ]; then rm -f "$PROJECT/$f"; fi
+      else
+        echo "KEPT      $f  (no longer in the kit, but the project changed it)"
+      fi
+    done < "$MANIFEST"
+    rm -f "$MANIFEST.kit"
+    echo "Summary: $n_new to add, $n_upd to update, $n_rem to remove, $n_conf conflicts."
     if [ $APPLY = 1 ]; then
       mv "$NEWMAN" "$MANIFEST"; echo "$KIT_VERSION" > "$PROJECT/.devflow/version"
       [ $n_conf -gt 0 ] && echo "Merge each *.new file by hand, then delete it."

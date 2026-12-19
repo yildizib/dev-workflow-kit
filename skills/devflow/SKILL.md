@@ -12,12 +12,25 @@ The helper script lives next to this file: `scripts/devflow.sh`. Call it by its 
 ## `/devflow init`
 
 1. Run `scripts/devflow.sh init --project <project-dir>`. It copies the skeleton without overwriting anything that exists, installs the git hooks and writes `.devflow/version` and `.devflow/manifest.tsv` (commit both).
-2. Inspect the project (language, build tool, test runner, repo provider) and fill in `scripts/qa.conf` and the "Project profile" section of `AGENTS.md`. Show the user what you wrote.
-3. Tell the user to set the default branch to `develop` and enable branch protection for `main` and `develop` (see `docs/workflow/git-workflow.md`).
+2. Resolve every `ATTENTION` line the script printed: show the user a merged version of that file and write it after they agree.
+3. Fill in `scripts/qa.conf` (next section) and the "Project profile" section of `AGENTS.md`.
+4. Tell the user to set the default branch to `develop` and enable branch protection for `main` and `develop` (see `docs/workflow/git-workflow.md`).
+
+### Filling `scripts/qa.conf`
+
+Derive the commands from the project; do not guess and do not ask the user what the repository already answers.
+
+1. **Read the evidence**, in this order: CI workflows, `Makefile`/`justfile`, the scripts in `package.json`, then tool configuration (`pyproject.toml`, `tox.ini`, `build.gradle`, `pubspec.yaml`, `Cargo.toml`, `go.mod`, linter and formatter configs), lock files (they tell the package manager) and the test folders. A command the project already uses wins over a generic one.
+2. **Fill only what exists.** Use a tool only if the project configures or depends on it. Leave the rest empty and add a comment with the reason, e.g. `CONTRACT_CMD=""  # no contract tests yet`. Never put in `true` or `echo` to get a green result.
+3. **Keep the quick layer quick** (seconds): check-only formatter, linter, unit tests. Slow, network or device tests go to the epic gate steps. Set `JUNIT_GLOB` together with the test option that writes JUnit XML, and `TEST_DIRS` to the real test folders.
+4. **Try it.** Run the quick-layer commands once with `scripts/quick.sh`. Before running anything else, read what it does; do not run commands that deploy, send, or touch shared or production systems. If a command fails, tell apart a wrong command (fix it) from a real problem in the project (report it, do not hide it).
+5. **Show the user a table**: step, command, where it came from, result of the trial run. Then list the gaps (e.g. no secrets scanner, no coverage threshold) as suggestions. Do not install tools or add dependencies without approval.
+
+On `/devflow update`, `qa.conf` is not overwritten. If the project gained a tool or test folder since, propose the change and write it after the user agrees.
 
 ## `/devflow update`
 
-1. Run `scripts/devflow.sh update --project <project-dir>` (dry run). Show the user the list.
+1. Run `scripts/devflow.sh update --project <project-dir>` (dry run). Show the user the list, `REMOVE` lines in particular (files the kit no longer has; only unchanged ones are removed).
 2. After the user approves, run it again with `--apply`.
 3. For every `<file>.new` it wrote (a file the project had changed itself), merge the new kit content into the project file by hand, show the user the result, then delete the `.new` file.
 4. Commit the updated `.devflow/` files with the rest, following the project's git workflow.

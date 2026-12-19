@@ -14,6 +14,7 @@ Details live under `docs/`; when starting a relevant task, read the relevant fil
 6. **Bug fixes start with a test:** first a red test that reproduces the bug, then the fix. Details: [docs/qa/bug-fixing.md](docs/qa/bug-fixing.md)
 7. **Secrets never enter code, the repo, or the assistant.** A secret scan before commit, a dependency scan at the end of an epic. Details: [docs/security/security.md](docs/security/security.md)
 8. **Language: everything produced is in English.** The conversation with the user may be in the user's language (including Turkish), but commit messages, PR and issue texts, `.md` files, code comments, and all other repo content must be written in English, whatever language the user speaks. The only exception is the Turkish section of `README.md`. Details: [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md)
+9. **Single agent.** Never start a sub-agent, agent team or multi-agent workflow, even if a tool or skill suggests it. The same agent may switch roles (planner, developer, reviewer, QA). Details: [docs/workflow/single-agent.md](docs/workflow/single-agent.md)
 
 ## Steps that need user approval
 
@@ -33,6 +34,7 @@ The following affect the remote system or are hard to undo. Do not do them unles
 | You are planning a new feature, writing an epic or sub-task | docs/workflow/planning-and-tracking.md |
 | You are writing an issue or defining a sub-task | docs/workflow/issue-writing.md |
 | You are opening a branch, committing, opening a PR, cutting a release | docs/workflow/git-workflow.md |
+| You want to delegate, parallelise or review your own work | docs/workflow/single-agent.md |
 | You are changing code | docs/qa/general-qa-standard.md |
 | You are closing a sub-task or an epic | docs/qa/epic-qa-gate.md |
 | The topic involves keys, tokens, dependencies, or giving data to the assistant | docs/security/security.md |
@@ -68,6 +70,6 @@ Definition of done for the first release (N scenarios):
 
 - If you use Claude Code, write a single line in the project root's `CLAUDE.md`: `@AGENTS.md`. That way the same entry file is used.
 - Remote operations use the `gh` CLI on GitHub and the `glab` CLI on GitLab (details: docs/workflow/git-workflow.md, section 0).
-- **Enforcement layer:** compliance with the rules is not left to the guidelines alone. `scripts/install-hooks.sh` enables the git hooks (no commit or push to main/develop, branch name, issue number in the commit message, secret scan). `.claude/settings.json` blocks the hook-skipping flag and force push in Claude Code, and asks you on push/PR/issue/tag steps. `python3 scripts/verify.py audit` audits the plan.
+- **Enforcement layer:** compliance with the rules is not left to the guidelines alone. `scripts/install-hooks.sh` enables the git hooks (no commit or push to main/develop, branch name, issue number in the commit message, secret scan). `.claude/settings.json` blocks the hook-skipping flag and force push in Claude Code, stops sub-agents with a warning, and asks you on push/PR/issue/tag steps. `python3 scripts/verify.py audit` audits the plan.
 - Skill installation: `./install-skill.sh` installs the `devflow` skill (Claude Code, Codex, and OpenCode); use `/devflow init` and `/devflow update` in a project. Details in README.md, which also has a Turkish section.
 - `plan/` is the home of the planning files, `logs/` of the full QA reports and outputs (`logs/qa/`). Commands are defined in the `scripts/qa.conf` file.

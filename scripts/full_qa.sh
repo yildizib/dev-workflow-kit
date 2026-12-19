@@ -55,6 +55,10 @@ step() {
   fi
 }
 
+# An empty configuration must not look like a pass: at least one step that runs tests is required.
+if [ -z "${QUICK_TEST_CMD:-}${CONTRACT_CMD:-}${INTEGRATION_CMD:-}${REGRESSION_CMD:-}${COVERAGE_CMD:-}${SCREEN_CMD:-}${SMOKE_CMD:-}" ]; then
+  echo "- configuration: FAIL (no test command in scripts/qa.conf)" >> "$REPORT"; STATUS=RED
+fi
 step static-check "${STATIC_CMD:-}"
 step format "${FORMAT_CMD:-}"
 step unused-imports "${UNUSED_CMD:-}"
