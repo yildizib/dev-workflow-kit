@@ -1,7 +1,7 @@
 ---
 id: E02
 title: Consistency fixes from the project review
-status: in_progress
+status: completed
 issue: 7
 ---
 ## Goal
