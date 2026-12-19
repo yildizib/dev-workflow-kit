@@ -1159,6 +1159,152 @@ class DevflowTest(Base):
         self.assertNotIn("set -euo", self.run_cmd(INSTALLER, "-h").stdout)
 
 
+class MigrateSurveyTest(Base):
+    """E07 T01: `devflow.sh migrate` looks at a project under way and changes nothing."""
+
+    def fake_gh(self, prs="", issues="", fail=False):
+        """A directory with a `gh` that answers like GitHub; put first on PATH."""
+        d = self.path("fakebin")
+        os.makedirs(d, exist_ok=True)
+        body = "exit 1" if fail else 'case "$1" in pr) printf "%s" "$PRS" ;; issue) printf "%s" "$ISSUES" ;; esac'
+        with open(os.path.join(d, "gh"), "w") as f:
+            f.write("#!/bin/sh\nPRS='%s'\nISSUES='%s'\n%s\n" % (prs, issues, body))
+        os.chmod(os.path.join(d, "gh"), 0o755)
+        self.env["PATH"] = d + os.pathsep + self.env["PATH"]
+
+    def without_gh(self):
+        """A PATH with the tools the script needs and no gh."""
+        d = self.path("nogh")
+        os.makedirs(d, exist_ok=True)
+        for tool in ("bash", "sh", "env", "git", "awk", "sed", "grep", "cut", "sort", "find", "cat", "tr", "mktemp",
+                     "rm", "mkdir", "dirname", "basename", "readlink", "cp", "mv", "paste", "head", "tail", "wc",
+                     "date", "shasum", "sha256sum", "uname", "ls", "touch", "rmdir", "uniq", "xargs", "chmod", "sleep"):
+            found = shutil.which(tool)
+            if found and not os.path.exists(os.path.join(d, tool)):
+                os.symlink(found, os.path.join(d, tool))
+        self.env["PATH"] = d
+
+    def old_project(self):
+        """A project under way: a plan, a commit, a badly named branch, a good one, no develop, a dirty tree."""
+        p = self.project("old")
+        self.write("old/README.md", "my app\n")
+        self.write("old/PLAN.md", "# plan\n- login\n")
+        self.write("old/TODO.md", "- fix things\n")
+        self.write("old/docs/plan/old-roadmap.md", "later\n")
+        self.write("old/AGENTS.md", "my own rules\n")
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-q", "-m", "work", cwd=p)
+        self.git("branch", "fix-login", cwd=p)
+        self.git("branch", "feature/3/ok-name", cwd=p)
+        self.write("old/notes.txt", "uncommitted\n")
+        return p
+
+    def migrate(self, name="old", *args):
+        return self.run_cmd(DEVFLOW, "migrate", "--project", self.path(name), *args)
+
+    def snapshot(self, name):
+        found = {}
+        for d, _, files in os.walk(self.path(name)):
+            for f in files:
+                full = os.path.join(d, f)
+                rel = os.path.relpath(full, self.path(name))
+                if rel == os.path.join(".git", "index"):
+                    continue
+                with open(full, "rb") as fh:
+                    found[rel] = hashlib.sha256(fh.read()).hexdigest()
+        return found
+
+    def test_E07_C1_the_survey_changes_nothing(self):
+        self.old_project()
+        self.fake_gh(prs="fix-login\n", issues="1\n2\n")
+        before = self.snapshot("old")
+        r = self.migrate()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.snapshot("old"), before)
+        self.assertEqual(self.run_cmd("git", "config", "core.hooksPath", cwd=self.path("old")).stdout.strip(), "")
+        self.assertFalse(os.path.exists(self.path("old", ".devflow", "version")))
+        self.assertRegex(r.stdout, r"(?i)nothing (was )?changed")
+
+    def test_E07_C2_it_lists_existing_plan_files_and_what_init_would_leave_alone(self):
+        self.old_project()
+        self.write("old/docs/plan/STATUS.md", "kit file\n")
+        self.write("old/docs/plan/epics/E01-x/epic.md", "---\nid: E01\n---\n")
+        out = self.migrate().stdout
+        for found in ("PLAN.md", "TODO.md", "docs/plan/old-roadmap.md"):
+            self.assertRegex(out, r"(?m)^PLAN +" + re.escape(found) + r"\b", out)
+        self.assertNotRegex(out, r"(?m)^PLAN +.*(STATUS\.md|epic\.md)")
+        self.assertRegex(out, r"(?m)^SKIPPED +AGENTS\.md", out)
+        self.assertNotRegex(out, r"(?m)^SKIPPED +CLAUDE\.md", out)
+
+    def test_E07_C3_obstacles_come_first(self):
+        self.old_project()
+        self.fake_gh(prs="fix-login\n")
+        out = self.migrate().stdout
+        self.assertRegex(out, r"(?m)^OBSTACLE +branch fix-login .*open PR: yes", out)
+        self.assertNotIn("feature/3/ok-name", out)
+        self.assertRegex(out, r"(?m)^OBSTACLE +no develop branch", out)
+        self.assertRegex(out, r"(?m)^OBSTACLE +uncommitted changes", out)
+        self.assertLess(out.rindex("OBSTACLE"), out.index("PLAN "), out)
+        self.assertLess(out.rindex("OBSTACLE"), out.index("SKIPPED "), out)
+
+    def test_E07_C3_a_branch_without_a_pr_and_a_clean_project_with_develop(self):
+        p = self.old_project()
+        self.fake_gh(prs="")
+        self.assertRegex(self.migrate().stdout, r"(?m)^OBSTACLE +branch fix-login .*open PR: no")
+        self.git("branch", "-D", "fix-login", cwd=p)
+        self.git("branch", "develop", cwd=p)
+        os.remove(self.path("old", "notes.txt"))
+        out = self.migrate().stdout
+        self.assertNotIn("OBSTACLE", out)
+        self.assertIn("No obstacles", out)
+
+    def test_E07_C4_without_gh_it_says_what_it_could_not_check(self):
+        self.old_project()
+        self.without_gh()
+        r = self.migrate()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertRegex(r.stdout, r"(?m)^UNCHECKED +open pull requests.*gh", r.stdout)
+        self.assertRegex(r.stdout, r"(?m)^OBSTACLE +branch fix-login .*open PR: unknown", r.stdout)
+        self.assertRegex(r.stdout, r"(?m)^PLAN +PLAN\.md", r.stdout)
+
+    def test_E07_C4_a_failing_gh_is_reported_not_fatal(self):
+        self.old_project()
+        self.fake_gh(fail=True)
+        r = self.migrate()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertRegex(r.stdout, r"(?m)^UNCHECKED +open pull requests", r.stdout)
+
+    def test_E07_C4_a_folder_that_is_not_a_repository_still_gets_a_survey(self):
+        self.write("plain/TODO.md", "- a\n")
+        self.without_gh()
+        r = self.migrate("plain")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertRegex(r.stdout, r"(?m)^UNCHECKED +.*not a git repository", r.stdout)
+        self.assertRegex(r.stdout, r"(?m)^PLAN +TODO\.md", r.stdout)
+
+    def test_E07_C5_init_with_an_existing_plan_changes_nothing_and_points_to_migrate(self):
+        self.old_project()
+        before = self.snapshot("old")
+        r = self.run_cmd(DEVFLOW, "init", "--project", self.path("old"))
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertRegex(r.stdout, r"/devflow migrate|devflow\.sh migrate")
+        self.assertEqual(self.snapshot("old"), before)
+
+    def test_E07_C5_init_of_a_project_without_a_plan_and_a_second_init_still_work(self):
+        self.write("fresh/README.md", "new\n")
+        self.run_cmd(DEVFLOW, "init", "--project", self.path("fresh"), check=True)
+        self.write("fresh/PLAN.md", "added later\n")
+        r = self.run_cmd(DEVFLOW, "init", "--project", self.path("fresh"))
+        self.assertEqual(r.returncode, 0, r.stdout)  # already initialised: only missing files are added
+
+    def test_E07_C1_migrate_cannot_apply_yet(self):
+        self.old_project()
+        before = self.snapshot("old")
+        r = self.migrate("old", "--apply")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.snapshot("old"), before)
+
+
 class GrantsTest(Base):
     """.devflow/scripts/grants.py and the proof checks of the Claude guard."""
 
