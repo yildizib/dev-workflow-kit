@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# No direct commit to main/develop, the branch name must follow the rule, the secrets and privacy scans must pass.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+case "$branch" in
+  main|develop)
+    echo "BLOCKED: no direct commits to $branch. Open an issue, work on a feature/<issue-no>/<description> branch, merge via PR." >&2; exit 1 ;;
+esac
+# Detached HEAD (e.g. during a rebase) has no branch name to check; the secrets scan still runs.
+if [ "$branch" != HEAD ] && ! echo "$branch" | grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$'; then
+  echo "BLOCKED: branch name violates the rule: $branch (feature/<issue-no>/<short-description>)" >&2; exit 1
+fi
+[ -f docs/scripts/qa.conf ] && . docs/scripts/qa.conf
+if [ -n "${SECRETS_CMD:-}" ]; then
+  bash -c "$SECRETS_CMD" || { echo "BLOCKED: the secrets scan reported a finding. Remove it; a secret that has been committed once is considered compromised." >&2; exit 1; }
+fi
+# Local paths, personal e-mail addresses and private keys never enter the repo (works without SECRETS_CMD).
+PRIVACY_ALLOW="${PRIVACY_ALLOW:-}" python3 docs/scripts/hooks/privacy-scan.py || exit 1
+# Proof of testing: docs/scripts/quick.sh must have been green on exactly the content being committed.
+# Skipped when the project has no quick test yet, for commits that change only documentation (.md), docs/plan/ or
+# .devflow/ (generated evidence and kit state), and while a rebase,
+# merge or cherry-pick is replaying content that was checked when it was first committed.
+if [ -n "${QUICK_TEST_CMD:-}" ]; then
+  replaying=0
+  for state in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+    [ -e "$(git rev-parse --git-path "$state")" ] && replaying=1
+  done
+  if [ "$replaying" = 0 ] && git diff --cached --name-only | grep -Eqv '\.md$|^\.devflow/|^docs/plan/'; then
+    receipt="$(git rev-parse --absolute-git-dir)/devflow-quick-receipt"
+    if [ "$(cat "$receipt" 2>/dev/null)" != "$(git write-tree 2>/dev/null)" ] || [ ! -f "$receipt" ]; then
+      echo "BLOCKED: docs/scripts/quick.sh has not passed on exactly this content. Run: git add <everything you commit>; docs/scripts/quick.sh; then commit again. (Unstaged or untracked files prevent the receipt: set them aside.)" >&2; exit 1
+    fi
+  fi
+fi

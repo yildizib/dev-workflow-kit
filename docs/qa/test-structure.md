@@ -31,7 +31,7 @@ Main flows are written as a scenario from the user's point of view, start to fin
 End-to-end tests are slow and sometimes break for no reason; keep their number low and do not let them block the development flow (they already run at the end of an epic, in the background).
 
 - **A targeted set instead of the full set per epic:** The epic's tagged scenarios (filtered with the `$EPIC` environment variable) and the small smoke set run. The full end-to-end set only before release.
-- **Run in parallel** (with the tool's parallel option) and if needed **stop at first failure**: `FAIL_FAST=1` in `scripts/qa.conf`. The report comes out immediately, the rest is not awaited.
+- **Run in parallel** (with the tool's parallel option) and if needed **stop at first failure**: `FAIL_FAST=1` in `docs/scripts/qa.conf`. The report comes out immediately, the rest is not awaited.
 - **Fake external dependencies:** Services such as push notifications, payments and email are normally tested with a fake/stub service; the real one is tried once, before release. This is the biggest time saver.
 - **Keep containers ready:** Do not set up from scratch on every run; use ready images and a pre-warmed environment. Temporary images are deleted in the [cleanup step](../workflow/git-workflow.md) when the work is done.
 
@@ -41,7 +41,7 @@ Coverage shows that code was executed, not that it was tested correctly; it can 
 
 - **80% on changed and newly written code** (not the whole project; if you force it on old code it is red on day one and the gate becomes meaningless). Example tools: `diff-cover` (Python/general), `jacoco` + `diff-cover`, local methods without Codecov.
 - **90% on the critical core** (encryption, payment calculation, authorization; [general QA standard, section 5](general-qa-standard.md)).
-- The threshold is defined with `COVERAGE_CMD` in `scripts/qa.conf`; the command must exit non-zero when below the threshold (e.g. `pytest --cov --cov-fail-under=80`, `diff-cover coverage.xml --fail-under=80`). It runs as the `coverage` step in full QA; if red, the report is red.
+- The threshold is defined with `COVERAGE_CMD` in `docs/scripts/qa.conf`; the command must exit non-zero when below the threshold (e.g. `pytest --cov --cov-fail-under=80`, `diff-cover coverage.xml --fail-under=80`). It runs as the `coverage` step in full QA; if red, the report is red.
 - The assistant must not write meaningless tests to pass the threshold; that is a violation. In self-review, check that new tests really verify behavior.
 
 ## 5. Instructions for Claude

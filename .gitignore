@@ -1,9 +1,9 @@
-logs/*
-!logs/.gitkeep
-!logs/qa/
-logs/qa/*
-!logs/qa/.gitkeep
-plan/STATUS.md
+docs/logs/*
+!docs/logs/.gitkeep
+!docs/logs/qa/
+docs/logs/qa/*
+!docs/logs/qa/.gitkeep
+docs/plan/STATUS.md
 __pycache__/
 .env
 .env.*
