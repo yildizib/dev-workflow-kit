@@ -2,10 +2,10 @@
 id: T01
 epic: E05
 title: Move the kit into .devflow/ and leave docs/ to the project
-status: in_progress
+status: completed
 issue: 14
 branch: feature/14/kit-in-devflow-folder
-pr:
+pr: 15
 ---
 ## Goal
 Keep the kit apart from what a project writes: the kit lives in `.devflow/`, the project owns `docs/`.
