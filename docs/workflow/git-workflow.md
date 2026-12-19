@@ -109,9 +109,9 @@ For a bug in production, `hotfix/<issue-no>/<description>` is created from `main
 - Before opening the PR, run the quick layer and contract test and do the self-review in a separate pass; write the findings in the PR description.
 - Do remote operations with `gh` (GitHub) or `glab` (GitLab) according to the repo provider; read the provider from `docs/project-profile.md`.
 - After the merge and tests are done, list with `scripts/cleanup.sh`; show the list, get approval, then `--apply`. Do not delete anything that is not on the list.
-- Merge and tag only with the user's approval; after the merge delete the local branch and update the task file.
+- Merge only with the user's approval or grant, tag only with the user's approval; after the merge delete the local branch and update the task file.
 - When closing an epic, send the evidence files (`evidence.json`, `verification.md`) in a PR on the `feature/<epic-issue-no>/closing` branch.
-- Pushing to the remote, opening a PR, merging, and tagging are hard-to-reverse steps: do not do them without the user's explicit approval.
+- Pushing to the remote, opening a PR, merging, and tagging are hard-to-reverse steps: do not do them without the user's explicit approval or, where one exists, a grant (section 10).
 
 ## 9. Starter commands (GitHub, `gh`)
 
@@ -142,6 +142,26 @@ So that the rules do not stay merely written (studies show assistants skip nearl
 | Git hooks | `scripts/hooks/`, install: `scripts/install-hooks.sh` | No commit or push to `main`/`develop`; branch name `feature/<issue-no>/...`; commit message contains `#<issue-no>`; the secret scan (`SECRETS_CMD`) must pass; a commit with code needs a quick-layer receipt (see below). Applies to every tool and human. |
 | Claude Code guard | `.claude/settings.json`, `scripts/hooks/claude-guard.py` | Blocks the hook-skipping flag (`--no-verify`), force push, push to main/develop, and opening a branch without an issue. Asks the user on push, PR, issue, tag, and release commands. |
 | Audit script | `scripts/verify.py audit` | Lists gaps in the plan files as flags; blocks when closing an epic. |
+
+**Permissions (grants).** By default every step above is asked. The user can grant single steps, or all of them, in their own terminal (Claude Code and GitHub only):
+
+```
+python3 scripts/grants.py                    # show
+python3 scripts/grants.py grant pr-merge     # or several names, or: all
+python3 scripts/grants.py revoke all
+```
+
+The guard asks anyway when the proof is missing:
+
+| Permission | Step | Proof |
+|---|---|---|
+| `issue-open` | `gh issue create` | The text has acceptance criteria |
+| `pr-open` | `gh pr create` | `--base develop`, nothing uncommitted, last commit pushed, quick-layer receipt for it |
+| `pr-merge` | `gh pr merge` | The PR targets `develop`, every check is green, quick-layer receipt for its last commit |
+| `issue-close` | `gh issue close` | A merged PR from the branch `feature/<issue-no>/...` |
+| `cleanup` | `scripts/cleanup.sh --apply` | Branches: listed before and merge confirmed. Worktrees: full QA finished. Files and images: named in `qa.conf` |
+
+Without `QUICK_TEST_CMD` there is no receipt, so PRs are always asked. The remote branch is deleted with `gh pr merge --delete-branch`. `git push`, tags, releases, editing issues and merging into `main` are always asked; force push and pushing to `main` or `develop` stay blocked. The agent cannot change the grants: the guard blocks `grant` and `revoke`, and editing `.claude/` is asked. This catches mistakes, not determined evasion.
 
 **Proof of testing.** When `QUICK_TEST_CMD` is set in `scripts/qa.conf`, `pre-commit` accepts a commit only if `scripts/quick.sh` was green on exactly the content being committed. A green run on a clean tree saves a receipt (the fingerprint of the staged content, `git write-tree`) in the git directory, one per worktree; the hook only compares, it never runs tests. Daily order: `git add`, `scripts/quick.sh`, `git commit`. Details:
 

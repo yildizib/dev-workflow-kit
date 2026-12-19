@@ -2,10 +2,10 @@
 id: T01
 epic: E02
 title: Fix inconsistencies found by the full project review
-status: in_progress
+status: completed
 issue: 7
 branch: feature/7/review-fixes
-pr:
+pr: 8
 ---
 ## Goal
 Remove the inconsistencies between directives, scripts, hooks and plan files that a full project review found, so that what the kit says and what it does are the same.

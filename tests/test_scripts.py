@@ -752,6 +752,150 @@ class DevflowTest(Base):
         self.assertNotIn("set -euo", self.run_cmd(INSTALLER, "-h").stdout)
 
 
+class GrantsTest(Base):
+    """scripts/grants.py and the proof checks of the Claude guard."""
+
+    def setUp(self):
+        super().setUp()
+        self.p = self.project("p")
+        os.makedirs(self.path("p/.claude"))
+        shutil.copy(os.path.join(REPO, ".claude", "settings.json"), self.path("p/.claude/settings.json"))
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", "settings", cwd=self.p)
+        self.git("init", "-q", "--bare", self.path("r.git"))
+        self.git("remote", "add", "origin", self.path("r.git"), cwd=self.p)
+        self.git("checkout", "-q", "-b", "feature/7/x", cwd=self.p)
+        self.git("push", "-q", "-u", "origin", "feature/7/x", cwd=self.p)
+        self.head = self.git("rev-parse", "HEAD", cwd=self.p)
+        self.env["PATH"] = self.path("bin") + os.pathsep + self.env["PATH"]
+        self.gh({})
+
+    def settings(self):
+        return json.loads(self.read("p/.claude/settings.json"))
+
+    def grants(self, *args, tty=True):
+        cmd = [sys.executable, "scripts/grants.py", *args]
+        if not tty:
+            return self.run_cmd(*cmd, cwd=self.p, stdin="")
+        master, slave = os.openpty()
+        try:
+            return subprocess.run(cmd, cwd=self.p, env=self.env, stdin=slave, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    def gh(self, data):
+        self.write("gh.json", json.dumps(data))
+        os.chmod(self.write("bin/gh", "#!/bin/sh\ncat '%s'\n" % self.path("gh.json")), 0o755)
+
+    def receipt(self):
+        self.write("p/.git/devflow-quick-receipt", self.git("rev-parse", "HEAD^{tree}", cwd=self.p) + "\n")
+
+    def guard(self, command):
+        return self.run_cmd(sys.executable, GUARD, stdin=json.dumps({"cwd": self.p, "tool_input": {"command": command}}))
+
+    def assertAsks(self, command):
+        r = self.guard(command)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('"ask"', r.stdout, command)
+
+    def assertSilent(self, command):
+        r = self.guard(command)
+        self.assertEqual((r.returncode, r.stdout), (0, ""), command)
+
+    def test_E03_C1_nothing_is_granted_by_default(self):
+        out = self.grants(tty=False).stdout
+        for name in ("issue-open", "pr-open", "pr-merge", "issue-close", "cleanup"):
+            self.assertRegex(out, r"(?m)^%s\s+not granted" % name)
+
+    def test_E03_C2_grant_and_revoke_change_only_their_rules(self):
+        before = self.settings()
+        self.assertEqual(self.grants("grant", "pr-merge").returncode, 0)
+        after = self.settings()
+        self.assertEqual(set(before["permissions"]["ask"]) - set(after["permissions"]["ask"]), {"Bash(gh pr merge:*)"})
+        self.assertEqual(before["hooks"], after["hooks"])
+        self.assertRegex(self.grants().stdout, r"(?m)^pr-merge\s+granted")
+        self.grants("grant", "all")
+        self.assertNotRegex(self.grants().stdout, "not granted")
+        self.assertIn("Bash(git push:*)", self.settings()["permissions"]["ask"])
+        self.grants("revoke", "all")
+        self.assertEqual(set(self.settings()["permissions"]["ask"]), set(before["permissions"]["ask"]))
+        self.assertNotEqual(self.grants("grant", "git-push").returncode, 0)
+
+    def test_E03_C3_the_agent_cannot_grant(self):
+        for c in ("python3 scripts/grants.py grant all", "scripts/grants.py revoke cleanup",
+                  "cd /x && ./scripts/grants.py grant pr-merge", "bash -c 'python3 scripts/grants.py grant all'"):
+            self.assertEqual(self.guard(c).returncode, 2, c)
+        self.assertSilent("python3 scripts/grants.py")
+        before = self.settings()
+        self.assertNotEqual(self.grants("grant", "all", tty=False).returncode, 0)
+        self.assertEqual(self.settings(), before)
+        self.assertIn("Edit(/.claude/**)", before["permissions"]["ask"])
+
+    def test_E03_C4_E03_C5_issue_needs_acceptance_criteria(self):
+        self.write("p/good.md", "## Acceptance criteria\n- E01-C1: x\n")
+        self.assertSilent("gh issue create --title t --body-file good.md")
+        self.assertAsks("gh issue create --title t --body 'something'")
+        self.assertAsks("gh issue create --title t --body-file missing.md")
+        self.assertAsks("gh issue create -R other/repo --title t --body-file good.md")
+
+    def test_E03_C4_E03_C5_pr_needs_base_clean_tree_push_and_receipt(self):
+        c = "gh pr create --base develop --title t --body b"
+        self.assertAsks(c)
+        self.receipt()
+        self.assertSilent(c)
+        self.assertAsks("gh pr create --base main --title t")
+        self.assertAsks("gh pr create --title t")
+        self.write("p/new", "1")
+        self.assertAsks(c)
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", "#7 new", cwd=self.p)
+        self.receipt()
+        self.assertAsks(c)  # not pushed yet
+
+    def test_E03_C4_E03_C5_merge_needs_develop_green_checks_and_receipt(self):
+        pr = {"headRefOid": self.head, "baseRefName": "develop", "state": "OPEN", "statusCheckRollup": []}
+        c = "gh pr merge 8 --squash"
+        self.gh(pr)
+        self.assertAsks(c)
+        self.receipt()
+        self.assertSilent(c)
+        self.assertAsks("gh pr merge 8 --squash --admin")
+        self.assertAsks("gh pr merge --squash 9")  # would check the PR of the current branch, not 9
+        self.assertAsks("gh -R other/repo pr merge 8")
+        for change in ({"baseRefName": "main"}, {"headRefOid": "0" * 40},
+                       {"statusCheckRollup": [{"status": "COMPLETED", "conclusion": "FAILURE"}]},
+                       {"statusCheckRollup": [{"status": "IN_PROGRESS", "conclusion": ""}]}):
+            with self.subTest(change):
+                self.gh(dict(pr, **change))
+                self.assertAsks(c)
+        self.gh(dict(pr, statusCheckRollup=[{"status": "COMPLETED", "conclusion": "SUCCESS"}, {"state": "SUCCESS"}]))
+        self.assertSilent(c)
+
+    def test_E03_C4_E03_C5_issue_close_needs_a_merged_pr(self):
+        self.gh([{"headRefName": "feature/7/x"}])
+        self.assertSilent("gh issue close 7")
+        self.assertAsks("gh issue close 70")
+        self.gh([])
+        self.assertAsks("gh issue close 7")
+
+    def test_E03_C6_cleanup_apply_is_in_the_ask_list(self):
+        self.assertIn("Bash(scripts/cleanup.sh --apply:*)", self.settings()["permissions"]["ask"])
+        self.grants("grant", "cleanup")
+        self.assertNotIn("cleanup.sh", self.read("p/.claude/settings.json"))
+
+    def test_E03_C7_permissions_are_documented(self):
+        self.assertIn("## `/devflow permissions`", repo_text("skills", "devflow", "SKILL.md"))
+        for parts in (("AGENTS.md",), ("docs", "workflow", "git-workflow.md")):
+            self.assertIn("scripts/grants.py", repo_text(*parts))
+
+    def test_E03_C8_e02_plan_matches_reality(self):
+        task = repo_text("plan", "epics", "E02-review-fixes", "tasks", "T01-review-fixes.md")
+        self.assertRegex(task, r"(?m)^status: completed$")
+        self.assertRegex(task, r"(?m)^pr: 8$")
+
+
 class ReviewDocsTest(Base):
     """E02: directives, plan files and configuration agree with the scripts."""
 
