@@ -2,10 +2,10 @@
 id: T04
 epic: E07
 title: Documentation and small fixes
-status: created
+status: completed
 issue: 24
 branch: feature/24/migrate-docs
-pr:
+pr: 29
 ---
 ## Goal
 The documentation names `migrate`, and the small leftovers found on the way are fixed.
