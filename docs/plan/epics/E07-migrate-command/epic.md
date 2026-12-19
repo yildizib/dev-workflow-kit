@@ -1,7 +1,7 @@
 ---
 id: E07
 title: /devflow migrate for projects that are already under way
-status: created
+status: completed
 issue: 20
 ---
 ## Goal

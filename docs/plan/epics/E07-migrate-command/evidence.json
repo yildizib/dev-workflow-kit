@@ -1,0 +1,275 @@
+{
+  "epic": "E07",
+  "tag": "epic-E07-rc",
+  "commit": "7eaf56b",
+  "date": "2026-12-20 02:15",
+  "criteria": {
+    "E07-C1": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`devflow.sh migrate --project <dir>` without `--apply` changes no file in the project and no git setting.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C1_the_survey_changes_nothing"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C2": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "It lists existing plan files (`PLAN.md`, `TODO.md`, `ROADMAP.md`, a `docs/plan/` that is not in the kit's format) and the files `init` would leave alone.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C2_it_lists_existing_plan_files_and_what_init_would_leave_alone"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C3": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "It lists the obstacles first: local branches whose names break `feature/<issue-no>/<description>` (marking those with an open PR), a missing `develop`, and uncommitted changes.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C3_a_branch_without_a_pr_and_a_clean_project_with_develop",
+        "docs.tests.test_scripts.MigrateTest.test_E07_C3_obstacles_come_first"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C4": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "Without `gh` or network it still works and says what it could not check.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C4_a_folder_that_is_not_a_repository_still_gets_a_survey",
+        "docs.tests.test_scripts.MigrateTest.test_E07_C4_without_gh_it_says_what_it_could_not_check",
+        "docs.tests.test_scripts.MigrateTest.test_E07_C4_a_failing_gh_is_reported_not_fatal"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C5": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`init` in a project that has a plan moves nothing and points to `migrate`.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C5_init_with_an_existing_plan_changes_nothing_and_points_to_migrate",
+        "docs.tests.test_scripts.MigrateTest.test_E07_C5_init_of_a_project_without_a_plan_and_a_second_init_still_work"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C6": {
+      "kind": "automatic",
+      "subtask": "T02",
+      "text": "`migrate --apply` adds the skeleton the way `init` does and never overwrites an existing file.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C6_apply_adds_the_skeleton_and_overwrites_nothing"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C7": {
+      "kind": "automatic",
+      "subtask": "T02",
+      "text": "The git hooks are installed only when no local branch breaks the naming rule; otherwise it says which branches block and does not install them.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C7_hooks_are_installed_when_every_branch_follows_the_rule",
+        "docs.tests.test_scripts.MigrateTest.test_E07_C7_hooks_wait_while_a_branch_breaks_the_rule"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C8": {
+      "kind": "automatic",
+      "subtask": "T02",
+      "text": "A missing `develop` is reported as ATTENTION and not created.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C8_a_missing_develop_is_reported_and_not_created"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C9": {
+      "kind": "automatic",
+      "subtask": "T02",
+      "text": "Running it twice changes nothing the second time.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C9_a_second_run_changes_nothing"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C10": {
+      "kind": "automatic",
+      "subtask": "T02",
+      "text": "In a project that already has `.devflow/` it refuses and points to `update`.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateTest.test_E07_C10_a_project_with_the_kit_is_sent_to_update"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C11": {
+      "kind": "automatic",
+      "subtask": "T03",
+      "text": "SKILL.md has a `/devflow migrate` section: survey, then a table proposal (old entry, state, new place, issue number), unclear entries asked in one round, files written only after approval.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateSkillTest.test_E07_C11_the_conversion_has_its_own_issue_and_branch",
+        "docs.tests.test_scripts.MigrateSkillTest.test_E07_C11_the_assistant_proposes_in_a_table_and_writes_only_after_approval"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C12": {
+      "kind": "automatic",
+      "subtask": "T03",
+      "text": "Finished work does not become an epic; the old plan or a short summary stays as a record.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateSkillTest.test_E07_C12_finished_work_is_a_record_not_an_epic"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C13": {
+      "kind": "automatic",
+      "subtask": "T03",
+      "text": "Work in progress becomes an epic with sub-tasks and criterion IDs, keeps its issue numbers, and tests that already prove a criterion get the ID in their name; a criterion without a test stays without evidence, never GREEN.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateSkillTest.test_E07_C13_work_in_progress_keeps_its_issues_and_gets_criteria_ids"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C14": {
+      "kind": "automatic",
+      "subtask": "T03",
+      "text": "Work not started is planned in the same format, its issue is opened when its turn comes (with approval); ideas go to `docs/brainstorm/`.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateSkillTest.test_E07_C14_work_not_started_and_ideas"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C15": {
+      "kind": "automatic",
+      "subtask": "T03",
+      "text": "Old plan files are never deleted or overwritten without approval; the note at their top saying the plan is now under `docs/plan/` is added only with approval.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateSkillTest.test_E07_C15_old_plan_files_are_never_touched_without_approval"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C16": {
+      "kind": "automatic",
+      "subtask": "T03",
+      "text": "A branch with a wrong name and no PR is renamed with approval; one with an open PR is merged or closed first; the hooks are installed after that.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateSkillTest.test_E07_C16_branches_with_a_wrong_name"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C17": {
+      "kind": "automatic",
+      "subtask": "T03",
+      "text": "The section ends with `verify.py audit --remote` and shows what is left.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateSkillTest.test_E07_C17_the_conversion_ends_with_the_audit"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C18": {
+      "kind": "automatic",
+      "subtask": "T04",
+      "text": "README (English and Turkish part), the skill description and the `/devflow init` section name `migrate` for projects under way.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateDocsTest.test_E07_C18_readme_in_both_languages_names_migrate",
+        "docs.tests.test_scripts.MigrateDocsTest.test_E07_C18_the_skill_names_migrate_in_its_description_and_in_init"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C19": {
+      "kind": "automatic",
+      "subtask": "T04",
+      "text": "`install-skill.sh` does not copy `__pycache__` folders into the installed skill.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateDocsTest.test_E07_C19_the_installer_ships_no_python_caches"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E07-C20": {
+      "kind": "automatic",
+      "subtask": "T04",
+      "text": "`VERSION` is bumped and the installed skill can be updated to it.",
+      "result": "GREEN",
+      "date": "2026-12-20 02:15",
+      "tests": [
+        "docs.tests.test_scripts.MigrateDocsTest.test_E07_C20_the_version_is_bumped_for_the_new_command"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    }
+  }
+}
