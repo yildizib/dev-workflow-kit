@@ -4,7 +4,8 @@
 # Usage:
 #   devflow.sh init   [--project DIR]            copy the skeleton (never overwrites), install hooks
 #   devflow.sh update [--project DIR] [--apply]  compare with the installed kit; dry run unless --apply
-#   devflow.sh migrate [--project DIR]           survey a project under way (plan, branches, develop); changes nothing
+#   devflow.sh migrate [--project DIR] [--apply] survey a project under way (plan, branches, develop); with --apply
+#                                                also add the skeleton, the git hooks only if no branch breaks the rule
 #
 # The kit payload is <skill-dir>/kit when installed, or the repository root when run from a checkout.
 set -euo pipefail
@@ -166,6 +167,16 @@ is_repo_root() {
     && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ]
 }
 
+# Local branches whose names the git hooks would reject (main and develop are protected, not misnamed).
+bad_branches() {
+  local b
+  is_repo_root || return 0
+  while read -r b; do
+    case "$b" in main|develop|"") continue ;; esac
+    grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$' <<< "$b" || echo "$b"
+  done < <(git -C "$PROJECT" for-each-ref --format='%(refname:short)' refs/heads)
+}
+
 # Survey of a project under way. Reads only; the obstacles come first because they decide what is possible.
 survey() {
   local b heads="" prstate=ok pr obstacles=0 dirty f
@@ -173,8 +184,6 @@ survey() {
   echo
   if is_repo_root; then
     while read -r b; do
-      case "$b" in main|develop|"") continue ;; esac
-      grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$' <<< "$b" && continue
       if [ $obstacles = 0 ]; then  # only a wrongly named branch needs to know about open PRs
         if command -v gh >/dev/null 2>&1; then
           if heads="$(cd "$PROJECT" && gh pr list --state open --limit 200 --json headRefName --jq '.[].headRefName' 2>/dev/null)"; then :; else prstate=failed; heads=""; fi
@@ -187,7 +196,7 @@ survey() {
       esac
       echo "OBSTACLE  branch $b breaks the rule feature/<issue-no>/<description>; the git hooks block commits there (open PR: $pr)"
       obstacles=$((obstacles+1))
-    done < <(git -C "$PROJECT" for-each-ref --format='%(refname:short)' refs/heads)
+    done < <(bad_branches)
     if ! git -C "$PROJECT" show-ref --verify --quiet refs/heads/develop && ! git -C "$PROJECT" show-ref --verify --quiet refs/remotes/origin/develop; then
       echo "OBSTACLE  no develop branch; the workflow requires it (.devflow/workflow/git-workflow.md, section 4)"; obstacles=$((obstacles+1))
     fi
@@ -209,7 +218,7 @@ survey() {
     if [ -e "$PROJECT/$f" ]; then echo "SKIPPED   $f  (exists; the skeleton never overwrites it)"; fi
   done < <(kit_files)
   echo
-  echo "Survey only: nothing was changed."
+  if [ "${1:-}" = apply ]; then echo "Adding the skeleton (the survey above is what it found):"; else echo "Survey only: nothing was changed."; fi
 }
 
 # Files init must not overwrite, but without which the rules stay inactive.
@@ -226,6 +235,36 @@ check_active() {
   (cd "$PROJECT" && git check-ignore -q docs/logs/qa/x.md 2>/dev/null) || grep -q '^/*docs/logs/' "$PROJECT/.gitignore" || echo "ATTENTION: .gitignore does not cover docs/logs/qa/; QA reports would be committed (see $KIT/.gitignore)."
 }
 
+# Copy the skeleton (never overwrites), record what came from the kit, install the git hooks unless SKIP_HOOKS is set.
+install_skeleton() {
+  [ $FIRST = 1 ] || echo "Note: already initialised with devflow $INSTALLED; only missing files are added. Use update to refresh."
+  mkdir -p "$PROJECT/.devflow"; : > "$MANIFEST.tmp"
+  while read -r f; do
+    # The manifest records the kit version of a file the project has, so later local edits can be
+    # told from kit changes. An existing entry is the baseline and stays; pre-existing project files
+    # that differ from the kit are not claimed.
+    base="$(manifest_hash "$f")"
+    if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
+      mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; echo "copied: $f"; base=""
+    fi
+    is_project_owned "$f" && continue
+    if [ -z "$base" ] && [ "$(sha "$KIT/$f")" = "$(sha "$PROJECT/$f")" ]; then base="$(sha "$KIT/$f")"; fi
+    if [ -n "$base" ]; then printf '%s\t%s\n' "$base" "$f" >> "$MANIFEST.tmp"; fi
+  done < <(kit_files)
+  if [ $FIRST = 0 ]; then  # keep entries of files the kit no longer has; update removes them
+    kit_files > "$MANIFEST.kit"
+    while IFS=$'\t' read -r h f; do grep -qxF "$f" "$MANIFEST.kit" || printf '%s\t%s\n' "$h" "$f" >> "$MANIFEST.tmp"; done < "$MANIFEST"
+    rm -f "$MANIFEST.kit"
+  else
+    echo "$KIT_VERSION" > "$PROJECT/.devflow/version"; mark_generated
+  fi
+  mv "$MANIFEST.tmp" "$MANIFEST"
+  if [ -n "${SKIP_HOOKS:-}" ]; then echo "Hooks NOT installed: $SKIP_HOOKS Run .devflow/scripts/install-hooks.sh once they are fixed."
+  elif git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ] && [ -x "$PROJECT/.devflow/scripts/install-hooks.sh" ]; then (cd "$PROJECT" && .devflow/scripts/install-hooks.sh) || echo "Warning: hook installation failed"; else echo "Not a git repository or no install-hooks.sh: hooks not installed."; fi
+  check_active
+  echo "Done (devflow $KIT_VERSION). Next: fill .devflow/qa.conf, docs/project-profile.md and docs/coding-standards.md."
+}
+
 case "$CMD" in
   init)
     [ $LEGACY = 0 ] || die "this project has an older folder layout (the kit is in .devflow/ now); run update first"
@@ -234,31 +273,7 @@ case "$CMD" in
       echo "Error: this project has what looks like a plan already:" >&2; find_plans | sed 's/^/  /' >&2
       die "init is for new projects. Run \`devflow.sh migrate --project $PROJECT\` (in the assistant: /devflow migrate); nothing was changed"
     fi
-    [ $FIRST = 1 ] || echo "Note: already initialised with devflow $INSTALLED; only missing files are added. Use update to refresh."
-    mkdir -p "$PROJECT/.devflow"; : > "$MANIFEST.tmp"
-    while read -r f; do
-      # The manifest records the kit version of a file the project has, so later local edits can be
-      # told from kit changes. An existing entry is the baseline and stays; pre-existing project files
-      # that differ from the kit are not claimed.
-      base="$(manifest_hash "$f")"
-      if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
-        mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; echo "copied: $f"; base=""
-      fi
-      is_project_owned "$f" && continue
-      if [ -z "$base" ] && [ "$(sha "$KIT/$f")" = "$(sha "$PROJECT/$f")" ]; then base="$(sha "$KIT/$f")"; fi
-      if [ -n "$base" ]; then printf '%s\t%s\n' "$base" "$f" >> "$MANIFEST.tmp"; fi
-    done < <(kit_files)
-    if [ $FIRST = 0 ]; then  # keep entries of files the kit no longer has; update removes them
-      kit_files > "$MANIFEST.kit"
-      while IFS=$'\t' read -r h f; do grep -qxF "$f" "$MANIFEST.kit" || printf '%s\t%s\n' "$h" "$f" >> "$MANIFEST.tmp"; done < "$MANIFEST"
-      rm -f "$MANIFEST.kit"
-    else
-      echo "$KIT_VERSION" > "$PROJECT/.devflow/version"; mark_generated
-    fi
-    mv "$MANIFEST.tmp" "$MANIFEST"
-    if git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ] && [ -x "$PROJECT/.devflow/scripts/install-hooks.sh" ]; then (cd "$PROJECT" && .devflow/scripts/install-hooks.sh) || echo "Warning: hook installation failed"; else echo "Not a git repository or no install-hooks.sh: hooks not installed."; fi
-    check_active
-    echo "Done (devflow $KIT_VERSION). Next: fill .devflow/qa.conf, docs/project-profile.md and docs/coding-standards.md."
+    install_skeleton
     ;;
   update)
     [ -f "$MANIFEST" ] || die "not initialised (no .devflow/manifest.tsv); run init first"
@@ -318,8 +333,14 @@ case "$CMD" in
     fi
     ;;
   migrate)
-    [ $APPLY = 0 ] || die "migrate only surveys so far; adding the skeleton to a project under way comes with the next version"
-    survey
+    [ ! -f "$MANIFEST" ] || die "this project has the kit already (devflow $INSTALLED); use update to bring it up to date: devflow.sh update --project $PROJECT"
+    if [ $APPLY = 1 ]; then survey apply; else survey; fi
+    if [ $APPLY = 1 ]; then
+      FIRST=1; blocked="$(bad_branches | paste -sd' ' -)"
+      [ -z "$blocked" ] || SKIP_HOOKS="the branches $blocked break the naming rule and the hooks would block commits there."
+      install_skeleton
+      echo "Your plan files were not touched. To convert them to the kit's format, run /devflow migrate in the assistant."
+    fi
     ;;
   *) die "usage: devflow.sh init|update|migrate [--project DIR] [--apply]" ;;
 esac
