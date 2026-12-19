@@ -1369,6 +1369,65 @@ class MigrateTest(Base):
             self.assertEqual(self.snapshot("kit"), before)
 
 
+class MigrateSkillTest(Base):
+    """E07 T03: the skill tells the assistant how to convert an existing plan, and when to ask."""
+
+    def section(self):
+        skill = repo_text("docs", "skills", "devflow", "SKILL.md")
+        self.assertIn("## `/devflow migrate`", skill)
+        return " ".join(skill.split("## `/devflow migrate`", 1)[1].split("\n## ", 1)[0].split())
+
+    def test_E07_C11_the_assistant_proposes_in_a_table_and_writes_only_after_approval(self):
+        text = self.section()
+        self.assertIn("scripts/devflow.sh migrate --project", text)
+        for column in ("Old entry", "State", "New place", "Issue number"):
+            self.assertIn(column, text)
+        self.assertIn("one round", text)
+        self.assertRegex(text, r"Write nothing until the user approves")
+
+    def test_E07_C12_finished_work_is_a_record_not_an_epic(self):
+        text = self.section()
+        self.assertRegex(text, r"(?i)finished work[^.]*not an epic")
+        self.assertRegex(text, r"(?i)record")
+        self.assertIn("docs/history.md", text)
+
+    def test_E07_C13_work_in_progress_keeps_its_issues_and_gets_criteria_ids(self):
+        text = self.section()
+        self.assertRegex(text, r"(?i)in progress[^.]*epic")
+        self.assertIn("existing issue numbers", text)
+        self.assertIn("in the test's name", text)
+        self.assertRegex(text, r"(?i)without evidence")
+        self.assertRegex(text, r"(?i)never GREEN|never write .*GREEN")
+
+    def test_E07_C14_work_not_started_and_ideas(self):
+        text = self.section()
+        self.assertIn("not started", text)
+        self.assertIn("when its turn comes", text)
+        self.assertIn("docs/brainstorm/", text)
+
+    def test_E07_C15_old_plan_files_are_never_touched_without_approval(self):
+        text = self.section()
+        self.assertRegex(text, r"(?i)never delete or overwrite[^.]*without (the user's )?approval")
+        self.assertIn("now under `docs/plan/`", text)
+
+    def test_E07_C16_branches_with_a_wrong_name(self):
+        text = self.section()
+        self.assertRegex(text, r"(?i)no open PR[^.]*renam")
+        self.assertRegex(text, r"(?i)open PR[^.]*merge or close")
+        self.assertIn("install-hooks.sh", text)
+        self.assertIn("develop", text)
+
+    def test_E07_C17_the_conversion_ends_with_the_audit(self):
+        text = self.section()
+        self.assertIn("verify.py audit --remote", text)
+        self.assertRegex(text, r"(?i)what is left")
+
+    def test_E07_C11_the_conversion_has_its_own_issue_and_branch(self):
+        text = self.section()
+        self.assertRegex(text, r"(?i)issue of its own|its own issue")
+        self.assertIn("feature/<issue-no>/", text)
+
+
 class GrantsTest(Base):
     """.devflow/scripts/grants.py and the proof checks of the Claude guard."""
 
