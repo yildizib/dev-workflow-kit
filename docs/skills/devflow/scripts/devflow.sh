@@ -4,6 +4,7 @@
 # Usage:
 #   devflow.sh init   [--project DIR]            copy the skeleton (never overwrites), install hooks
 #   devflow.sh update [--project DIR] [--apply]  compare with the installed kit; dry run unless --apply
+#   devflow.sh migrate [--project DIR]           survey a project under way (plan, branches, develop); changes nothing
 #
 # The kit payload is <skill-dir>/kit when installed, or the repository root when run from a checkout.
 set -euo pipefail
@@ -147,6 +148,70 @@ mark_generated() {
 
 manifest_hash() { awk -F'\t' -v p="$1" '$2==p{print $1; exit}' "$WORK/manifest"; }
 
+# Files that look like an existing plan: PLAN, TODO, ROADMAP, BACKLOG or TASKS in the root or in docs/, and
+# anything under docs/plan/ that is not the kit's own (epics/, STATUS.md, README.md).
+find_plans() {
+  (cd "$PROJECT" && {
+    for n in plan todo roadmap backlog tasks; do
+      find . docs -maxdepth 1 -type f \( -iname "$n" -o -iname "$n.md" -o -iname "$n.txt" -o -iname "$n.rst" \) 2>/dev/null
+    done
+    if [ -d docs/plan ]; then find docs/plan -type f ! -path 'docs/plan/epics/*' ! -name STATUS.md ! -name README.md 2>/dev/null; fi
+    true
+  } | sed 's#^\./##' | LC_ALL=C sort -u)
+}
+
+# Is the project the top folder of a git repository?
+is_repo_root() {
+  git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ]
+}
+
+# Survey of a project under way. Reads only; the obstacles come first because they decide what is possible.
+survey() {
+  local b heads="" prstate=ok pr obstacles=0 dirty f
+  echo "Survey of $PROJECT (devflow $KIT_VERSION)"
+  echo
+  if is_repo_root; then
+    while read -r b; do
+      case "$b" in main|develop|"") continue ;; esac
+      grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$' <<< "$b" && continue
+      if [ $obstacles = 0 ]; then  # only a wrongly named branch needs to know about open PRs
+        if command -v gh >/dev/null 2>&1; then
+          if heads="$(cd "$PROJECT" && gh pr list --state open --limit 200 --json headRefName --jq '.[].headRefName' 2>/dev/null)"; then :; else prstate=failed; heads=""; fi
+        else prstate=nogh; fi
+      fi
+      if [ $prstate != ok ]; then pr=unknown; elif grep -qxF -- "$b" <<< "$heads"; then pr=yes; else pr=no; fi
+      case "$pr" in
+        yes) pr="yes; renaming the branch would break the PR, merge or close it first" ;;
+        no) pr="no; it can be renamed" ;;
+      esac
+      echo "OBSTACLE  branch $b breaks the rule feature/<issue-no>/<description>; the git hooks block commits there (open PR: $pr)"
+      obstacles=$((obstacles+1))
+    done < <(git -C "$PROJECT" for-each-ref --format='%(refname:short)' refs/heads)
+    if ! git -C "$PROJECT" show-ref --verify --quiet refs/heads/develop && ! git -C "$PROJECT" show-ref --verify --quiet refs/remotes/origin/develop; then
+      echo "OBSTACLE  no develop branch; the workflow requires it (.devflow/workflow/git-workflow.md, section 4)"; obstacles=$((obstacles+1))
+    fi
+    dirty="$(GIT_OPTIONAL_LOCKS=0 git -C "$PROJECT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "$dirty" != 0 ]; then echo "OBSTACLE  uncommitted changes ($dirty entries); commit or set them aside first"; obstacles=$((obstacles+1)); fi
+    case "$prstate" in
+      nogh) echo "UNCHECKED open pull requests (gh is not installed)" ;;
+      failed) echo "UNCHECKED open pull requests (gh failed: no network, not signed in, or no GitHub remote)" ;;
+    esac
+  else
+    echo "UNCHECKED branches, develop, uncommitted changes and open pull requests (not a git repository, or not its top folder)"
+  fi
+  [ $obstacles != 0 ] || echo "No obstacles found."
+  echo
+  f="$(find_plans)"
+  if [ -n "$f" ]; then while read -r b; do echo "PLAN      $b"; done <<< "$f"; else echo "No existing plan files found."; fi
+  echo
+  while read -r f; do
+    if [ -e "$PROJECT/$f" ]; then echo "SKIPPED   $f  (exists; the skeleton never overwrites it)"; fi
+  done < <(kit_files)
+  echo
+  echo "Survey only: nothing was changed."
+}
+
 # Files init must not overwrite, but without which the rules stay inactive.
 check_active() {
   grep -q '@AGENTS.md' "$PROJECT/CLAUDE.md" || echo "ATTENTION: CLAUDE.md does not contain @AGENTS.md; Claude Code will not load the rules."
@@ -165,6 +230,10 @@ case "$CMD" in
   init)
     [ $LEGACY = 0 ] || die "this project has an older folder layout (the kit is in .devflow/ now); run update first"
     FIRST=1; [ -f "$MANIFEST" ] && FIRST=0
+    if [ $FIRST = 1 ] && [ -n "$(find_plans)" ]; then  # init is for new projects: a second plan would be the result
+      echo "Error: this project has what looks like a plan already:" >&2; find_plans | sed 's/^/  /' >&2
+      die "init is for new projects. Run \`devflow.sh migrate --project $PROJECT\` (in the assistant: /devflow migrate); nothing was changed"
+    fi
     [ $FIRST = 1 ] || echo "Note: already initialised with devflow $INSTALLED; only missing files are added. Use update to refresh."
     mkdir -p "$PROJECT/.devflow"; : > "$MANIFEST.tmp"
     while read -r f; do
@@ -248,5 +317,9 @@ case "$CMD" in
       rm -f "$NEWMAN"; echo "Dry run: nothing changed. Re-run with --apply to apply."
     fi
     ;;
-  *) die "usage: devflow.sh init|update [--project DIR] [--apply]" ;;
+  migrate)
+    [ $APPLY = 0 ] || die "migrate only surveys so far; adding the skeleton to a project under way comes with the next version"
+    survey
+    ;;
+  *) die "usage: devflow.sh init|update|migrate [--project DIR] [--apply]" ;;
 esac
