@@ -16,9 +16,9 @@ Format command:
 Method to find affected modules (dependency graph):
 Build command for affected modules:
 Targeted test command:
-Quick layer command (docs/scripts/quick.sh, reads qa.conf):
+Quick layer command (.devflow/scripts/quick.sh, reads qa.conf):
 Contract test command:
-Full QA command (docs/scripts/full_qa.sh --freeze <epic>):
+Full QA command (.devflow/scripts/full_qa.sh --freeze <epic>):
 Secret scan command:
 Dependency scan command:
 Smoke test scenario:
