@@ -30,7 +30,7 @@ It tries to solve three problems:
 - **Epic done:** the code is tagged and frozen in a git worktree, full QA runs in the background (tagged scenarios, smoke set, integration, screens, coverage threshold, secret and dependency scans). The script binds test results to criteria IDs and writes the verification table. Closing the epic goes through `scripts/verify.py close <epic>`; a red or empty row blocks it.
 - **After merge:** `scripts/cleanup.sh` lists known temporary branches, worktrees, files and images; it deletes only after you approve.
 - **Single agent:** one agent does all the work and switches roles; in Claude Code a hook stops sub-agents and warns you.
-- Pushes, PRs, issues, tags and releases always need the user's explicit approval.
+- Pushes, PRs, issues, tags and releases need the user's explicit approval. The user can grant opening and closing issues, opening and merging PRs into `develop`, and cleanup to the agent (`scripts/grants.py`); the guard still asks when the proof is missing.
 
 ## Quick start
 
@@ -41,6 +41,7 @@ Install the `devflow` skill once (it bundles the kit), then use it in any projec
 # then, in your AI tool, inside a project:
 /devflow init                      # add the skeleton, install git hooks, fill qa.conf and docs/project-profile.md
 /devflow update                    # later: bring the project up to the installed kit version (dry run first)
+/devflow permissions               # show what the agent may do without asking, and how to change it
 /devflow gate                      # run the layered QA / epic closing gate
 ```
 
@@ -122,7 +123,7 @@ Conversation may be in your language, but everything written to the repo is Engl
 
 **İçerik:** yönergeler (`docs/`), giriş dosyası (`AGENTS.md`), kurulabilir skill (`skills/devflow`; `/devflow init`, `update`, `gate`), betikler (`scripts/`), plan ve GitHub şablonları, Claude Code koruması (`.claude/settings.json`).
 
-**Hızlı başlangıç:** `./install-skill.sh` ile skill bir kez kurulur; sonra her projede `/devflow init` iskeleti ekler, git hook'larını açar ve `qa.conf` ile "Proje profili"ni doldurur. `/devflow update` projeyi kurulu kit sürümüne getirir: değiştirmediğin dosyaları yeniler, değiştirdiklerin için `<dosya>.new` yazar. Ayrıntı için yukarıdaki *Quick start* bölümüne bak.
+**Hızlı başlangıç:** `./install-skill.sh` ile skill bir kez kurulur; sonra her projede `/devflow init` iskeleti ekler, git hook'larını açar ve `qa.conf` ile "Proje profili"ni doldurur. `/devflow update` projeyi kurulu kit sürümüne getirir: değiştirmediğin dosyaları yeniler, değiştirdiklerin için `<dosya>.new` yazar. `/devflow permissions` ajanın hangi adımları sormadan yapabileceğini gösterir; yetkiyi yalnızca sen, kendi terminalinde verirsin. Ayrıntı için yukarıdaki *Quick start* bölümüne bak.
 
 **Durum (dürüst not):** Mekanik parçalar küçük deneme projelerinde sınandı; 20 iterasyonluk denemede tohumlanmış 11 hatanın 11'i yakalandı, ancak bu bir oyuncak proje olduğundan gerçek projeyi kanıtlamaz. `gh`/`glab` komutları belgelerden yazıldı; mobil bölümü ve araçların skill'i gerçekten yüklemesi denenmedi. Denetim kapısı yalnızca dosyalardaki izlere bakar: "yazdığımız kurallar uygulandı mı" sorusunu cevaplar, "yazılım doğru mu" sorusunu değil.
 
