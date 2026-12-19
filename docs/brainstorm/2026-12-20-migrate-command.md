@@ -1,7 +1,7 @@
 ---
 title: /devflow migrate for projects that are already under way
-status: open           # open | planned | dropped
-epics:                 # filled when planned, e.g. E05, E06
+status: planned        # open | planned | dropped
+epics: E07
 ---
 ## Question
 `/devflow init` fits a new project. A project that is already under way has a plan, issues, branches and half-finished work. How does it get into the kit's plan without losing or inventing anything?
@@ -34,7 +34,7 @@ Agreed with the user (2026-12-20):
 - [x] Open branches with a wrong name: without a PR they are renamed to `feature/<issue-no>/...` (with approval); with an open PR they are merged or closed first, because renaming breaks the PR. The hooks are installed after that.
 
 ## Sketch
-Option C. One epic, planned as E07 with its own issue, on its own branch after #17 is merged:
+Option C. One epic, E07:
 - T01 Survey: `devflow.sh migrate` without `--apply` changes nothing and reports plan files, open issues and PRs, branch names, a missing `develop` and uncommitted changes, the obstacles first. `init` points to it when it finds a plan.
 - T02 Skeleton: `devflow.sh migrate --apply` adds the skeleton like `init`, but installs the hooks only when no open branch breaks the rule.
 - T03 Conversion: the skill section `/devflow migrate`. The assistant shows a table (old entry, state, new place, issue number), asks about unclear entries in one round, and writes epics, sub-tasks and drafts on a feature branch after approval. Finished work stays a record, issue numbers stay, criteria without a test stay without evidence. Criteria of work in progress get IDs, and the tests that already prove them get the ID in their name. Work not started gets its issue when its turn comes (with approval).
@@ -43,4 +43,4 @@ Option C. One epic, planned as E07 with its own issue, on its own branch after #
 Each sub-task starts with failing tests.
 
 ## Outcome
-Not planned yet: the epic and its issue follow when the user agrees with this sketch.
+Planned as E07 (issue #20, sub-tasks #21 to #24).
