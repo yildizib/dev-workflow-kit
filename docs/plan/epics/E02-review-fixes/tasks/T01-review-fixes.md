@@ -28,7 +28,7 @@ Remove the inconsistencies between directives, scripts, hooks and plan files tha
 - E02-C15: `.gitignore` ignores build archives but not `gradle/wrapper/gradle-wrapper.jar`.
 - E02-C16: The Claude guard asks the user before `gh api` calls that change data, and `gh pr edit`, `gh pr comment`, `gh issue comment` and `gh issue reopen` (and the `glab` equivalents) are in the ask list.
 - E02-C17: `commit-msg`, `pre-push`, `full_qa.sh --freeze`, and `verify.py` `evidence`, `approve` and `close` have tests.
-- E02-C18: The README status note says plainly that this repository does not yet run its own gate (empty `qa.conf`).
+- E02-C18: The README status note says plainly whether this repository runs its own gate (it did not at first; since E06 it does).
 - E02-C19: A merge, rebase, cherry-pick or revert commit on a feature branch needs no issue number in its message.
 - E02-C20: Projects next to each other can freeze the same epic label (the frozen copy's folder carries the project name), and a failed freeze leaves no tag behind.
 - E02-C21: `cleanup.sh` checks feature branches against `develop` only (never `main`; without `develop` they are kept) and hotfix and release branches against `main`.

@@ -27,7 +27,7 @@ The following affect the remote system or are hard to undo. Do not do them unles
 - Opening and merging a PR
 - Creating tags and releases (except the epic gate's local `epic-<epic>-rc` tag, which is part of that workflow; sending it to the remote repo needs approval)
 - Opening, closing, or editing issues
-- Deleting files or branches (except deleting a merged feature branch, which is part of the workflow). Cleanup after a merge: `.devflow/scripts/cleanup.sh` lists first, show the list, get approval, then `--apply`.
+- Deleting files or branches (except deleting a merged feature branch, which is part of the workflow). A merge is not finished before the cleanup: check that the issue is closed, update `develop`, then `.devflow/scripts/cleanup.sh` lists first, show the list, get approval, then `--apply`.
 
 Grants exist for opening an issue, opening a PR, merging a PR into `develop`, closing an issue, and `cleanup.sh --apply`. A grant replaces the approval only while the proof exists; when the guard still asks, the user decides. A PR that changes the agent's own rules (this file, `.devflow/`, `.claude/`, `.github/`) is always merged by the user's decision. Push, tags, releases, editing issues, and merging into `main` always need the user. Details: [.devflow/workflow/git-workflow.md](.devflow/workflow/git-workflow.md), section 10
 
@@ -58,5 +58,5 @@ Project facts (language, tools, repo provider, risk level, commands) live in [do
 - If you use Claude Code, write a single line in the project root's `CLAUDE.md`: `@AGENTS.md`. That way the same entry file is used.
 - Remote operations use the `gh` CLI on GitHub and the `glab` CLI on GitLab (details: .devflow/workflow/git-workflow.md, section 0).
 - **Enforcement layer:** compliance with the rules is not left to the guidelines alone. `.devflow/scripts/install-hooks.sh` enables the git hooks (no commit or push to main/develop, branch name, issue number and AI model in the commit message, secret and privacy scan). `.claude/settings.json` blocks the hook-skipping flag and force push in Claude Code, stops sub-agents with a warning, and asks you on push/PR/issue/tag steps. `python3 .devflow/scripts/verify.py audit` audits the plan; with `--remote` it also compares it with GitHub.
-- Skill installation: `docs/install-skill.sh` (kit repository) installs the `devflow` skill (Claude Code, Codex, and OpenCode); use `/devflow init` and `/devflow update` in a project. Details in README.md, which also has a Turkish section.
+- Skill installation: `docs/install-skill.sh` (kit repository) installs the `devflow` skill (Claude Code, Codex, and OpenCode); use `/devflow init` (new project), `/devflow migrate` (project already under way) and `/devflow update` in a project. Details in README.md, which also has a Turkish section.
 - `docs/plan/` is the home of the planning files, `docs/logs/` of the full QA reports and outputs (`docs/logs/qa/`). Commands are defined in the `.devflow/qa.conf` file.

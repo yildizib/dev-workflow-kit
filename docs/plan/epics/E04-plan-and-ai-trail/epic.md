@@ -1,7 +1,7 @@
 ---
 id: E04
 title: Plan, history and rules stay trustworthy
-status: in_progress
+status: completed
 issue: 12
 ---
 ## Goal

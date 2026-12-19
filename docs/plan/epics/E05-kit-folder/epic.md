@@ -1,7 +1,7 @@
 ---
 id: E05
 title: The kit and the project's files are kept apart
-status: in_progress
+status: completed
 issue: 14
 ---
 ## Goal

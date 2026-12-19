@@ -1,0 +1,296 @@
+{
+  "epic": "E02",
+  "tag": "epic-E02-rc",
+  "commit": "bf723ab",
+  "date": "2026-12-20 00:58",
+  "criteria": {
+    "E02-C1": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "Every `verify.py approve` example in the docs uses an answer the script accepts (`yes` or `no`).",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C1_docs_use_answers_that_approve_accepts"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C2": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The E01 plan files match reality: T01 is completed with its PR number, and `verify.py audit --epic E01 --strict` reports no error.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C2_e01_plan_matches_reality"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C3": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`VERSION` is bumped for the changes shipped since 0.2.0, and the README states when to bump it.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C3_version_is_bumped_and_the_rule_is_documented"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C4": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "No directive tells anyone to write notes into the generated verification file.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C4_no_directive_writes_notes_into_the_generated_file"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C5": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "README and `SKILL.md` describe `update` correctly: it refreshes kit files under `plan/` (README, templates) and never touches `scripts/qa.conf`, `plan/epics/`, `plan/STATUS.md` or `logs/`.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E02_C5_update_refreshes_plan_templates_but_not_epics",
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C5_update_is_described_correctly"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C6": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "One branch-name rule (`feature/N/slug`, `hotfix/N/slug`, `release/X.Y`, lowercase slug) is enforced identically by the Claude guard, the pre-commit hook and `verify.py audit`.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.GuardTest.test_E02_C6_branch_names_follow_one_rule",
+        "docs.tests.test_scripts.HooksTest.test_E02_C6_pre_commit_accepts_the_same_branch_names",
+        "docs.tests.test_scripts.VerifyTest.test_E02_C6_audit_accepts_hotfix_branches_and_rejects_bad_names",
+        "docs.tests.test_scripts.VerifyTest.test_E02_C6_audit_accepts_the_release_names_the_hooks_accept"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C7": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`develop` is required: the workflow doc, the PR template and `SKILL.md` say so, and `init` points out a missing `develop` branch.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E02_C7_init_points_out_a_missing_develop_branch",
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C7_develop_is_required_everywhere"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C8": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The workflow doc explains that `git branch -d` fails after a squash merge and points to `scripts/cleanup.sh`.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C8_squash_merge_and_branch_delete"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C9": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`AGENTS.md` rule 2 states the order `git add`, `scripts/quick.sh`, `git commit`.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C9_agents_md_states_the_daily_order"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C10": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "Commits that change only documentation (`.md`), `plan/` or `.devflow/` need no quick-layer receipt.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReceiptTest.test_E02_C10_plan_and_devflow_files_need_no_receipt"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C11": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The project profile lives only in `docs/project-profile.md`, which `update` never overwrites but adds when the project lacks it; `AGENTS.md` only points to it.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E02_C11_project_profile_is_a_project_owned_file",
+        "docs.tests.test_scripts.DevflowTest.test_E02_C11_update_adds_missing_project_owned_files",
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C11_the_profile_is_written_in_one_place"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C12": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`cleanup.sh` keeps a branch that was never pushed and has no commits of its own, wherever it was created from.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.CleanupTest.test_E02_C12_branch_without_commits_of_its_own_is_kept"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C13": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`qa.conf` has `SETUP_CMD`, which `full_qa.sh` runs first (a failing setup makes the report RED), so the frozen copy can install its dependencies.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.QaTest.test_E02_C13_setup_runs_first_and_a_failing_setup_is_red",
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C13_setup_command_is_documented"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C14": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`install-skill.sh` and `devflow.sh` ship the same kit items (a test fails on drift).",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E02_C14_installer_and_devflow_ship_the_same_items"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C15": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`.gitignore` ignores build archives but not `gradle/wrapper/gradle-wrapper.jar`.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C15_gitignore_keeps_the_gradle_wrapper"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C16": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The Claude guard asks the user before `gh api` calls that change data, and `gh pr edit`, `gh pr comment`, `gh issue comment` and `gh issue reopen` (and the `glab` equivalents) are in the ask list.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.GuardTest.test_E02_C16_gh_api_calls_that_change_data_ask_the_user",
+        "docs.tests.test_scripts.GuardTest.test_E02_C16_settings_ask_for_gh_and_glab_commands_that_write"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C17": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`commit-msg`, `pre-push`, `full_qa.sh --freeze`, and `verify.py` `evidence`, `approve` and `close` have tests.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.HooksTest.test_E02_C17_pre_push_blocks_main_and_develop_only",
+        "docs.tests.test_scripts.HooksTest.test_E02_C17_commit_msg_needs_the_issue_number_of_the_branch",
+        "docs.tests.test_scripts.EvidenceTest.test_E02_C17_approve_accepts_only_manual_criteria_and_real_answers",
+        "docs.tests.test_scripts.EvidenceTest.test_E02_C17_close_needs_the_manual_answers_then_completes_the_epic",
+        "docs.tests.test_scripts.EvidenceTest.test_E02_C17_freeze_tags_runs_in_a_copy_and_links_the_evidence"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C18": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The README status note says plainly whether this repository runs its own gate (it did not at first; since E06 it does).",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.ReviewDocsTest.test_E02_C18_readme_says_how_the_kit_checks_itself"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C19": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "A merge, rebase, cherry-pick or revert commit on a feature branch needs no issue number in its message.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.HooksTest.test_E02_C19_merge_commit_needs_no_issue_number"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C20": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "Projects next to each other can freeze the same epic label (the frozen copy's folder carries the project name), and a failed freeze leaves no tag behind.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.QaTest.test_E02_C20_projects_side_by_side_can_freeze_the_same_epic",
+        "docs.tests.test_scripts.QaTest.test_E02_C20_failed_freeze_leaves_no_tag"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E02-C21": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`cleanup.sh` checks feature branches against `develop` only (never `main`; without `develop` they are kept) and hotfix and release branches against `main`.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:58",
+      "tests": [
+        "docs.tests.test_scripts.CleanupTest.test_E02_C21_release_and_hotfix_branches_are_checked_against_main",
+        "docs.tests.test_scripts.CleanupTest.test_E02_C21_feature_branches_are_never_checked_against_main"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    }
+  }
+}

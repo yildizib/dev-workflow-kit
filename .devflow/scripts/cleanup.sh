@@ -60,9 +60,9 @@ done
 [ "$APPLY" = 1 ] && rm -f "$LIST"
 
 say "== QA worktrees =="
-for w in $(git worktree list --porcelain | awk '/^worktree /{print $2}' | grep '/\.qa-worktrees/'); do
-  lbl=$(basename "$w" | sed -n 's/^.*epic-\(E[0-9]*\)-rc[0-9]*$/\1/p')
-  if [ -n "$lbl" ] && ! grep -q '^RESULT:' "docs/logs/qa/$lbl.md" 2>/dev/null; then
+git worktree list --porcelain | sed -n 's/^worktree //p' | grep '/\.qa-worktrees/' | while IFS= read -r w; do
+  lbl=$(basename "$w" | sed -n 's/^.*epic-\(.*\)-rc[0-9]*$/\1/p')  # an epic (E01) or another label (release-1.4.0)
+  if [ -z "$lbl" ] || ! grep -q '^RESULT:' "docs/logs/qa/$lbl.md" 2>/dev/null; then
     say "  SKIPPED (full QA has not finished or has no report): $w"; continue
   fi
   say "  worktree: $w"; run git worktree remove --force "$w"

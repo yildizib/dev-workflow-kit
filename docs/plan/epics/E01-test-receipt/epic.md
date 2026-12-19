@@ -1,7 +1,7 @@
 ---
 id: E01
 title: Proof of testing before commit
-status: in_progress
+status: completed
 issue: 5
 ---
 ## Goal

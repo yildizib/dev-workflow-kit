@@ -1,0 +1,118 @@
+{
+  "epic": "E03",
+  "tag": "epic-E03-rc",
+  "commit": "1e9b383",
+  "date": "2026-12-20 00:59",
+  "criteria": {
+    "E03-C1": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`scripts/grants.py` without arguments lists every permission (`issue-open`, `pr-open`, `pr-merge`, `issue-close`, `cleanup`) and whether it is granted; nothing is granted by default.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E03_C1_nothing_is_granted_by_default"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E03-C2": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`grants.py grant <name>...|all` and `revoke <name>...|all` remove and restore exactly the matching ask rules in `.claude/settings.json`; every other rule and hook stays as it was.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E03_C2_grant_and_revoke_change_only_their_rules"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E03-C3": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The Claude guard blocks the agent from running `grants.py grant` or `revoke`, and the settings ask before the agent edits `.claude/` files.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E03_C3_the_agent_cannot_grant"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E03-C4": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "Whether granted or not, the guard asks when the proof is missing: issue without acceptance criteria; PR with a wrong base, uncommitted changes or no quick-layer receipt for HEAD; merge of a PR that does not target `develop`, has checks that are not green, or whose last commit has no receipt; closing an issue without a merged PR.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E03_C4_E03_C5_issue_close_needs_a_merged_pr",
+        "docs.tests.test_scripts.GrantsTest.test_E03_C4_E03_C5_pr_needs_base_clean_tree_push_and_receipt",
+        "docs.tests.test_scripts.GrantsTest.test_E03_C4_E03_C5_issue_needs_acceptance_criteria",
+        "docs.tests.test_scripts.GrantsTest.test_E03_C4_E03_C5_merge_needs_develop_green_checks_and_receipt"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E03-C5": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "With the proof present the guard adds no question of its own.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E03_C4_E03_C5_issue_close_needs_a_merged_pr",
+        "docs.tests.test_scripts.GrantsTest.test_E03_C4_E03_C5_pr_needs_base_clean_tree_push_and_receipt",
+        "docs.tests.test_scripts.GrantsTest.test_E03_C4_E03_C5_issue_needs_acceptance_criteria",
+        "docs.tests.test_scripts.GrantsTest.test_E03_C4_E03_C5_merge_needs_develop_green_checks_and_receipt"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E03-C6": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`cleanup.sh --apply` is in the ask list until `cleanup` is granted.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E03_C6_cleanup_apply_is_in_the_ask_list"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E03-C7": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`/devflow permissions` is described in `SKILL.md`, and `AGENTS.md` and the workflow doc say which approvals a grant replaces and which steps always need the user.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E03_C7_permissions_are_documented"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E03-C8": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The E02 plan files match reality: T01 is completed with its PR number.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E03_C8_e02_plan_matches_reality"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    }
+  }
+}

@@ -4,6 +4,8 @@
 # Usage:
 #   devflow.sh init   [--project DIR]            copy the skeleton (never overwrites), install hooks
 #   devflow.sh update [--project DIR] [--apply]  compare with the installed kit; dry run unless --apply
+#   devflow.sh migrate [--project DIR] [--apply] survey a project under way (plan, branches, develop); with --apply
+#                                                also add the skeleton, the git hooks only if no branch breaks the rule
 #
 # The kit payload is <skill-dir>/kit when installed, or the repository root when run from a checkout.
 set -euo pipefail
@@ -19,6 +21,11 @@ if [ -d "$SKILL_DIR/kit" ]; then KIT="$SKILL_DIR/kit"; else KIT="$(cd -P "$SKILL
 ITEMS="AGENTS.md CLAUDE.md .devflow .github .claude .gitignore"
 # The only files of the kit under docs/: starters and placeholders, the project's own from then on.
 DOCS="docs/coding-standards.md docs/project-profile.md docs/logs/.gitkeep docs/logs/qa/.gitkeep docs/plan/epics/.gitkeep"
+# Is version $1 older than $2? Versions that are not numbers are never compared.
+older() {
+  grep -qE '^[0-9]+\.[0-9]+\.[0-9]+ [0-9]+\.[0-9]+\.[0-9]+$' <<< "$1 $2" || return 1
+  echo "$1 $2" | awk '{split($1,a,"."); split($2,b,"."); for(i=1;i<=3;i++){if(a[i]+0<b[i]+0)exit 0; if(a[i]+0>b[i]+0)exit 1} exit 1}'
+}
 # Project-owned: never compared or overwritten after init.
 is_project_owned() {
   case "$1" in
@@ -49,8 +56,14 @@ kit_files() {
       | grep -Ev '^\.claude/(worktrees/|settings\.local\.json)|^\.devflow/(version|manifest\.tsv)|(^|/)README\.md$'
      for k in $DOCS; do if [ -f "$k" ]; then echo "$k"; fi; done; } | LC_ALL=C sort -u)
 }
+# The kit repository has settings of its own; projects get the empty ones.
+source_of() { case "$1" in .devflow/qa.conf) echo "$KIT/.devflow/templates/qa.conf" ;; *) echo "$KIT/$1" ;; esac; }
 KIT_VERSION="$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)"
 MANIFEST="$PROJECT/.devflow/manifest.tsv"
+INSTALLED="$(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown)"
+if older "$KIT_VERSION" "$INSTALLED"; then  # it would remove or turn back what the newer kit brought
+  die "this kit ($KIT_VERSION) is older than the one in the project ($INSTALLED); update the skill first (docs/install-skill.sh in the kit repository)"
+fi
 
 # Older layouts: up to 0.4.0 the kit was in scripts/, plan/, logs/ and docs/; 0.5.0 had everything under docs/.
 # Update moves the kit's files to .devflow/ and the plan and QA reports to docs/. Only files the manifest lists (and
@@ -107,7 +120,7 @@ move_legacy() {
   if [ -f "$s" ] && [ "$(sha "$s")" != "$(manifest_hash .claude/settings.json)" ] && grep -q "/$old/hooks/" "$s" && ! grep -q '\.devflow/scripts/hooks/' "$s"; then
     echo "REWRITE   .claude/settings.json  (paths of the guards and cleanup.sh only)"
     if [ $APPLY = 1 ]; then
-      sed -E 's#([ "/(])'"$old"'/(hooks/(claude|single-agent)-guard\.py|cleanup\.sh)#\1.devflow/scripts/\2#g' "$s" > "$WORK/settings" && cat "$WORK/settings" > "$s"
+      sed -E 's#([ "/(])'"$old"'/(hooks/((claude|single-agent)-guard\.py|\*\*)|cleanup\.sh)#\1.devflow/scripts/\2#g' "$s" > "$WORK/settings" && cat "$WORK/settings" > "$s"
     fi
   fi
 }
@@ -115,7 +128,7 @@ after_move() {
   local names before
   case "$(git -C "$PROJECT" config core.hooksPath 2>/dev/null)" in scripts/hooks|docs/scripts/hooks) (cd "$PROJECT" && .devflow/scripts/install-hooks.sh) ;; esac
   if [ $OLDROOT = 1 ]; then names='(scripts|plan|logs)/'; else names='docs/(scripts|workflow|qa|security)/'; fi
-  if sed 's/#.*//' "$PROJECT/.devflow/qa.conf" | grep -qE '(^|[^/[:alnum:]_.-])(\./)?'"$names"; then
+  if grep -qE '(^|[^/[:alnum:]_.-])(\./)?'"$names" < <(sed 's/#.*//' "$PROJECT/.devflow/qa.conf"); then
     echo "ATTENTION: .devflow/qa.conf names a path in a folder the kit moved out of; check whether it moved."
   fi
   # Project files that still name an old place of a kit file. Paths under docs/ are also found after a "/" (../docs/...).
@@ -136,6 +149,78 @@ mark_generated() {
 
 manifest_hash() { awk -F'\t' -v p="$1" '$2==p{print $1; exit}' "$WORK/manifest"; }
 
+# Files that look like an existing plan: PLAN, TODO, ROADMAP, BACKLOG or TASKS in the root or in docs/, and
+# anything under docs/plan/ that is not the kit's own (epics/, STATUS.md, README.md).
+find_plans() {
+  (cd "$PROJECT" && {
+    for n in plan todo roadmap backlog tasks; do
+      find . docs -maxdepth 1 -type f \( -iname "$n" -o -iname "$n.md" -o -iname "$n.txt" -o -iname "$n.rst" \) 2>/dev/null
+    done
+    if [ -d docs/plan ]; then find docs/plan -type f ! -path 'docs/plan/epics/*' ! -name STATUS.md ! -name README.md 2>/dev/null; fi
+    true
+  } | sed 's#^\./##' | LC_ALL=C sort -u)
+}
+
+# Is the project the top folder of a git repository?
+is_repo_root() {
+  git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ]
+}
+
+# Local branches whose names the git hooks would reject (main and develop are protected, not misnamed).
+bad_branches() {
+  local b
+  is_repo_root || return 0
+  while read -r b; do
+    case "$b" in main|develop|"") continue ;; esac
+    grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$' <<< "$b" || echo "$b"
+  done < <(git -C "$PROJECT" for-each-ref --format='%(refname:short)' refs/heads)
+}
+
+# Survey of a project under way. Reads only; the obstacles come first because they decide what is possible.
+survey() {
+  local b heads="" prstate=ok pr obstacles=0 dirty f
+  echo "Survey of $PROJECT (devflow $KIT_VERSION)"
+  echo
+  if is_repo_root; then
+    while read -r b; do
+      if [ $obstacles = 0 ]; then  # only a wrongly named branch needs to know about open PRs
+        if command -v gh >/dev/null 2>&1; then
+          if heads="$(cd "$PROJECT" && gh pr list --state open --limit 200 --json headRefName --jq '.[].headRefName' 2>/dev/null)"; then :; else prstate=failed; heads=""; fi
+        else prstate=nogh; fi
+      fi
+      if [ $prstate != ok ]; then pr=unknown; elif grep -qxF -- "$b" <<< "$heads"; then pr=yes; else pr=no; fi
+      case "$pr" in
+        yes) pr="yes; renaming the branch would break the PR, merge or close it first" ;;
+        no) pr="no; it can be renamed" ;;
+      esac
+      echo "OBSTACLE  branch $b breaks the rule feature/<issue-no>/<description>; the git hooks block commits there (open PR: $pr)"
+      obstacles=$((obstacles+1))
+    done < <(bad_branches)
+    if ! git -C "$PROJECT" show-ref --verify --quiet refs/heads/develop && ! git -C "$PROJECT" show-ref --verify --quiet refs/remotes/origin/develop; then
+      echo "OBSTACLE  no develop branch; the workflow requires it (.devflow/workflow/git-workflow.md, section 4)"; obstacles=$((obstacles+1))
+    fi
+    dirty="$(GIT_OPTIONAL_LOCKS=0 git -C "$PROJECT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
+    if [ "$dirty" != 0 ]; then echo "OBSTACLE  uncommitted changes ($dirty entries); commit or set them aside first"; obstacles=$((obstacles+1)); fi
+    case "$prstate" in
+      nogh) echo "UNCHECKED open pull requests (gh is not installed)" ;;
+      failed) echo "UNCHECKED open pull requests (gh failed: no network, not signed in, or no GitHub remote)" ;;
+    esac
+  else
+    echo "UNCHECKED branches, develop, uncommitted changes and open pull requests (not a git repository, or not its top folder)"
+  fi
+  [ $obstacles != 0 ] || echo "No obstacles found."
+  echo
+  f="$(find_plans)"
+  if [ -n "$f" ]; then while read -r b; do echo "PLAN      $b"; done <<< "$f"; else echo "No existing plan files found."; fi
+  echo
+  while read -r f; do
+    if [ -e "$PROJECT/$f" ]; then echo "SKIPPED   $f  (exists; the skeleton never overwrites it)"; fi
+  done < <(kit_files)
+  echo
+  if [ "${1:-}" = apply ]; then echo "Adding the skeleton (the survey above is what it found):"; else echo "Survey only: nothing was changed."; fi
+}
+
 # Files init must not overwrite, but without which the rules stay inactive.
 check_active() {
   grep -q '@AGENTS.md' "$PROJECT/CLAUDE.md" || echo "ATTENTION: CLAUDE.md does not contain @AGENTS.md; Claude Code will not load the rules."
@@ -150,39 +235,49 @@ check_active() {
   (cd "$PROJECT" && git check-ignore -q docs/logs/qa/x.md 2>/dev/null) || grep -q '^/*docs/logs/' "$PROJECT/.gitignore" || echo "ATTENTION: .gitignore does not cover docs/logs/qa/; QA reports would be committed (see $KIT/.gitignore)."
 }
 
+# Copy the skeleton (never overwrites), record what came from the kit, install the git hooks unless SKIP_HOOKS is set.
+install_skeleton() {
+  [ $FIRST = 1 ] || echo "Note: already initialised with devflow $INSTALLED; only missing files are added. Use update to refresh."
+  mkdir -p "$PROJECT/.devflow"; : > "$MANIFEST.tmp"
+  while read -r f; do
+    # The manifest records the kit version of a file the project has, so later local edits can be
+    # told from kit changes. An existing entry is the baseline and stays; pre-existing project files
+    # that differ from the kit are not claimed.
+    base="$(manifest_hash "$f")"
+    if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
+      mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; echo "copied: $f"; base=""
+    fi
+    is_project_owned "$f" && continue
+    if [ -z "$base" ] && [ "$(sha "$KIT/$f")" = "$(sha "$PROJECT/$f")" ]; then base="$(sha "$KIT/$f")"; fi
+    if [ -n "$base" ]; then printf '%s\t%s\n' "$base" "$f" >> "$MANIFEST.tmp"; fi
+  done < <(kit_files)
+  if [ $FIRST = 0 ]; then  # keep entries of files the kit no longer has; update removes them
+    kit_files > "$MANIFEST.kit"
+    while IFS=$'\t' read -r h f; do grep -qxF "$f" "$MANIFEST.kit" || printf '%s\t%s\n' "$h" "$f" >> "$MANIFEST.tmp"; done < "$MANIFEST"
+    rm -f "$MANIFEST.kit"
+  else
+    echo "$KIT_VERSION" > "$PROJECT/.devflow/version"; mark_generated
+  fi
+  mv "$MANIFEST.tmp" "$MANIFEST"
+  if [ -n "${SKIP_HOOKS:-}" ]; then echo "Hooks NOT installed: $SKIP_HOOKS Run .devflow/scripts/install-hooks.sh once they are fixed."
+  elif git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ] && [ -x "$PROJECT/.devflow/scripts/install-hooks.sh" ]; then (cd "$PROJECT" && .devflow/scripts/install-hooks.sh) || echo "Warning: hook installation failed"; else echo "Not a git repository or no install-hooks.sh: hooks not installed."; fi
+  check_active
+  echo "Done (devflow $KIT_VERSION). Next: fill .devflow/qa.conf, docs/project-profile.md and docs/coding-standards.md."
+}
+
 case "$CMD" in
   init)
     [ $LEGACY = 0 ] || die "this project has an older folder layout (the kit is in .devflow/ now); run update first"
     FIRST=1; [ -f "$MANIFEST" ] && FIRST=0
-    [ $FIRST = 1 ] || echo "Note: already initialised with devflow $(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown); only missing files are added. Use update to refresh."
-    mkdir -p "$PROJECT/.devflow"; : > "$MANIFEST.tmp"
-    while read -r f; do
-      # The manifest records the kit version of a file the project has, so later local edits can be
-      # told from kit changes. An existing entry is the baseline and stays; pre-existing project files
-      # that differ from the kit are not claimed.
-      base="$(manifest_hash "$f")"
-      if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
-        mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$KIT/$f" "$PROJECT/$f"; echo "copied: $f"; base=""
-      fi
-      is_project_owned "$f" && continue
-      if [ -z "$base" ] && [ "$(sha "$KIT/$f")" = "$(sha "$PROJECT/$f")" ]; then base="$(sha "$KIT/$f")"; fi
-      if [ -n "$base" ]; then printf '%s\t%s\n' "$base" "$f" >> "$MANIFEST.tmp"; fi
-    done < <(kit_files)
-    if [ $FIRST = 0 ]; then  # keep entries of files the kit no longer has; update removes them
-      kit_files > "$MANIFEST.kit"
-      while IFS=$'\t' read -r h f; do grep -qxF "$f" "$MANIFEST.kit" || printf '%s\t%s\n' "$h" "$f" >> "$MANIFEST.tmp"; done < "$MANIFEST"
-      rm -f "$MANIFEST.kit"
-    else
-      echo "$KIT_VERSION" > "$PROJECT/.devflow/version"; mark_generated
+    if [ $FIRST = 1 ] && [ -n "$(find_plans)" ]; then  # init is for new projects: a second plan would be the result
+      echo "Error: this project has what looks like a plan already:" >&2; find_plans | sed 's/^/  /' >&2
+      die "init is for new projects. Run \`devflow.sh migrate --project $PROJECT\` (in the assistant: /devflow migrate); nothing was changed"
     fi
-    mv "$MANIFEST.tmp" "$MANIFEST"
-    if git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ] && [ -x "$PROJECT/.devflow/scripts/install-hooks.sh" ]; then (cd "$PROJECT" && .devflow/scripts/install-hooks.sh) || echo "Warning: hook installation failed"; else echo "Not a git repository or no install-hooks.sh: hooks not installed."; fi
-    check_active
-    echo "Done (devflow $KIT_VERSION). Next: fill .devflow/qa.conf, docs/project-profile.md and docs/coding-standards.md."
+    install_skeleton
     ;;
   update)
     [ -f "$MANIFEST" ] || die "not initialised (no .devflow/manifest.tsv); run init first"
-    echo "Installed: $(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown)  ->  kit: $KIT_VERSION"
+    echo "Installed: $INSTALLED  ->  kit: $KIT_VERSION"
     n_new=0; n_upd=0; n_conf=0; n_rem=0
     if [ $LEGACY = 1 ]; then move_legacy; fi
     NEWMAN="$MANIFEST.tmp"; : > "$NEWMAN"
@@ -191,14 +286,14 @@ case "$CMD" in
         case "$f" in */.gitkeep) continue ;; esac
         if [ ! -e "$(current "$f")" ]; then
           echo "ADD       $f"; n_new=$((n_new+1))
-          [ $APPLY = 1 ] && { mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$KIT/$f" "$PROJECT/$f"; }
+          [ $APPLY = 1 ] && { mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; }
         fi
         continue
       fi
       kh="$(sha "$KIT/$f")"; mh="$(manifest_hash "$f")"; dest="$(current "$f")"
       if [ ! -e "$dest" ]; then
         echo "ADD       $f"; n_new=$((n_new+1))
-        [ $APPLY = 1 ] && { mkdir -p "$(dirname "$dest")"; cp -p "$KIT/$f" "$dest"; }
+        [ $APPLY = 1 ] && { mkdir -p "$(dirname "$dest")"; cp -p "$(source_of "$f")" "$dest"; }
         printf '%s\t%s\n' "$kh" "$f" >> "$NEWMAN"; continue
       fi
       ph="$(sha "$dest")"
@@ -206,11 +301,11 @@ case "$CMD" in
       if [ -n "$mh" ] && [ "$kh" = "$mh" ]; then printf '%s\t%s\n' "$mh" "$f" >> "$NEWMAN"; continue; fi  # kit unchanged, project customised
       if [ -n "$mh" ] && [ "$ph" = "$mh" ]; then                                           # unmodified by project
         echo "UPDATE    $f"; n_upd=$((n_upd+1))
-        [ $APPLY = 1 ] && cp -p "$KIT/$f" "$dest"
+        [ $APPLY = 1 ] && cp -p "$(source_of "$f")" "$dest"
         printf '%s\t%s\n' "$kh" "$f" >> "$NEWMAN"
       else                                                                                  # project changed it
         echo "CONFLICT  $f  (project changed it; writes $f.new)"; n_conf=$((n_conf+1))
-        [ $APPLY = 1 ] && cp -p "$KIT/$f" "$dest.new"
+        [ $APPLY = 1 ] && cp -p "$(source_of "$f")" "$dest.new"
         printf '%s\t%s\n' "$kh" "$f" >> "$NEWMAN"   # acknowledged once the .new file is written
       fi
     done < <(kit_files)
@@ -237,5 +332,15 @@ case "$CMD" in
       rm -f "$NEWMAN"; echo "Dry run: nothing changed. Re-run with --apply to apply."
     fi
     ;;
-  *) die "usage: devflow.sh init|update [--project DIR] [--apply]" ;;
+  migrate)
+    [ ! -f "$MANIFEST" ] || die "this project has the kit already (devflow $INSTALLED); use update to bring it up to date: devflow.sh update --project $PROJECT"
+    if [ $APPLY = 1 ]; then survey apply; else survey; fi
+    if [ $APPLY = 1 ]; then
+      FIRST=1; blocked="$(bad_branches | paste -sd' ' -)"
+      [ -z "$blocked" ] || SKIP_HOOKS="the branches $blocked break the naming rule and the hooks would block commits there."
+      install_skeleton
+      echo "Your plan files were not touched. To convert them to the kit's format, run /devflow migrate in the assistant."
+    fi
+    ;;
+  *) die "usage: devflow.sh init|update|migrate [--project DIR] [--apply]" ;;
 esac

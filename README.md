@@ -20,7 +20,7 @@ It tries to solve three problems:
 | Directives | `.devflow/workflow/`, `.devflow/qa/`, `.devflow/security/`: git workflow, planning and tracking, issue writing, session handoff, QA standard, test structure, bug fixing, security, ADRs |
 | Ideas and plans | `docs/brainstorm/` (discussions, first drafts) → `docs/plan/` (epics, sub-tasks, evidence) |
 | The project's own facts | `docs/project-profile.md`, `docs/coding-standards.md` (filled from the existing code) |
-| Installable skill (`/devflow init`, `update`, `gate`) | `docs/skills/devflow/`, installer: `docs/install-skill.sh` (Claude Code, Codex, OpenCode); epic QA gate directive: `.devflow/qa/epic-qa-gate.md` |
+| Installable skill (`/devflow init`, `update`, `migrate`, `qa`, `gate`, `permissions`) | `docs/skills/devflow/`, installer: `docs/install-skill.sh` (Claude Code, Codex, OpenCode); epic QA gate directive: `.devflow/qa/epic-qa-gate.md` |
 | Scripts | `.devflow/scripts/`: quick layer, full QA on a frozen copy, evidence and audit (`verify.py`), git hooks (with privacy scan and AI trail), post-merge cleanup |
 | Templates | `.devflow/templates/`, `.github/` issue and PR templates |
 | Claude Code guard | `.claude/settings.json` (asks before push/PR/issue/tag, blocks `--no-verify` and force push) |
@@ -47,14 +47,16 @@ Install the `devflow` skill once (it bundles the kit), then use it in any projec
 docs/install-skill.sh                 # once, from this repository
 # then, in your AI tool, inside a project:
 /devflow init                      # add the skeleton, install git hooks, fill qa.conf and docs/project-profile.md
+/devflow migrate                   # instead of init, for a project that is already under way: survey, skeleton, then convert the old plan with your approval
 /devflow update                    # later: bring the project up to the installed kit version (dry run first)
+/devflow qa                        # fill or revise qa.conf: the assistant evaluates the project and asks you the open points
 /devflow permissions               # show what the agent may do without asking, and how to change it
 /devflow gate                      # run the layered QA / epic closing gate
 ```
 
 Without an AI tool: `docs/install-skill.sh --init ~/my-project`, then fill `.devflow/qa.conf` and `docs/project-profile.md`. Check the plan with `python3 .devflow/scripts/verify.py audit`.
 
-`init` scans the project (CI, build files, linter and test configuration) and fills `.devflow/qa.conf` with the commands it finds, tries them and shows you the result. It also derives `docs/coding-standards.md` (naming, structure, error handling) from the code and asks you where the code is not consistent. Steps the project has no tool for stay empty; a configuration without any test command never counts as green.
+`init` scans the project (CI, build files, linter and test configuration) and fills `.devflow/qa.conf` with the commands it finds, asks you about what the repository does not answer (with a recommendation), tries the commands and shows you the result. It also derives `docs/coding-standards.md` (naming, structure, error handling) from the code and asks you where the code is not consistent. Steps the project has no tool for stay empty; a configuration without any test command never counts as green.
 
 `update` replaces kit files you have not changed, adds new ones, removes unchanged ones the kit dropped, and writes `<file>.new` for files you changed. It never touches the files that belong to your project: `.devflow/qa.conf`, `docs/project-profile.md`, `docs/coding-standards.md`, `docs/brainstorm/`, `docs/plan/epics/`, `docs/plan/STATUS.md` and `docs/logs/`. Projects with an older layout (`scripts/`, `plan/` and `logs/` in the root, or the kit under `docs/`) are moved. The installed version and the file list are kept in `.devflow/version` and `.devflow/manifest.tsv`.
 
@@ -62,9 +64,9 @@ See the sections below for install options and commands.
 
 ## Status (honest note)
 
-The mechanical parts (scripts, evidence generation, hooks) were tested on small throw-away projects. In a 20-iteration trial on a toy project, 11 of 11 seeded bugs were caught; that is not proof for a real project. The `gh`/`glab` commands were written from documentation, and the mobile section and the tools actually loading the skill have not been tried. The real test is running a few epics on a real project.
+The mechanical parts (scripts, evidence generation, hooks) were tested on small throw-away projects. In a 20-iteration trial on a toy project, 11 of 11 seeded bugs were caught; that is not proof for a real project. The `gh` commands and the skill in Claude Code are in use in this repository; the `glab` commands, the mobile section and the skill in Codex and OpenCode have not been tried. The real test is running a few epics on a real project.
 
-This repository does not run its own gate yet: its `.devflow/qa.conf` is empty on purpose, because the file is copied into projects. The receipt check and the full QA are therefore exercised only in temporary test projects (`docs/tests/`).
+This repository checks itself with its own gate: its `.devflow/qa.conf` runs the linters, all tests and a secret scan. Projects do not get that file but the empty `.devflow/templates/qa.conf`.
 
 The audit gate looks only at traces in files. It answers "were our rules applied", not "is the software correct".
 
@@ -107,7 +109,10 @@ Criteria carry IDs (`E01-C1`) and the proving test carries the ID in its name (`
 ## Developing the kit
 
 ```
-python3 -m unittest discover -s docs/tests   # tests of the kit's own scripts, in temporary directories
+brew install shellcheck ruff gitleaks uv     # the tools .devflow/qa.conf uses
+.devflow/scripts/install-hooks.sh            # once per clone
+.devflow/scripts/quick.sh                    # linters and all tests, about 30 s; its receipt is needed to commit code
+python3 -m unittest discover -s docs/tests   # only the tests, without extra tools (slower)
 ```
 
 Bump `VERSION` in every PR that changes a file the kit ships to projects: MINOR for new behavior, PATCH for fixes. `/devflow update` shows the installed and the kit version, so the number is how projects notice a change.
@@ -128,12 +133,14 @@ Conversation may be in your language, but everything written to the repo is Engl
 2. **"Bitti" demenin kanıtı.** Kabul kriterleri kimlik taşır (`E01-C1`); kanıt tablosunu asistan değil test koşusu doldurur. Otomatik test edilemeyen kriterler için betik sana evet/hayır sorar.
 3. **Kuralların gerçekten uygulanması.** Kurallar yalnızca yazılı bırakılmaz; git hook'ları, Claude Code koruması ve denetim betiğiyle zorlanır.
 
-**İçerik:** yönergeler (`.devflow/`), giriş dosyası (`AGENTS.md`), kurulabilir skill (`docs/skills/devflow`; `/devflow init`, `update`, `gate`), betikler (`.devflow/scripts/`), plan ve GitHub şablonları, Claude Code koruması (`.claude/settings.json`).
+**İçerik:** yönergeler (`.devflow/`), giriş dosyası (`AGENTS.md`), kurulabilir skill (`docs/skills/devflow`; `/devflow init`, `update`, `migrate`, `qa`, `gate`, `permissions`), betikler (`.devflow/scripts/`), plan ve GitHub şablonları, Claude Code koruması (`.claude/settings.json`).
 
-**Hızlı başlangıç:** `docs/install-skill.sh` ile skill bir kez kurulur; sonra her projede `/devflow init` iskeleti ekler, git hook'larını açar ve `qa.conf` ile "Proje profili"ni doldurur. `/devflow update` projeyi kurulu kit sürümüne getirir: değiştirmediğin dosyaları yeniler, değiştirdiklerin için `<dosya>.new` yazar. `/devflow permissions` ajanın hangi adımları sormadan yapabileceğini gösterir; yetkiyi yalnızca sen, kendi terminalinde verirsin. Kitin dosyaları ve ayarı (`qa.conf`) `.devflow/` altındadır ve commit'lenir; `docs/` yalnızca projenin kendi dosyalarını tutar. Fikirler `docs/brainstorm/` içinde tartışılır, anlaşılan taslak `docs/plan/` altında epik ve alt görevlere dönüşür. Kodlama standartları mevcut koddan çıkarılıp `docs/coding-standards.md` dosyasına yazılır. Ayrıntı için yukarıdaki *Quick start* bölümüne bak.
+**Hızlı başlangıç:** `docs/install-skill.sh` ile skill bir kez kurulur; sonra her projede `/devflow init` iskeleti ekler, git hook'larını açar ve `qa.conf` ile "Proje profili"ni doldurur. Zaten ilerlemiş bir projede (planı, issue'ları, açık dalları olan) `init` yerine `/devflow migrate` kullanılır: önce hiçbir şeyi değiştirmeden durumu çıkarır, engelleri (kurala uymayan dal adları, eksik `develop`) bildirir, iskeleti kurar ve eski planı yalnızca senin onayınla kit biçimine çevirir. `/devflow update` projeyi kurulu kit sürümüne getirir: değiştirmediğin dosyaları yeniler, değiştirdiklerin için `<dosya>.new` yazar. `/devflow qa` ile asistan projeyi değerlendirir, depodan çıkaramadığı noktaları önerisiyle birlikte sana sorar ve `qa.conf` dosyasını doldurup dener. Merge sonrası temizlik atlanmaz: asistana hatırlatılır, geride kalan dalları denetim bildirir. `/devflow permissions` ajanın hangi adımları sormadan yapabileceğini gösterir; yetkiyi yalnızca sen, kendi terminalinde verirsin. Kitin dosyaları ve ayarı (`qa.conf`) `.devflow/` altındadır ve commit'lenir; `docs/` yalnızca projenin kendi dosyalarını tutar. Fikirler `docs/brainstorm/` içinde tartışılır, anlaşılan taslak `docs/plan/` altında epik ve alt görevlere dönüşür. Kodlama standartları mevcut koddan çıkarılıp `docs/coding-standards.md` dosyasına yazılır. Ayrıntı için yukarıdaki *Quick start* bölümüne bak.
 
-**Durum (dürüst not):** Mekanik parçalar küçük deneme projelerinde sınandı; 20 iterasyonluk denemede tohumlanmış 11 hatanın 11'i yakalandı, ancak bu bir oyuncak proje olduğundan gerçek projeyi kanıtlamaz. `gh`/`glab` komutları belgelerden yazıldı; mobil bölümü ve araçların skill'i gerçekten yüklemesi denenmedi. Denetim kapısı yalnızca dosyalardaki izlere bakar: "yazdığımız kurallar uygulandı mı" sorusunu cevaplar, "yazılım doğru mu" sorusunu değil.
+**Durum (dürüst not):** Mekanik parçalar küçük deneme projelerinde sınandı; 20 iterasyonluk denemede tohumlanmış 11 hatanın 11'i yakalandı, ancak bu bir oyuncak proje olduğundan gerçek projeyi kanıtlamaz. `gh` komutları ve Claude Code'daki skill bu depoda kullanılıyor; `glab` komutları, mobil bölümü ve skill'in Codex ile OpenCode'da yüklenmesi denenmedi. Denetim kapısı yalnızca dosyalardaki izlere bakar: "yazdığımız kurallar uygulandı mı" sorusunu cevaplar, "yazılım doğru mu" sorusunu değil.
 
 **Tek ajan kuralı:** Bütün işi tek ajan yapar, gerekirse rol değiştirir (planlayan, geliştiren, gözden geçiren, QA). Alt ajan açılmaz; Claude Code'da bir hook bunu durdurur ve uyarı gösterir.
+
+**Yapay zekâ izi:** Ajanın commit'leri `AI-Model: <model>` satırını taşır; `git log --grep='^AI-Model: ...'` hangi modelin ne yazdığını gösterir. Commit'in yazarı kişi olarak kalır.
 
 **Dil kuralı:** Konuşma kendi dilinde olabilir; ama commit mesajları, PR/issue metinleri, `.md` dosyaları ve kod yorumları dahil repoya yazılan her şey İngilizcedir.
