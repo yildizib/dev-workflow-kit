@@ -1,7 +1,7 @@
 ---
 id: E06
 title: Fixes from the second full review
-status: in_progress
+status: completed
 issue: 17
 ---
 ## Goal
