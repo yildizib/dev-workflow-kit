@@ -1,103 +1,103 @@
 ---
 name: epic-qa-gate
-description: Katmanlı QA ve epik kapanış kapısı. Geliştirme sırasında hızlı testleri, alt iş bitince sözleşme testini, epik bitince arka planda tam QA'yı çalıştırır; tam QA yeşilse epiği kapatır. Epik/alt iş planlarken, bir alt işi veya epiği bitirirken, "QA koş", "epiği kapat" dendiğinde kullan.
+description: Layered QA and epic closing gate. Runs quick tests during development, the contract test when a sub-task finishes, and full QA in the background when an epic finishes; closes the epic if full QA is green. Use when planning epics/sub-tasks, when finishing a sub-task or an epic, or when told "run QA" or "close the epic".
 ---
 
 # Epic QA Gate
 
-Amaç: Kaliteden taviz vermeden hızlı ilerlemek. Ağır testler her adımda değil, doğru noktada çalışır.
+Goal: move fast without compromising quality. Heavy tests run at the right point, not at every step.
 
-> Test katmanları, senaryolar, hız ve coverage eşiği için: [Test yapısı](../../docs/qa/test-yapisi.md).
+> For test layers, scenarios, speed and the coverage threshold: [Test structure](../../docs/qa/test-structure.md).
 
-> Bu yönerge, günlük çalışma kurallarını anlatan **Genel QA Standardı** ile birlikte kullanılır ([Genel QA standardı](../../docs/qa/genel-qa-standardi.md)). Genel standart her değişiklik için, bu yönerge epik kapısı için geçerlidir.
+> This guideline is used together with the **General QA Standard**, which describes the daily working rules ([General QA standard](../../docs/qa/general-qa-standard.md)). The general standard applies to every change; this guideline applies to the epic gate.
 
-## Üç katman
+## Three layers
 
-### Katman 1: Hızlı katman (her değişiklikte)
-Saniyeler sürer. Her kod değişikliğinden sonra çalıştır:
-- Format kontrolü (formatter / linter)
-- Syntax ve hızlı derleme (sadece değişen modül)
-- Kullanılmayan import ve ölü kod kontrolü
-- Unit testler
-- Mock'lu testler (frontend mock servislerle, server kendi içinde mock'larla)
-- Değişikliğin etkilediği modüllerin testleri
+### Layer 1: Quick layer (on every change)
+Takes seconds. Run after every code change:
+- Format check (formatter / linter)
+- Syntax and quick build (changed module only)
+- Unused import and dead code check
+- Unit tests
+- Tests with mocks (frontend with mock services, server with its own internal mocks)
+- Tests of the modules affected by the change
 
-**Test sınıflandırması test türüne göre değil maliyete göre yapılır.** Saniyeler süren her test, türü ne olursa olsun hızlı katmandadır. Özellikle şunları hızlı katmana al:
-- Sınır değer testleri (limitin tam üstü ve altı)
-- Tüm sayfaları baştan sona gezme testi (sayfalama, imleç)
-- Kalıcılık kontrolü: veriyi yazan bağlantıdan farklı, ikinci bir bağlantıyla dosya veritabanından geri okuma (commit unutulmasını yakalar)
-- Kaynak bazlı kural testi (limit veya yetki bir kullanıcıyı diğerini etkilemiyor mu, GET istekleri de yetkiye tabi mi)
-Yalnızca gerçekten yavaş ve dış dünyaya bağlı testler (gerçek ağ, gerçek push, cihaz) epik kapısına kalır.
+**Tests are classified by cost, not by type.** Every test that takes seconds is in the quick layer, whatever its type. In particular, put these in the quick layer:
+- Boundary value tests (exactly above and below a limit)
+- A test that walks through all pages (pagination, cursor)
+- Persistence check: reading back from a file database over a second connection, different from the one that wrote the data (catches a forgotten commit)
+- Resource-based rule test (does a limit or authorization affect one user and not another, are GET requests also subject to authorization)
+Only truly slow, real-world-dependent tests (real network, real push, devices) are left to the epic gate.
 
-### Katman 2: Alt iş kapısı (alt iş bitince)
-Bir alt iş ancak şu iki şart sağlanınca "bitti" sayılır:
-1. Hızlı katman yeşil.
-2. Sözleşme testi (contract test) yeşil: aynı API tanımından (OpenAPI/şema) hem istemci mock'u hem server cevabı doğrulanır. Mock ile gerçek arasındaki kayma burada yakalanır.
+### Layer 2: Sub-task gate (when a sub-task finishes)
+A sub-task counts as "done" only when both conditions hold:
+1. Quick layer green.
+2. Contract test green: both the client mock and the server response are verified against the same API definition (OpenAPI/schema). Drift between mock and real is caught here.
 
-### Katman 3: Epik kapısı (epik bitince, tam QA)
-Ağır testler yalnızca burada koşar:
-- Tam derleme (tüm modüller, temiz build)
-- Tüm unit + entegrasyon testleri
-- Regresyon testleri
-- Tüm ekranların işlevsel testleri
-- Coverage eşiği (`COVERAGE_CMD`: değişen koda %80, kritik çekirdeğe %90; kanıtın yerine geçmez)
-- Epiğin etiketli senaryoları (`$EPIC` ile süzülür) ve küçük duman seti; tam uçtan uca set yalnızca sürüm öncesi
-- Ekrandan girilen verinin veritabanında doğrulanması (uçtan uca)
-- Container/ortam ayarlarıyla gerçek bileşen etkileşimi (mobil <-> server <-> DB)
-- Format, syntax, gereksiz import, uyarı kontrolü (tüm projede)
-- Duman testi (aşağıya bak)
+### Layer 3: Epic gate (when an epic finishes, full QA)
+Heavy tests run only here:
+- Full build (all modules, clean build)
+- All unit + integration tests
+- Regression tests
+- Functional tests of all screens
+- Coverage threshold (`COVERAGE_CMD`: 80% on changed code, 90% on the critical core; does not replace evidence)
+- The epic's tagged scenarios (filtered with `$EPIC`) and a small smoke set; the full end-to-end set only before release
+- Verification in the database of data entered on screen (end-to-end)
+- Real component interaction with container/environment settings (mobile <-> server <-> DB)
+- Format, syntax, unused import, warning check (whole project)
+- Smoke test (see below)
 
-## Epik kuralları
-- Bir epik 5-10 alt iş içerir ve en fazla 1-2 hafta sürer. Uzarsa böl.
-- Risk yüksekse (para, güvenlik, sağlık) epikleri küçült, tam QA'yı daha sık koştur.
-- Kritik çekirdek (şifreleme, ödeme hesabı, yetkilendirme) epik sonunu beklemez; her değişiklikte unit test ile korunur (sabit test vektörleri, "A şifreler B çözer" testi, sunucusuz).
-- Gerçek dünyaya bağlı şeyler (push bildirimi ulaşıyor mu, boyut sınırı, arka planda anahtar erişimi) epik kapısında test edilir; mock'la doğrulanamaz.
+## Epic rules
+- An epic contains 5-10 sub-tasks and lasts at most 1-2 weeks. Split it if it runs longer.
+- If risk is high (money, security, health), make epics smaller and run full QA more often.
+- The critical core (encryption, payment calculation, authorization) does not wait for the end of an epic; it is protected on every change with unit tests (fixed test vectors, an "A encrypts, B decrypts" test, no server).
+- Things tied to the real world (does the push notification arrive, size limit, key access in the background) are tested at the epic gate; they cannot be verified with mocks.
 
-## Mobil projeler (ekran testi ve gerçek push)
+## Mobile projects (screen tests and real push)
 
-Mobil uygulamalarda epik kapısına iki adım daha girer. Bu bölüm henüz bir deneme projesinde doğrulanmadı; ilk mobil projede sonuçlara göre güncellenmelidir.
+Two more steps enter the epic gate in mobile apps. This section has not yet been verified in a trial project; it should be updated with the results in the first mobile project.
 
-- **Ekran testi (`SCREEN_CMD`):** Tüm ekranlar emülatör veya gerçek cihazda otomatik UI testiyle açılır ve temel akışlar çalıştırılır (örnek araçlar: Flutter `integration_test`, Espresso, XCUITest, Maestro). Ekrandan girilen veri `DB_CHECK_CMD` ile sunucu veritabanında doğrulanır.
-- **Gerçek push (`PUSH_CMD`):** Sunucudan gerçek bildirim servisi (FCM, APNs) üzerinden test cihazına bildirim gönderilir ve cihazın aldığı doğrulanır. Boyut sınırı, uygulama arka plandayken ve kapalıyken alma ve anahtarın arka planda erişilebilirliği ayrı ayrı denenir. Tam otomatikleştirilemiyorsa kısa bir elle kontrol listesi doğrulama dosyasına işlenir (hangi cihaz, hangi işletim sistemi sürümü, sonuç, tarih).
-- Mock'la doğrulanamayan her şey (bildirim ulaşması, arka plan davranışı, cihaza özgü izinler) bu kapıda sınanır; hızlı katmanda yalnızca mock'lu testler çalışır.
+- **Screen test (`SCREEN_CMD`):** All screens are opened with automated UI tests on an emulator or a real device and the main flows are run (example tools: Flutter `integration_test`, Espresso, XCUITest, Maestro). Data entered on screen is verified in the server database with `DB_CHECK_CMD`.
+- **Real push (`PUSH_CMD`):** A notification is sent from the server to a test device through the real notification service (FCM, APNs) and receipt by the device is verified. The size limit, receipt while the app is in the background and while it is closed, and key accessibility in the background are tried separately. If it cannot be fully automated, a short manual checklist is recorded in the verification file (which device, which OS version, result, date).
+- Everything that cannot be verified with mocks (notification arrival, background behavior, device-specific permissions) is tested at this gate; only tests with mocks run in the quick layer.
 
-## Tam QA nasıl çalıştırılır (CI/CD yok, laptop CI sunucusu)
+## How to run full QA (no CI/CD, the laptop is the CI server)
 
-0. Her kabul kriterinin kimliği (`E01-K1`) ve onu kanıtlayan testin adında/yorumunda aynı kimlik olmalı; testler JUnit XML üretmeli (`JUNIT_GLOB`, `scripts/qa.conf`). Kanıt tablosunu betik bu çıktıdan doldurur.
-1. Projede tek komut vardır: `scripts/full_qa.sh`. Komutlar `scripts/qa.conf` dosyasında projeye göre tanımlanır. Sırası: kod kontrolü -> format -> import temizliği -> derleme -> unit -> sözleşme -> entegrasyon -> regresyon -> ekran testleri -> DB doğrulama -> duman testi -> gizli bilgi taraması -> bağımlılık taraması.
-2. Epik bitince kodu dondur: `scripts/full_qa.sh --freeze <epik>` komutu `epic-<epik>-rc` etiketini (tekrar koşulursa `-rc2`, `-rc3`) yerel olarak atar, ayrı bir worktree açar ve tam QA'yı o dondurulmuş kopyada başlatır. Ana çalışma dizinindeki yeni değişiklikler testi bozmaz. Çalışma ağacı değişiklikleri commit edilmiş olmalıdır.
-3. Tam QA arka planda koşar ve raporu `logs/qa/<epik>.md` dosyasına yazar (adım, süre, hata özeti, sonuç: GREEN veya RED). Ayrıntılı çıktılar aynı klasördeki `.log` dosyalarındadır.
-4. QA koşarken kullanıcı sonraki epiğe geçebilir. Sonraki epiğin kodu yalnızca ana dizinde değişir.
-5. Rapor bitince:
-   - YEŞİL: `python3 scripts/dogrula.py kapat <epik>` çalıştır. Betik elle kriterleri sana sorar, kanıtı ve raporu denetler; geçerse epik dosyada `completed` olur, kanıt dosyaları (`kanit.json`, `verification.md`) kapanış PR'ıyla commit edilir. Kapı geçmeden epiği kapatma. Sonra worktree'yi sil (`git worktree remove --force ../.qa-worktrees/<etiket>`), etiketi koru. Etiketi uzak depoya göndermek kullanıcı onayı ister. Epik birleşip kapandıktan sonra `scripts/temizle.sh` ile (listele, onay al, uygula) geçici dalları, worktree'leri ve imajları temizle.
-   - KIRMIZI: epiği yeniden aç, hataları alt iş olarak ekle, düzeltmeleri yap, tam QA'yı tekrar koştur.
+0. Each acceptance criterion's ID (`E01-C1`) and the name/comment of the test that proves it must carry the same ID; tests must produce JUnit XML (`JUNIT_GLOB`, `scripts/qa.conf`). The script fills the evidence table from this output.
+1. The project has a single command: `scripts/full_qa.sh`. Commands are defined per project in `scripts/qa.conf`. Order: code check -> format -> import cleanup -> build -> unit -> contract -> integration -> regression -> screen tests -> DB verification -> smoke test -> secret scan -> dependency scan.
+2. When an epic finishes, freeze the code: `scripts/full_qa.sh --freeze <epic>` creates the `epic-<epic>-rc` tag locally (`-rc2`, `-rc3` if run again), opens a separate worktree and starts full QA in that frozen copy. New changes in the main working directory do not disturb the test. Working tree changes must be committed.
+3. Full QA runs in the background and writes its report to `logs/qa/<epic>.md` (step, duration, failure summary, result: GREEN or RED). Detailed outputs are in the `.log` files in the same folder.
+4. While QA runs, the user can move on to the next epic. The next epic's code changes only in the main directory.
+5. When the report is done:
+   - GREEN: run `python3 scripts/verify.py close <epic>`. The script asks you the manual criteria, audits the evidence and the report; if it passes, the epic becomes `completed` in its file, and the evidence files (`evidence.json`, `verification.md`) are committed with the closing PR. Do not close the epic before the gate passes. Then delete the worktree (`git worktree remove --force ../.qa-worktrees/<tag>`), keep the tag. Pushing the tag to the remote repository needs user approval. After the epic is merged and closed, clean up temporary branches, worktrees and images with `scripts/cleanup.sh` (list, get approval, apply).
+   - RED: reopen the epic, add the failures as sub-tasks, make the fixes, run full QA again.
 
-## Duman testi (iskelet)
-Projenin en başında tek bir ince uçtan uca akış kur ve her epik sonunda koştur. Örnek: uygulama açılır -> mesaj gönderilir -> server alır -> diğer cihazda görünür. Süresi dakikalar sürmemeli. Her epikte aynı hat genişler.
+## Smoke test (skeleton)
+At the very start of the project, set up a single thin end-to-end flow and run it at the end of every epic. Example: the app opens -> a message is sent -> the server receives it -> it appears on the other device. It must not take minutes. The same line is extended in every epic.
 
-## Deneme sonucu (20 iterasyon, 11 tohumlanmış hata)
-Küçük bir örnek projede denendi: 11 hatanın 11'i yakalandı, 0 hata kaçtı. 4'ü hızlı katmanda (gereksiz import, mock sapması, sabit nonce, TTL birim hatası), 7'si epik kapısında yakalandı. Epik kapısında yakalananlar epiğin 0-4 iterasyon gerisinden çıktı. Bu 7 hatanın çoğu yukarıdaki ucuz testlerle hızlı katmanda yakalanabilirdi; bu yüzden maliyete göre sınıflandırma kuralı eklendi. Ayrıntılar: [Deneme sonuçları](../../docs/qa/deneme-sonuclari.md).
+## Trial result (20 iterations, 11 seeded bugs)
+Tried on a small example project: 11 of 11 bugs were caught, 0 escaped. 4 were caught in the quick layer (unused import, mock drift, fixed nonce, TTL unit error), 7 at the epic gate. Those caught at the epic gate surfaced 0-4 iterations late. Most of these 7 bugs could have been caught in the quick layer by the cheap tests above; that is why the classification-by-cost rule was added. Details: [Trial results](../../docs/qa/trial-results.md).
 
-## Bitti tanımı
-Her proje için başlangıçta yaz: "Şu N senaryo çalışırsa ilk sürüm tamamdır." Mükemmeliyetçi QA projeyi bitirmesin; ilk sürüm kriterleri yeşilse yayına çık, geri kalanı sonraki epiklere bırak.
+## Definition of done
+Write it at the start of every project: "If these N scenarios work, the first release is complete." Perfectionist QA must not stop the project from finishing; if the first-release criteria are green, ship, and leave the rest to later epics.
 
-## Yeni projede doldurulacak profil
+## Profile to fill in for a new project
 
 ```
-Proje:
-Risk seviyesi (düşük/orta/yüksek):
-Epik azami süresi:
-Kritik çekirdek (her değişiklikte test): 
-Hızlı katman komutu:
-Sözleşme testi komutu:
-Tam QA komutu (scripts/full_qa.sh --freeze <epik>):
-Duman testi senaryosu:
-İlk sürüm için bitti tanımı (N senaryo):
+Project:
+Risk level (low/medium/high):
+Epic max duration:
+Critical core (tested on every change):
+Quick layer command:
+Contract test command:
+Full QA command (scripts/full_qa.sh --freeze <epic>):
+Smoke test scenario:
+Definition of done for first release (N scenarios):
 ```
 
-## Çalışma talimatı (Claude için)
-- Alt işi bitirirken Katman 1 ve 2'yi çalıştır, yeşil değilse bitti deme.
-- Epik biterken Katman 3'ü yukarıdaki dondurulmuş kopya akışıyla arka planda başlat, raporu bekleme; kullanıcıya rapor yolunu ver.
-- Rapor kırmızıysa nedeni özetle, düzeltme alt işlerini öner.
-- Doğrulama tablosunu ve kanit.json'u elle yazma; `dogrula.py` üretir. Elle kriter cevabını kullanıcıdan almadan asla evet yazma.
-- Kullanıcı açıkça istemedikçe Katman 3 testlerini alt iş bazında koşturma.
+## Working instructions (for Claude)
+- When finishing a sub-task, run Layers 1 and 2; if not green, do not say done.
+- When finishing an epic, start Layer 3 in the background with the frozen copy flow above, do not wait for the report; give the user the report path.
+- If the report is red, summarize the cause and propose fix sub-tasks.
+- Do not write the verification table and evidence.json by hand; `verify.py` produces them. Never answer yes to a manual criterion without getting the answer from the user.
+- Do not run Layer 3 tests per sub-task unless the user explicitly asks.

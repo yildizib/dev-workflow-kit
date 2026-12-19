@@ -3,13 +3,13 @@ logs/*
 !logs/qa/
 logs/qa/*
 !logs/qa/.gitkeep
-plan/DURUM.md
+plan/STATUS.md
 __pycache__/
 .env
 .env.*
 !.env.example
 
-# --- Yapay zekâ araçlarının yerel dosyaları ---
+# --- Local files of AI tools ---
 .claude/settings.local.json
 .claude/worktrees/
 CLAUDE.local.md
@@ -18,7 +18,7 @@ CLAUDE.local.md
 .codex/log/
 .codex/auth.json
 
-# --- Derleme çıktıları ve bağımlılıklar ---
+# --- Build outputs and dependencies ---
 node_modules/
 dist/
 build/
@@ -40,21 +40,21 @@ htmlcov/
 Pods/
 DerivedData/
 
-# --- Editör ve işletim sistemi ---
+# --- Editor and operating system ---
 .idea/
 .vscode/
 *.swp
 .DS_Store
 Thumbs.db
 
-# --- Gizli anahtar dosyaları ---
+# --- Secret key files ---
 *.pem
 *.key
 *.p12
 *.jks
 *.keystore
 
-# --- Diğer derleme ve geçici çıktılar ---
+# --- Other build and temporary outputs ---
 *.log
 *.tmp
 *.bak

@@ -1,161 +1,161 @@
-# Git workflow yönergesi
+# Git workflow guideline
 
-Her projede aynıdır. Tek kişilik çalışmada bile uygulanır: PR, tek başına çalışırken senin kalite kapındır.
+The same in every project. It applies even when working alone: the PR is your quality gate when you work by yourself.
 
-## 0. Araç: gh veya glab
+## 0. Tool: gh or glab
 
-Depo **GitHub'daysa tüm uzak işlemler `gh` CLI ile** yapılır: issue açma ve kapatma, PR açma ve birleştirme, release ve etiket. GitLab'daysa `glab` kullanılır. Proje hangisini kullanıyorsa AGENTS.md "Proje profili"nde yazar.
+If the repo is **on GitHub, all remote operations use the `gh` CLI**: opening and closing issues, opening and merging PRs, releases and tags. On GitLab, use `glab`. Whichever the project uses is written in the AGENTS.md "Project profile".
 
-| İş | GitHub (`gh`) | GitLab (`glab`) |
+| Task | GitHub (`gh`) | GitLab (`glab`) |
 |---|---|---|
-| Giriş | `gh auth login` | `glab auth login` |
-| Issue aç | `gh issue create --title "..." --body-file ...` | `glab issue create --title "..." --description "..."` |
-| PR / MR aç | `gh pr create --base develop --title "#42 ..." --body "Closes #42"` | `glab mr create --target-branch develop --title "#42 ..." --description "Closes #42"` |
-| Birleştir | `gh pr merge --squash --delete-branch` | `glab mr merge --squash --remove-source-branch` |
+| Log in | `gh auth login` | `glab auth login` |
+| Open issue | `gh issue create --title "..." --body-file ...` | `glab issue create --title "..." --description "..."` |
+| Open PR / MR | `gh pr create --base develop --title "#42 ..." --body "Closes #42"` | `glab mr create --target-branch develop --title "#42 ..." --description "Closes #42"` |
+| Merge | `gh pr merge --squash --delete-branch` | `glab mr merge --squash --remove-source-branch` |
 | Release | `gh release create v1.4.0 --notes-file ...` | `glab release create v1.4.0 --notes-file ...` |
-| Durum kontrolü | `gh pr checks` | `glab ci status` |
+| Check status | `gh pr checks` | `glab ci status` |
 
-GitLab ayarları: varsayılan dal `develop`, `main` ve `develop` korumalı (doğrudan push kapalı, birleştirme için merge request zorunlu), "birleşince kaynak dalı sil" ve "squash" açık. `Closes #42` ifadesi GitLab'da da yalnızca varsayılan dala birleşince issue'yu kapatır.
+GitLab settings: default branch `develop`, `main` and `develop` protected (direct push disabled, merge request required to merge), "delete source branch on merge" and "squash" enabled. On GitLab too, `Closes #42` closes the issue only when merged into the default branch.
 
-`gh` ve `glab` kimlik bilgileri kendi anahtar kasalarında tutulur; token hiçbir dosyaya veya repoya yazılmaz ([güvenlik yönergesi](../security/guvenlik.md)).
+`gh` and `glab` credentials are kept in their own keychains; no token is written to any file or the repo ([security guideline](../security/security.md)).
 
-## 1. Temel kurallar
+## 1. Core rules
 
-- `main` ve `develop` dallarına **asla doğrudan commit atılmaz.** Her değişiklik bir dalda yapılır ve PR ile birleşir.
-- Her iş bir **issue** ile başlar. Issue olmadan dal açılmaz.
-- Dal adı issue numarasından türer. Commit mesajları da issue numarasını taşır.
-- PR, hızlı katman (format, import, unit, mock) ve sözleşme testi yeşil olmadan birleşmez.
-- Birleşince issue kapanır, yerel ve uzak dal silinir.
+- **Never commit directly** to `main` or `develop`. Every change is made on a branch and merged with a PR.
+- Every task starts with an **issue**. No branch is opened without an issue.
+- The branch name derives from the issue number. Commit messages carry the issue number too.
+- A PR does not merge until the quick layer (format, imports, unit, mock) and the contract test are green.
+- On merge, the issue closes and the local and remote branches are deleted.
 
-## 2. Dallar
+## 2. Branches
 
-| Dal | Açıldığı yer | Birleştiği yer | Not |
+| Branch | Created from | Merged into | Note |
 |---|---|---|---|
-| `main` | | | Yalnızca yayınlanmış sürümler. Her birleşme etiketlenir. |
-| `develop` | | | Sürekli entegrasyon dalı. Feature PR'ları buraya gelir. |
-| `feature/<issue-no>/<kısa-açıklama>` | `develop` | `develop` | Örnek: `feature/42/mesaj-sayfalama` |
-| `release/<sürüm>` | `develop` | `main` ve `develop` | Örnek: `release/1.4.0` |
-| `hotfix/<issue-no>/<kısa-açıklama>` | `main` | `main` ve `develop` | Yayındaki acil hata için |
+| `main` | | | Released versions only. Every merge is tagged. |
+| `develop` | | | Continuous integration branch. Feature PRs land here. |
+| `feature/<issue-no>/<short-description>` | `develop` | `develop` | Example: `feature/42/message-pagination` |
+| `release/<version>` | `develop` | `main` and `develop` | Example: `release/1.4.0` |
+| `hotfix/<issue-no>/<short-description>` | `main` | `main` and `develop` | For an urgent bug in production |
 
-Kısa açıklama küçük harf, tire ile ayrılmış, en fazla 4-5 kelimedir.
+The short description is lowercase, hyphen-separated, at most 4-5 words.
 
-## 3. Bir işin yaşam döngüsü
+## 3. Lifecycle of a task
 
-1. **Plan:** İş, yerel görev dosyası olarak yazılır ([Planlama ve takip yönergesi](planlama-ve-takip.md)).
-2. **Issue:** Her görev için GitHub (veya GitLab) issue'su kullanıcı onayıyla açılır ([issue yazma yönergesi](issue-yazma.md), şablon: `.github/ISSUE_TEMPLATE/gorev.md`). Numara görev dosyasına geri yazılır.
-3. **Dal:** `develop` güncellenir, dal `feature/<issue-no>/<kısa-açıklama>` adıyla açılır. Görev dosyasına dal adı yazılır, durum `in_progress` olur.
-4. **Geliştirme:** [Genel QA standardı](../qa/genel-qa-standardi.md) her değişiklikte uygulanır. Commit mesajı `#42 kısa açıklama` biçimindedir.
-5. **PR öncesi öz-inceleme:** PR açmadan önce değişiklik (`git diff develop...HEAD`) ayrı bir turda gözden geçirilir. Yapay zekâ asistanı kullanılıyorsa bu inceleme asistanın ayrı bir turudur ve kodu yazdığı bağlamdan bağımsız bakar. Kontrol edilenler:
-   - Her kabul kriteri karşılanmış mı, kanıtlayan test var mı?
-   - Kapsam dışına taşan değişiklik var mı? (issue'da yazılmayan dosya veya davranış)
-   - Gizli bilgi, kullanılmayan kod veya import, unutulmuş hata ayıklama satırı var mı?
-   - Etkilenen yerler ve testleri değerlendirildi mi?
-   Bulgular düzeltilir; kalan notlar PR açıklamasına "Öz-inceleme" başlığıyla yazılır.
-6. **PR:** (Push ve PR açma kullanıcı onayıyla.) Taban dal `develop`. PR açıklamasında `Closes #42` yazar. Hızlı katman ve sözleşme testi yeşil olmalı.
-7. **Birleştirme:** PR kullanıcı onayıyla birleşir. Varsayılan yöntem *squash merge*dür (her iş develop'ta tek commit).
-8. **Kapanış:** Issue kendiliğinden kapanır. Uzak dal silinir (GitHub'da "otomatik sil" açık). Yerel dal silinir:
+1. **Plan:** The work is written as a local task file ([Planning and tracking guideline](planning-and-tracking.md)).
+2. **Issue:** For each task a GitHub (or GitLab) issue is opened with the user's approval ([issue writing guideline](issue-writing.md), template: `.github/ISSUE_TEMPLATE/task.md`). The number is written back into the task file.
+3. **Branch:** `develop` is updated and the branch is created as `feature/<issue-no>/<short-description>`. The branch name is written into the task file and the status becomes `in_progress`.
+4. **Development:** The [General QA standard](../qa/general-qa-standard.md) applies to every change. The commit message has the form `#42 short description` and is written in **English** (commit messages, PR/issue texts, and all `.md` files in the repo are in English, whatever language the conversation is in).
+5. **Self-review before the PR:** Before opening the PR, the change (`git diff develop...HEAD`) is reviewed in a separate pass. If an AI assistant is used, this review is a separate pass by the assistant and looks at the code independently of the context in which it was written. Checked:
+   - Is every acceptance criterion met, and is there a test that proves it?
+   - Is there any change outside the scope? (files or behavior not named in the issue)
+   - Is there any secret, unused code or import, or forgotten debug line?
+   - Were the affected places and their tests evaluated?
+   Findings are fixed; remaining notes go in the PR description under a "Self-review" heading.
+6. **PR:** (Push and opening the PR need the user's approval.) The base branch is `develop`. The PR description contains `Closes #42`. The quick layer and contract test must be green.
+7. **Merge:** The PR is merged with the user's approval. The default method is *squash merge* (each task is one commit on develop).
+8. **Closing:** The issue closes by itself. The remote branch is deleted (on GitHub "auto delete" is on). The local branch is deleted:
    ```
    git checkout develop && git pull --prune
-   git branch -d feature/42/mesaj-sayfalama
+   git branch -d feature/42/message-pagination
    ```
-9. **Eşitleme:** Görev dosyasındaki durum `completed` olur, doğrulama dosyası ([bkz. planlama yönergesi](planlama-ve-takip.md)) güncellenir.
+9. **Sync:** The status in the task file becomes `completed` and the verification file ([see planning guideline](planning-and-tracking.md)) is updated.
 
-10. **Temizlik (son adım):** PR birleştikten, issue kapandıktan ve ilgili testler (alt iş için hızlı katman ve sözleşme testi, epik için tam QA) geçtikten sonra bilinen geçici şeyler temizlenir: birleşmiş yerel dallar, bitmiş QA worktree'leri, eskimiş uzak izleme dalları, geçici dosyalar ve `qa.conf`'ta adı yazılan geçici Docker imajları.
+10. **Cleanup (last step):** After the PR is merged, the issue is closed, and the relevant tests have passed (the quick layer and contract test for a sub-task, the full QA for an epic), the known temporary things are cleaned up: merged local branches, finished QA worktrees, stale remote-tracking branches, temporary files, and temporary Docker images named in `qa.conf`.
     ```
-    scripts/temizle.sh            # yalnızca listeler, hiçbir şey silmez
-    scripts/temizle.sh --uygula   # listelenenleri siler
+    scripts/cleanup.sh            # only lists, deletes nothing
+    scripts/cleanup.sh --apply    # deletes what was listed
     ```
-    Önce listele, listeyi kullanıcıya göster, onay al, sonra `--uygula`. Betik yalnızca bilinen geçici şeylere dokunur: `main`, `develop`, `release/*`, devam eden QA worktree'si, loglar, raporlar ve etiketler silinmez; Docker'a yalnızca `TEMP_DOCKER_IMAGES` içinde adı yazılan imajlar için dokunulur. Birleşmiş feature dalının silinmesi iş akışının parçasıdır; geri kalan her silme kullanıcı onayı ister.
+    List first, show the list to the user, get approval, then `--apply`. The script touches only known temporary things: `main`, `develop`, `release/*`, an in-progress QA worktree, logs, reports, and tags are not deleted; Docker is touched only for images named in `TEMP_DOCKER_IMAGES`. Deleting a merged feature branch is part of the workflow; every other deletion needs user approval.
 
-## 4. Issue otomatik kapanması için gerekli ayar
+## 4. Setting required for automatic issue closing
 
-GitHub ve GitLab, `Closes #42` ifadesiyle issue'yu yalnızca PR **varsayılan dala** birleşince kapatır. Feature PR'ları `develop`'a gittiği için:
+GitHub and GitLab close the issue with `Closes #42` only when the PR merges into the **default branch**. Since feature PRs go to `develop`:
 
-- Depoda **varsayılan dalı `develop` yap.** (Ayarlar, Branches.)
-- Release `main`'e birleşirken ilgili issue'lar zaten kapalıdır.
+- **Make `develop` the default branch** in the repo. (Settings, Branches.)
+- When a release merges into `main`, the related issues are already closed.
 
-## 5. Dal koruması (depo ayarı)
+## 5. Branch protection (repo setting)
 
-`main` ve `develop` için:
-- Doğrudan push kapalı, PR zorunlu.
-- Durum kontrolü (hızlı katman) zorunlu.
-- Kuralları yöneticiler de atlayamasın ("include administrators").
-- Birleşen dallar otomatik silinsin.
+For `main` and `develop`:
+- Direct push disabled, PR required.
+- Status check (quick layer) required.
+- Administrators cannot bypass the rules ("include administrators").
+- Merged branches are deleted automatically.
 
 ## 6. Release
 
-1. `develop` stabil olunca `release/<sürüm>` açılır.
-2. Release dalında yalnızca hata düzeltmesi ve sürüm numarası değişir.
-3. Release dalında **tam QA** koşar ([Epic QA Gate yönergesi](../../skills/epic-qa-gate/SKILL.md)). Yeşil olmadan ilerlenmez.
-4. PR ile `main`'e birleşir, birleşme commit'i etiketlenir: `v1.4.0`.
-5. Aynı dal `develop`'a geri birleşir (düzeltmeler kaybolmasın).
-6. Release dalı silinir. Sürüm notu (hangi issue'lar girdi) etikete eklenir.
+1. When `develop` is stable, `release/<version>` is created.
+2. On the release branch only bug fixes and the version number change.
+3. The **full QA** runs on the release branch ([Epic QA Gate guideline](../../skills/epic-qa-gate/SKILL.md)). Do not proceed unless green.
+4. It merges into `main` with a PR, and the merge commit is tagged: `v1.4.0`.
+5. The same branch merges back into `develop` (so fixes are not lost).
+6. The release branch is deleted. The release notes (which issues went in) are attached to the tag.
 
-**Sürüm numarası:** `MAJOR.MINOR.PATCH`.
-- MAJOR: uyumsuz değişiklik
-- MINOR: geriye uyumlu yeni özellik
-- PATCH: geriye uyumlu hata düzeltmesi
+**Version number:** `MAJOR.MINOR.PATCH`.
+- MAJOR: incompatible change
+- MINOR: backward-compatible new feature
+- PATCH: backward-compatible bug fix
 
 ## 7. Hotfix
 
-Yayındaki hata için `main`'den `hotfix/<issue-no>/<açıklama>` açılır, PR ile `main`'e birleşir, PATCH sürümü etiketlenir, `develop`'a geri birleşir. Hızlı katman ve sözleşme testi yine zorunludur; tam QA mümkünse koşar, değilse hemen ardından.
+For a bug in production, `hotfix/<issue-no>/<description>` is created from `main`, merged into `main` with a PR, a PATCH version is tagged, and it is merged back into `develop`. The quick layer and contract test are still required; the full QA runs if possible, otherwise right afterwards.
 
-## 8. Claude için talimat
+## 8. Instructions for Claude
 
-- Issue olmadan dal açma. Önce görev dosyasını ve issue'yu oluştur, numarayı dosyaya yaz.
-- `main` ve `develop` üzerinde commit atma.
-- PR'ı açmadan önce hızlı katman ve sözleşme testini çalıştır ve öz-incelemeyi ayrı bir turda yap; bulguları PR açıklamasına yaz.
-- Uzak işlemleri depo sağlayıcısına göre `gh` (GitHub) veya `glab` (GitLab) ile yap; sağlayıcıyı AGENTS.md proje profilinden oku.
-- Birleşme ve testler bittikten sonra `scripts/temizle.sh` ile listele; listeyi göster, onay al, sonra `--uygula`. Listede olmayan hiçbir şeyi silme.
-- Birleştirmeyi ve tag atmayı yalnızca kullanıcı onayıyla yap; birleşme sonrası yerel dalı sil ve görev dosyasını güncelle.
-- Epik kapanırken kanıt dosyalarını (`kanit.json`, `verification.md`) `feature/<epik-issue-no>/kapanis` dalında PR ile gönder.
-- Uzak depoya push, PR açma, birleştirme ve etiketleme geri alınması zor adımlardır: kullanıcının açık onayı olmadan yapma.
+- Do not open a branch without an issue. First create the task file and the issue, and write the number into the file.
+- Do not commit on `main` or `develop`.
+- Before opening the PR, run the quick layer and contract test and do the self-review in a separate pass; write the findings in the PR description.
+- Do remote operations with `gh` (GitHub) or `glab` (GitLab) according to the repo provider; read the provider from the AGENTS.md project profile.
+- After the merge and tests are done, list with `scripts/cleanup.sh`; show the list, get approval, then `--apply`. Do not delete anything that is not on the list.
+- Merge and tag only with the user's approval; after the merge delete the local branch and update the task file.
+- When closing an epic, send the evidence files (`evidence.json`, `verification.md`) in a PR on the `feature/<epic-issue-no>/closing` branch.
+- Pushing to the remote, opening a PR, merging, and tagging are hard-to-reverse steps: do not do them without the user's explicit approval.
 
-## 9. Başlangıç komutları (GitHub, `gh`)
+## 9. Starter commands (GitHub, `gh`)
 
 ```
 gh issue create --title "..." --body-file plan/epics/E01/tasks/T03.md
 git checkout develop && git pull
-git checkout -b feature/42/mesaj-sayfalama
-gh pr create --base develop --title "#42 Mesaj sayfalama" --body "Closes #42"
+git checkout -b feature/42/message-pagination
+gh pr create --base develop --title "#42 Message pagination" --body "Closes #42"
 ```
 
-GitLab (`glab`) karşılıkları:
+GitLab (`glab`) equivalents:
 
 ```
 glab issue create --title "..." --description "$(cat plan/epics/E01/tasks/T03.md)"
 git checkout develop && git pull
-git checkout -b feature/42/mesaj-sayfalama
-glab mr create --target-branch develop --title "#42 Mesaj sayfalama" --description "Closes #42"
+git checkout -b feature/42/message-pagination
+glab mr create --target-branch develop --title "#42 Message pagination" --description "Closes #42"
 ```
 
-Not: Komutlar belgelerden yazıldı, gerçek depoda henüz denenmedi. Bayrak adları sürüme göre değişebilir; `gh <komut> --help` / `glab <komut> --help` ile doğrula.
+Note: The commands were written from documentation and have not yet been tried in a real repo. Flag names may change between versions; verify with `gh <command> --help` / `glab <command> --help`.
 
-## 10. Zorlama: git hook'ları ve Claude Code koruması
+## 10. Enforcement: git hooks and Claude Code guard
 
-Kurallar yalnızca yazılı kalmasın diye (araştırmalarda asistanlar yazılı süreç kurallarının yarısına yakınını atlıyor) üç katman vardır:
+So that the rules do not stay merely written (studies show assistants skip nearly half of written process rules), there are three layers:
 
-| Katman | Nerede | Ne yapar |
+| Layer | Where | What it does |
 |---|---|---|
-| Git hook'ları | `scripts/hooks/`, kurulum: `scripts/hooks-kur.sh` | `main`/`develop`'a commit ve push yok; dal adı `feature/<issue-no>/...`; commit mesajı `#<issue-no>` içerir; gizli bilgi taraması (`SECRETS_CMD`) geçmeli. Her araç ve insan için geçerli. |
-| Claude Code koruması | `.claude/settings.json`, `scripts/hooks/claude-guard.py` | `--no-verify`, force push, main/develop'a push ve issue'suz dal açmayı engeller. Push, PR, issue, tag ve release komutlarında kullanıcıya sorar. |
-| Denetim betiği | `scripts/dogrula.py denetle` | Plan dosyalarındaki eksikleri bayrak olarak listeler; epik kapatırken engeller. |
+| Git hooks | `scripts/hooks/`, install: `scripts/install-hooks.sh` | No commit or push to `main`/`develop`; branch name `feature/<issue-no>/...`; commit message contains `#<issue-no>`; the secret scan (`SECRETS_CMD`) must pass. Applies to every tool and human. |
+| Claude Code guard | `.claude/settings.json`, `scripts/hooks/claude-guard.py` | Blocks the hook-skipping flag (`--no-verify`), force push, push to main/develop, and opening a branch without an issue. Asks the user on push, PR, issue, tag, and release commands. |
+| Audit script | `scripts/verify.py audit` | Lists gaps in the plan files as flags; blocks when closing an epic. |
 
-Hook'lar `git commit --no-verify` ile atlanabilir; bu yüzden Claude Code tarafında bu bayrak engellenir. Codex ve OpenCode'da yalnızca git hook'ları ve denetim betiği devrededir. Yeni depoda bir kez `scripts/hooks-kur.sh` çalıştır.
+Hooks can be bypassed with `git commit --no-verify`; that is why this flag is blocked on the Claude Code side. In Codex and OpenCode only the git hooks and the audit script are active. Run `scripts/install-hooks.sh` once in a new repo.
 
-## 11. .gitignore: depoya girmeyenler
+## 11. .gitignore: what stays out of the repo
 
-Depoda hazır bir `.gitignore` gelir (`install-skill.sh --init` ile projeye kopyalanır). Kural: **üretilebilen, kişiye özel veya gizli olan hiçbir şey commit edilmez.** Gruplar:
+The repo ships a ready `.gitignore` (copied into the project with `install-skill.sh --init`). Rule: **nothing that can be regenerated, is personal, or is secret is committed.** Groups:
 
-| Grup | Örnekler | Neden |
+| Group | Examples | Why |
 |---|---|---|
-| Yapay zekâ araçlarının yerel dosyaları | `.claude/settings.local.json`, `CLAUDE.local.md`, `.claude/worktrees/`, `.opencode/node_modules/`, `.codex/auth.json` | Kişiye özeldir, yetki veya kimlik içerebilir. |
-| Derleme çıktıları ve bağımlılıklar | `node_modules/`, `dist/`, `build/`, `target/`, `.venv/`, `__pycache__/`, `coverage/`, `*.jar`, `*.apk`, `*.aab`, `*.ipa`, `*.egg-info/` | Kaynaktan yeniden üretilir, depoyu şişirir, farkları gürültüyle doldurur. |
-| Geçici dosyalar ve paketler | `*.log`, `*.tmp`, `*.bak`, `tmp/`, `.cache/`, `*.zip`, `*.tar.gz`, `local.properties` | Üretilebilir veya geçicidir; yayın paketleri release ile dağıtılır, depoda tutulmaz. |
-| Editör ve işletim sistemi | `.idea/`, `.vscode/`, `.DS_Store` | Makineye özeldir. |
-| Gizli anahtar dosyaları | `.env*` (`.env.example` hariç), `*.pem`, `*.key`, `*.keystore` | Gizli bilgi repoya girmez ([güvenlik yönergesi](../security/guvenlik.md)). |
-| Çalışma kayıtları | `logs/*`, `plan/DURUM.md` | Sık değişir; epik dondurma temiz ağaç ister. |
+| Local files of AI tools | `.claude/settings.local.json`, `CLAUDE.local.md`, `.claude/worktrees/`, `.opencode/node_modules/`, `.codex/auth.json` | Personal; may contain permissions or credentials. |
+| Build outputs and dependencies | `node_modules/`, `dist/`, `build/`, `target/`, `.venv/`, `__pycache__/`, `coverage/`, `*.jar`, `*.apk`, `*.aab`, `*.ipa`, `*.egg-info/` | Regenerated from source, bloat the repo, fill diffs with noise. |
+| Temporary files and packages | `*.log`, `*.tmp`, `*.bak`, `tmp/`, `.cache/`, `*.zip`, `*.tar.gz`, `local.properties` | Regenerable or temporary; release packages are distributed via releases, not kept in the repo. |
+| Editor and operating system | `.idea/`, `.vscode/`, `.DS_Store` | Machine-specific. |
+| Secret key files | `.env*` (except `.env.example`), `*.pem`, `*.key`, `*.keystore` | Secrets never enter the repo ([security guideline](../security/security.md)). |
+| Working records | `logs/*`, `plan/STATUS.md` | Change often; the epic freeze needs a clean tree. |
 
-Paylaşılan ayarlar (ör. `.claude/settings.json`, `.claude/skills/`, `.codex/config.toml`) ekiple veya projeyle ortaksa commit edilebilir; yerel olanlar edilmez. Projeye özgü bir derleme klasörü varsa `.gitignore`'a eklenir.
+Shared settings (e.g. `.claude/settings.json`, `.claude/skills/`, `.codex/config.toml`) may be committed if they are common to the team or project; local ones are not. If the project has a specific build folder, add it to `.gitignore`.
 
-Claude için: yeni bir dosya türü üretilince (derleme çıktısı, önbellek, yerel ayar) commit etmeden önce `.gitignore` kapsıyor mu bak, kapsamıyorsa ekle. İzlenen bir dosya sonradan ignore edilecekse `git rm --cached <dosya>` kullan; bunu kullanıcıya söyle.
+For Claude: when a new kind of file is produced (build output, cache, local setting), check before committing whether `.gitignore` covers it, and add it if not. If a tracked file is to be ignored later, use `git rm --cached <file>` and tell the user.
