@@ -848,6 +848,12 @@ class DevflowTest(Base):
         self.assertIn("docs/coding-standards.md", repo_text("AGENTS.md"))
         self.assertIn("### Filling `docs/coding-standards.md`", repo_text("docs", "skills", "devflow", "SKILL.md"))
 
+    def test_E04_C15_standards_can_be_drafted_from_decisions(self):
+        skill = repo_text("docs", "skills", "devflow", "SKILL.md")
+        self.assertIn("draft from ADR", skill)
+        self.assertIn("docs/architecture/adr/", repo_text("docs", "coding-standards.md"))
+        self.assertIn("coding-standards.md", repo_text("docs", "architecture", "decision-records.md"))
+
     def test_E04_C10_kit_folders_live_under_docs(self):
         script = self.install()
         self.init(script)

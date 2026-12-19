@@ -32,10 +32,17 @@ Describe how this project writes code; do not impose a style on it.
 
 1. **Read tool configuration first** (formatter, linter, `.editorconfig`, type checker): what a tool enforces is only referenced.
 2. **Sample the code**: recently changed files from every layer or module, and their tests. For each topic in the table, note the dominant pattern and one or two files that show it. Generated and vendored code does not count.
-3. **Write a rule only with evidence.** A clear majority is a rule. Where the code is split, or there is no code yet, do not choose silently: collect these points and ask the user once, with the variants found, how often each occurs, and your recommendation. Leave topics that do not apply out of the table.
-4. **Show the user the table** and write it after they agree; change `Status` to the date. Do not reformat or rename existing code for it.
+3. **Write a rule only with evidence.** A clear majority is a rule. Where the code is split, do not choose silently: collect these points and ask the user once, with the variants found, how often each occurs, and your recommendation. Leave topics that do not apply out of the table.
+4. **Show the user the table** and write it after they agree; change `Status` to `agreed (<date>)`. Do not reformat or rename existing code for it.
 
-Later, when the user settles a new question, add it with its date. On `/devflow update` the file is not overwritten; if it still says "not filled in yet", offer to fill it.
+**No code yet, or too little to show a pattern:** if an accepted decision record (`docs/architecture/adr/`) or `docs/project-profile.md` names the language and technology, prepare a draft from them:
+
+- Use the official or most widely used conventions of exactly that language and framework (e.g. PEP 8 for Python, Effective Dart for Flutter); the source column names the decision and the convention, e.g. `ADR 0002, PEP 8`.
+- Set `Status: draft from ADR 0002 (<date>)`, show it to the user and ask only where the conventions leave a real choice. After they agree the status becomes `agreed (<date>)`.
+- Once there is code, compare the draft with it and propose corrections; from then on the code is the evidence.
+- If neither names a technology, do not guess: leave the file as it is and say that the decision is missing.
+
+Later, when the user settles a new question, add it with its date. On `/devflow update` the file is not overwritten; if it still says "not filled in yet" or "draft", offer to fill or check it.
 
 ### After an update
 

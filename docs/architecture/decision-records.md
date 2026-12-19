@@ -21,3 +21,4 @@ Small, easily reversible decisions need no record.
 
 - If you hit an important choice while designing, propose an ADR draft; write it if the user approves.
 - Before starting a task, check the relevant ADRs; if you propose something that contradicts a decision, say so explicitly.
+- When a decision that names a language, framework or other technology is accepted or superseded, prepare or update the draft of [coding-standards.md](../coding-standards.md) to match it and show it to the user.

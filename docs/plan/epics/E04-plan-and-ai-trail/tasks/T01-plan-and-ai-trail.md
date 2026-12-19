@@ -25,6 +25,7 @@ The plan files stay true to what happened on GitHub, AI work stays traceable aft
 - E04-C12: No README of the kit is copied into a project, and a project's own README is not touched.
 - E04-C13: `docs/brainstorm/` has a template and a documented flow (draft, sketch, epic, sub-tasks); the kit's own drafts are not copied into projects and a project's drafts are never changed by an update.
 - E04-C14: `docs/coding-standards.md` is a project-owned file; the skill says how to derive it from the code and when to ask the user.
+- E04-C15: When there is no code yet but a decision record or the project profile names the language and technology, the assistant drafts `docs/coding-standards.md` from the conventions of that technology, marked as a draft with its source, and the user agrees to it.
 
 ## Out of scope
 - CI workflow (separate issue)
@@ -33,6 +34,6 @@ The plan files stay true to what happened on GitHub, AI work stays traceable aft
 - Checking GitLab (`glab`)
 
 ## Notes
-- C10 to C14 were added by the user while the work was in progress.
+- C10 to C15 were added by the user while the work was in progress.
 - The ideas come from another project of the user, rewritten in general form.
 - `AI-Model` is a line in the message, not the author name: with squash merges the author of every commit on `develop` is the person who merged.
