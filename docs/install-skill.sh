@@ -93,6 +93,9 @@ for t in "${LIST[@]}"; do
     for item in coding-standards.md project-profile.md; do do_cmd cp "$ROOT/docs/$item" "$target/kit/docs/$item"; done
     do_cmd touch "$target/kit/docs/logs/.gitkeep" "$target/kit/docs/logs/qa/.gitkeep" "$target/kit/docs/plan/epics/.gitkeep"
     do_cmd find "$target/kit" -name .DS_Store -delete
+    # Python caches of the kit repository are no part of the skill (the scripts run from the installed copy).
+    do_cmd find "$target" -name __pycache__ -type d -prune -exec rm -rf {} +
+    do_cmd find "$target" -name '*.pyc' -delete
     echo "[$t] copied: $target (with kit skeleton)"
   fi
 done

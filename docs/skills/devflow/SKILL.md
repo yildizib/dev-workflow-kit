@@ -1,6 +1,6 @@
 ---
 name: devflow
-description: Set up and maintain the dev-workflow-kit in a project, and run its QA gates. `/devflow init` adds the workflow skeleton (AGENTS.md, guidelines, scripts, plan, git hooks) in `.devflow/` and `docs/` to the current project; `/devflow update` brings an existing project up to the installed kit version; `/devflow qa` fills in the project's test and check commands with questions to the user; `/devflow gate` runs the layered QA and epic closing gate; `/devflow permissions` shows which steps the agent may do without asking. Also use when brainstorming a feature, planning epics or sub-tasks, finishing a sub-task or an epic, or when told "run QA" or "close the epic".
+description: Set up and maintain the dev-workflow-kit in a project, and run its QA gates. `/devflow init` adds the workflow skeleton (AGENTS.md, guidelines, scripts, plan, git hooks) in `.devflow/` and `docs/` to the current project; `/devflow migrate` brings a project that is already under way (a plan, issues, open branches) into the kit, converting its plan only with the user's approval; `/devflow update` brings an existing project up to the installed kit version; `/devflow qa` fills in the project's test and check commands with questions to the user; `/devflow gate` runs the layered QA and epic closing gate; `/devflow permissions` shows which steps the agent may do without asking. Also use when brainstorming a feature, planning epics or sub-tasks, finishing a sub-task or an epic, or when told "run QA" or "close the epic".
 ---
 
 # devflow
@@ -11,6 +11,7 @@ The helper script lives next to this file: `scripts/devflow.sh`. Call it by its 
 
 ## `/devflow init`
 
+0. If the project already has a plan file (PLAN, TODO, ROADMAP, BACKLOG or TASKS, or other files in `docs/plan/`), the script stops and points to `/devflow migrate`, and nothing is changed; use that instead. A plan that lives only in issues is not found by the script: ask the user.
 1. Run `scripts/devflow.sh init --project <project-dir>`. It copies the skeleton without overwriting anything that exists, installs the git hooks and writes `.devflow/version` and `.devflow/manifest.tsv`. Commit the whole `.devflow/` folder; never add it to `.gitignore` (worktrees and clones would have no hooks and no guard).
 2. Resolve every `ATTENTION` line the script printed: show the user a merged version of that file and write it after they agree.
 3. Fill in `.devflow/qa.conf`, `docs/project-profile.md` and `docs/coding-standards.md` (next sections).
