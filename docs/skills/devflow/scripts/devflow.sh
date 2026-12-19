@@ -19,6 +19,11 @@ if [ -d "$SKILL_DIR/kit" ]; then KIT="$SKILL_DIR/kit"; else KIT="$(cd -P "$SKILL
 ITEMS="AGENTS.md CLAUDE.md .devflow .github .claude .gitignore"
 # The only files of the kit under docs/: starters and placeholders, the project's own from then on.
 DOCS="docs/coding-standards.md docs/project-profile.md docs/logs/.gitkeep docs/logs/qa/.gitkeep docs/plan/epics/.gitkeep"
+# Is version $1 older than $2? Versions that are not numbers are never compared.
+older() {
+  grep -qE '^[0-9]+\.[0-9]+\.[0-9]+ [0-9]+\.[0-9]+\.[0-9]+$' <<< "$1 $2" || return 1
+  echo "$1 $2" | awk '{split($1,a,"."); split($2,b,"."); for(i=1;i<=3;i++){if(a[i]+0<b[i]+0)exit 0; if(a[i]+0>b[i]+0)exit 1} exit 1}'
+}
 # Project-owned: never compared or overwritten after init.
 is_project_owned() {
   case "$1" in
@@ -49,8 +54,14 @@ kit_files() {
       | grep -Ev '^\.claude/(worktrees/|settings\.local\.json)|^\.devflow/(version|manifest\.tsv)|(^|/)README\.md$'
      for k in $DOCS; do if [ -f "$k" ]; then echo "$k"; fi; done; } | LC_ALL=C sort -u)
 }
+# The kit repository has settings of its own; projects get the empty ones.
+source_of() { case "$1" in .devflow/qa.conf) echo "$KIT/.devflow/templates/qa.conf" ;; *) echo "$KIT/$1" ;; esac; }
 KIT_VERSION="$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)"
 MANIFEST="$PROJECT/.devflow/manifest.tsv"
+INSTALLED="$(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown)"
+if older "$KIT_VERSION" "$INSTALLED"; then  # it would remove or turn back what the newer kit brought
+  die "this kit ($KIT_VERSION) is older than the one in the project ($INSTALLED); update the skill first (docs/install-skill.sh in the kit repository)"
+fi
 
 # Older layouts: up to 0.4.0 the kit was in scripts/, plan/, logs/ and docs/; 0.5.0 had everything under docs/.
 # Update moves the kit's files to .devflow/ and the plan and QA reports to docs/. Only files the manifest lists (and
@@ -107,7 +118,7 @@ move_legacy() {
   if [ -f "$s" ] && [ "$(sha "$s")" != "$(manifest_hash .claude/settings.json)" ] && grep -q "/$old/hooks/" "$s" && ! grep -q '\.devflow/scripts/hooks/' "$s"; then
     echo "REWRITE   .claude/settings.json  (paths of the guards and cleanup.sh only)"
     if [ $APPLY = 1 ]; then
-      sed -E 's#([ "/(])'"$old"'/(hooks/(claude|single-agent)-guard\.py|cleanup\.sh)#\1.devflow/scripts/\2#g' "$s" > "$WORK/settings" && cat "$WORK/settings" > "$s"
+      sed -E 's#([ "/(])'"$old"'/(hooks/((claude|single-agent)-guard\.py|\*\*)|cleanup\.sh)#\1.devflow/scripts/\2#g' "$s" > "$WORK/settings" && cat "$WORK/settings" > "$s"
     fi
   fi
 }
@@ -115,7 +126,7 @@ after_move() {
   local names before
   case "$(git -C "$PROJECT" config core.hooksPath 2>/dev/null)" in scripts/hooks|docs/scripts/hooks) (cd "$PROJECT" && .devflow/scripts/install-hooks.sh) ;; esac
   if [ $OLDROOT = 1 ]; then names='(scripts|plan|logs)/'; else names='docs/(scripts|workflow|qa|security)/'; fi
-  if sed 's/#.*//' "$PROJECT/.devflow/qa.conf" | grep -qE '(^|[^/[:alnum:]_.-])(\./)?'"$names"; then
+  if grep -qE '(^|[^/[:alnum:]_.-])(\./)?'"$names" < <(sed 's/#.*//' "$PROJECT/.devflow/qa.conf"); then
     echo "ATTENTION: .devflow/qa.conf names a path in a folder the kit moved out of; check whether it moved."
   fi
   # Project files that still name an old place of a kit file. Paths under docs/ are also found after a "/" (../docs/...).
@@ -154,7 +165,7 @@ case "$CMD" in
   init)
     [ $LEGACY = 0 ] || die "this project has an older folder layout (the kit is in .devflow/ now); run update first"
     FIRST=1; [ -f "$MANIFEST" ] && FIRST=0
-    [ $FIRST = 1 ] || echo "Note: already initialised with devflow $(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown); only missing files are added. Use update to refresh."
+    [ $FIRST = 1 ] || echo "Note: already initialised with devflow $INSTALLED; only missing files are added. Use update to refresh."
     mkdir -p "$PROJECT/.devflow"; : > "$MANIFEST.tmp"
     while read -r f; do
       # The manifest records the kit version of a file the project has, so later local edits can be
@@ -162,7 +173,7 @@ case "$CMD" in
       # that differ from the kit are not claimed.
       base="$(manifest_hash "$f")"
       if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
-        mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$KIT/$f" "$PROJECT/$f"; echo "copied: $f"; base=""
+        mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; echo "copied: $f"; base=""
       fi
       is_project_owned "$f" && continue
       if [ -z "$base" ] && [ "$(sha "$KIT/$f")" = "$(sha "$PROJECT/$f")" ]; then base="$(sha "$KIT/$f")"; fi
@@ -182,7 +193,7 @@ case "$CMD" in
     ;;
   update)
     [ -f "$MANIFEST" ] || die "not initialised (no .devflow/manifest.tsv); run init first"
-    echo "Installed: $(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown)  ->  kit: $KIT_VERSION"
+    echo "Installed: $INSTALLED  ->  kit: $KIT_VERSION"
     n_new=0; n_upd=0; n_conf=0; n_rem=0
     if [ $LEGACY = 1 ]; then move_legacy; fi
     NEWMAN="$MANIFEST.tmp"; : > "$NEWMAN"
@@ -191,14 +202,14 @@ case "$CMD" in
         case "$f" in */.gitkeep) continue ;; esac
         if [ ! -e "$(current "$f")" ]; then
           echo "ADD       $f"; n_new=$((n_new+1))
-          [ $APPLY = 1 ] && { mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$KIT/$f" "$PROJECT/$f"; }
+          [ $APPLY = 1 ] && { mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; }
         fi
         continue
       fi
       kh="$(sha "$KIT/$f")"; mh="$(manifest_hash "$f")"; dest="$(current "$f")"
       if [ ! -e "$dest" ]; then
         echo "ADD       $f"; n_new=$((n_new+1))
-        [ $APPLY = 1 ] && { mkdir -p "$(dirname "$dest")"; cp -p "$KIT/$f" "$dest"; }
+        [ $APPLY = 1 ] && { mkdir -p "$(dirname "$dest")"; cp -p "$(source_of "$f")" "$dest"; }
         printf '%s\t%s\n' "$kh" "$f" >> "$NEWMAN"; continue
       fi
       ph="$(sha "$dest")"
@@ -206,11 +217,11 @@ case "$CMD" in
       if [ -n "$mh" ] && [ "$kh" = "$mh" ]; then printf '%s\t%s\n' "$mh" "$f" >> "$NEWMAN"; continue; fi  # kit unchanged, project customised
       if [ -n "$mh" ] && [ "$ph" = "$mh" ]; then                                           # unmodified by project
         echo "UPDATE    $f"; n_upd=$((n_upd+1))
-        [ $APPLY = 1 ] && cp -p "$KIT/$f" "$dest"
+        [ $APPLY = 1 ] && cp -p "$(source_of "$f")" "$dest"
         printf '%s\t%s\n' "$kh" "$f" >> "$NEWMAN"
       else                                                                                  # project changed it
         echo "CONFLICT  $f  (project changed it; writes $f.new)"; n_conf=$((n_conf+1))
-        [ $APPLY = 1 ] && cp -p "$KIT/$f" "$dest.new"
+        [ $APPLY = 1 ] && cp -p "$(source_of "$f")" "$dest.new"
         printf '%s\t%s\n' "$kh" "$f" >> "$NEWMAN"   # acknowledged once the .new file is written
       fi
     done < <(kit_files)

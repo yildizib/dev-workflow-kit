@@ -1,6 +1,6 @@
 ---
 name: devflow
-description: Set up and maintain the dev-workflow-kit in a project, and run its QA gates. `/devflow init` adds the workflow skeleton (AGENTS.md, docs, scripts, plan, git hooks) to the current project; `/devflow update` brings an existing project up to the installed kit version; `/devflow gate` runs the layered QA and epic closing gate; `/devflow permissions` shows which steps the agent may do without asking. Also use when brainstorming a feature, planning epics or sub-tasks, finishing a sub-task or an epic, or when told "run QA" or "close the epic".
+description: Set up and maintain the dev-workflow-kit in a project, and run its QA gates. `/devflow init` adds the workflow skeleton (AGENTS.md, guidelines, scripts, plan, git hooks) in `.devflow/` and `docs/` to the current project; `/devflow update` brings an existing project up to the installed kit version; `/devflow qa` fills in the project's test and check commands with questions to the user; `/devflow gate` runs the layered QA and epic closing gate; `/devflow permissions` shows which steps the agent may do without asking. Also use when brainstorming a feature, planning epics or sub-tasks, finishing a sub-task or an epic, or when told "run QA" or "close the epic".
 ---
 
 # devflow
@@ -18,13 +18,19 @@ The helper script lives next to this file: `scripts/devflow.sh`. Call it by its 
 
 ### Filling `.devflow/qa.conf`
 
-Derive the commands from the project; do not guess and do not ask the user what the repository already answers.
+Evaluate the project first, settle the open points with the user, then write the file. Derive what the repository answers; do not guess the rest. The empty file with all settings and examples is `.devflow/templates/qa.conf`.
 
 1. **Read the evidence**, in this order: CI workflows, `Makefile`/`justfile`, the scripts in `package.json`, then tool configuration (`pyproject.toml`, `tox.ini`, `build.gradle`, `pubspec.yaml`, `Cargo.toml`, `go.mod`, linter and formatter configs), lock files (they tell the package manager) and the test folders. A command the project already uses wins over a generic one.
 2. **Fill only what exists.** Use a tool only if the project configures or depends on it. Leave the rest empty and add a comment with the reason, e.g. `CONTRACT_CMD=""  # no contract tests yet`. Never put in `true` or `echo` to get a green result.
-3. **Keep the quick layer quick** (seconds): check-only formatter, linter, unit tests. Slow, network or device tests go to the epic gate steps. Set `JUNIT_GLOB` together with the test option that writes JUnit XML, and `TEST_DIRS` to the real test folders. Set `SETUP_CMD` to the command that installs the dependencies (`npm ci`, `uv sync`, ...): full QA runs it first, because the frozen copy is a fresh checkout without them.
-4. **Try it.** Run the quick-layer commands once with `.devflow/scripts/quick.sh`. Before running anything else, read what it does; do not run commands that deploy, send, or touch shared or production systems. If a command fails, tell apart a wrong command (fix it) from a real problem in the project (report it, do not hide it).
-5. **Show the user a table**: step, command, where it came from, result of the trial run. Then list the gaps (e.g. no secrets scanner, no coverage threshold) as suggestions. Do not install tools or add dependencies without approval.
+3. **Ask what the repository does not answer**, in one round (with the question tool if there is one, otherwise as a numbered list). Each question names what you found, offers 2 to 4 concrete options with their cost (time per commit, something to install) and says which one you recommend and why. Do not ask what the files already say, and leave out what does not apply. Typical open points:
+   - no JUnit XML yet, or several test runners: which tool runs the tests (without `JUNIT_GLOB` no epic can close);
+   - the measured test time: all tests before every commit, or a fast part there and the rest at the epic gate;
+   - missing tools (linter, formatter, secret scanner, dependency scan): which ones to install;
+   - real server, device or database tests, coverage threshold, smoke scenario: what exists and may be run.
+   An answer is a decision: write it as a comment next to the command. If the user leaves something open, keep the step empty with the reason. Install only what the user chose.
+4. **Keep the quick layer quick** (seconds): check-only formatter, linter, unit tests. Slow, network or device tests go to the epic gate steps. Set `JUNIT_GLOB` together with the test option that writes JUnit XML, and `TEST_DIRS` to the real test folders. Set `SETUP_CMD` to the command that installs the dependencies (`npm ci`, `uv sync`, ...): full QA runs it first, because the frozen copy is a fresh checkout without them.
+5. **Try it.** Run the quick-layer commands once with `.devflow/scripts/quick.sh`. Before running anything else, read what it does; do not run commands that deploy, send, or touch shared or production systems. If a command fails, tell apart a wrong command (fix it) from a real problem in the project (report it, do not hide it).
+6. **Show the user a table**: step, command, where it came from, result of the trial run. Then list the gaps (e.g. no secrets scanner, no coverage threshold) as suggestions. Do not install tools or add dependencies without approval.
 
 ### Filling `docs/coding-standards.md`
 
@@ -46,11 +52,11 @@ Later, when the user settles a new question, add it with its date. On `/devflow 
 
 ### After an update
 
-On `/devflow update`, `qa.conf` is not overwritten. If the project gained a tool or test folder since, propose the change and write it after the user agrees.
+On `/devflow update`, `qa.conf` is not overwritten. Compare it with `.devflow/templates/qa.conf` and offer settings it lacks. If no test command is filled in, offer `/devflow qa`. If the project gained a tool or test folder since, propose the change and write it after the user agrees.
 
 ## `/devflow update`
 
-1. Run `scripts/devflow.sh update --project <project-dir>` (dry run). Show the user the list (`ADD` also covers project-owned files the project lacks, such as `docs/project-profile.md`), `REMOVE` lines in particular (files the kit no longer has; only unchanged ones are removed).
+1. Run `scripts/devflow.sh update --project <project-dir>` (dry run). It refuses when the skill's kit is older than the project's: the skill must be updated first (`docs/install-skill.sh` in the kit repository). Show the user the list (`ADD` also covers project-owned files the project lacks, such as `docs/project-profile.md`), `REMOVE` lines in particular (files the kit no longer has; only unchanged ones are removed).
 2. After the user approves, run it again with `--apply`.
 3. For every `<file>.new` it wrote (a file the project had changed itself), merge the new kit content into the project file by hand, show the user the result, then delete the `.new` file. If `AGENTS.md` conflicts and the project's copy still holds the old "Project profile" block, move its values into `docs/project-profile.md` while merging.
 4. Resolve every `ATTENTION` line (files that still name an old path).
@@ -59,6 +65,10 @@ On `/devflow update`, `qa.conf` is not overwritten. If the project gained a tool
 Projects with an older layout (`scripts/`, `plan/` and `logs/` in the root, or the kit under `docs/`) are moved: kit files go to `.devflow/`, the plan and the QA reports to `docs/` (`MOVE` lines). Other files in those folders stay, and the guards in `.claude/settings.json` and the git hooks are pointed to the new place. Tell the user: open branches need `develop` merged in afterwards, because the git hooks are found only at the new place; restart the AI tool.
 
 The script never overwrites project-owned files: `.devflow/qa.conf` and everything under `docs/` (`docs/plan/epics/`, `docs/brainstorm/`, decision records, standards, reports). All other files in `.devflow/` are kit files and are updated. Change `qa.conf` only together with the user (see above).
+
+## `/devflow qa`
+
+Fill or revise `.devflow/qa.conf` together with the user, at any time: follow "Filling `.devflow/qa.conf`" above. In a project that already has commands, show the current ones first and ask only about gaps and about what no longer fits. Write the result into `docs/project-profile.md` too. Offer this also when `quick.sh` says `NOT CONFIGURED` or an epic cannot close because no test command is set.
 
 ## `/devflow permissions`
 

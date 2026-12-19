@@ -27,7 +27,7 @@ The following affect the remote system or are hard to undo. Do not do them unles
 - Opening and merging a PR
 - Creating tags and releases (except the epic gate's local `epic-<epic>-rc` tag, which is part of that workflow; sending it to the remote repo needs approval)
 - Opening, closing, or editing issues
-- Deleting files or branches (except deleting a merged feature branch, which is part of the workflow). Cleanup after a merge: `.devflow/scripts/cleanup.sh` lists first, show the list, get approval, then `--apply`.
+- Deleting files or branches (except deleting a merged feature branch, which is part of the workflow). A merge is not finished before the cleanup: check that the issue is closed, update `develop`, then `.devflow/scripts/cleanup.sh` lists first, show the list, get approval, then `--apply`.
 
 Grants exist for opening an issue, opening a PR, merging a PR into `develop`, closing an issue, and `cleanup.sh --apply`. A grant replaces the approval only while the proof exists; when the guard still asks, the user decides. A PR that changes the agent's own rules (this file, `.devflow/`, `.claude/`, `.github/`) is always merged by the user's decision. Push, tags, releases, editing issues, and merging into `main` always need the user. Details: [.devflow/workflow/git-workflow.md](.devflow/workflow/git-workflow.md), section 10
 

@@ -9,8 +9,9 @@ Scope: for now only my own code. No customer data is held. Customer data rules w
 - Secrets are read from environment variables or the system keychain.
 - A secret scanner runs before commit (example: `gitleaks`). If there is a finding, the commit stops.
   ```
-  gitleaks protect --staged
+  gitleaks git --pre-commit --staged --no-banner     # before 8.19: gitleaks protect --staged
   ```
+- Two commands in `.devflow/qa.conf`: `SECRETS_STAGED_CMD` scans what is being committed (every commit), `SECRETS_CMD` scans the whole history (full QA). If the first is empty, `pre-commit` runs `SECRETS_CMD`; a scan of the history does not see the staged content, so set both.
 - The pre-commit scan is enforced with a git hook (`.devflow/scripts/hooks/pre-commit`, `.devflow/scripts/install-hooks.sh`).
 - A built-in privacy scan runs next to it and needs no tool: it stops added lines with a local home path (it contains the user name), a personal e-mail address (Gmail, Outlook, iCloud, ...) or a private key. It shows the file and line, never the value. Write a placeholder such as `<name>`; real exceptions go into `PRIVACY_ALLOW` in `.devflow/qa.conf`, with the user's agreement.
 - `gh` and `glab` credentials stay in the tools' own keychain; tokens are not copied into code, scripts or `.env` files.

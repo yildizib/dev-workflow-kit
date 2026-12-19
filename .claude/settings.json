@@ -29,7 +29,8 @@
       "Bash(.devflow/scripts/cleanup.sh --apply:*)",
       "Bash(./.devflow/scripts/cleanup.sh --apply:*)",
       "Bash(bash .devflow/scripts/cleanup.sh --apply:*)",
-      "Edit(/.claude/**)"
+      "Edit(/.claude/**)",
+      "Edit(/.devflow/scripts/hooks/**)"
     ]
   },
   "hooks": {
@@ -39,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.devflow/scripts/hooks/claude-guard.py"
+            "command": "g=\"$CLAUDE_PROJECT_DIR\"/.devflow/scripts/hooks/claude-guard.py; if [ -f \"$g\" ]; then python3 \"$g\"; else echo '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"The guard (.devflow/scripts/hooks/claude-guard.py) is missing on this branch, so nothing checks this command.\"}}'; fi"
           }
         ]
       },
@@ -49,6 +50,17 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.devflow/scripts/hooks/single-agent-guard.py"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "g=\"$CLAUDE_PROJECT_DIR\"/.devflow/scripts/hooks/claude-guard.py; if [ -f \"$g\" ]; then python3 \"$g\"; fi"
           }
         ]
       }
