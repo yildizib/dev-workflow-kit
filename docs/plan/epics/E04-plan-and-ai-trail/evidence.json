@@ -1,0 +1,208 @@
+{
+  "epic": "E04",
+  "tag": "epic-E04-rc",
+  "commit": "7bba5f0",
+  "date": "2026-12-20 00:59",
+  "criteria": {
+    "E04-C1": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`verify.py audit --remote` reports a completed sub-task whose PR is missing, not merged or merged with red checks, or whose issue is still open; without `--remote` the audit makes no network call, and when GitHub cannot be read it reports an ERROR instead of passing.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.AuditRemoteTest.test_E04_C1_completed_task_must_be_merged_green_and_closed",
+        "docs.tests.test_scripts.AuditRemoteTest.test_E04_C1_network_only_when_asked_and_never_a_silent_pass"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C2": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`verify.py audit --remote` reports a merged PR whose sub-task is not completed, and a merged `feature/<n>/...` PR that has no sub-task file.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.AuditRemoteTest.test_E04_C2_merged_pr_without_completed_task_is_reported"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C3": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "Plan bookkeeping is part of the PR: after opening it, the status and PR number are committed on the same branch, and the guard asks before a merge when they are missing.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E04_C3_merge_needs_the_plan_bookkeeping"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C4": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "A commit made by an AI agent needs an `AI-Model:` line; `commit-msg` adds `AI-Thinking` and `AI-Agent` itself where they are known. Commits made by a person are not affected, and the commit author is never changed.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.AiTrailTest.test_E04_C4_agent_commits_need_the_model_and_get_the_rest",
+        "docs.tests.test_scripts.AiTrailTest.test_E04_C4_people_are_not_affected"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C5": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The guard asks before a squash merge whose message would lose the `AI-Model` lines of the PR's commits.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E04_C5_squash_must_keep_the_ai_model_lines"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C6": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`pre-commit` blocks added lines with local home paths, personal e-mail addresses or private keys, without printing the value; `PRIVACY_ALLOW` in `qa.conf` lists exceptions.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.AiTrailTest.test_E04_C6_allowed_exceptions_and_removed_lines_pass",
+        "docs.tests.test_scripts.AiTrailTest.test_E04_C6_private_data_is_blocked_without_printing_it"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C7": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The guard asks before merging a PR that changes the agent's own rules (AGENTS.md, CLAUDE.md, workflow, QA and security docs, kit scripts and hooks, `.claude/`, `.github/`), also when `pr-merge` is granted.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E05_C4_E04_C7_merge_hold_for_the_agents_own_rules"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C8": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The docs say: stop after 3 fix rounds on the same red check and report; never delete, skip or loosen a test or lint rule to get green; how to filter the history by AI model.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E04_C8_rules_are_documented"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C9": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The E03 plan files match reality: T01 is completed with its PR number.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.GrantsTest.test_E04_C9_e03_plan_matches_reality"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C10": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "The kit's folders live under `docs/` (`scripts`, `plan`, `logs`, and in the kit repository also `skills`, `tests` and `install-skill.sh`); only files that tools look for in the root stay there, and kit-only files are not copied into projects.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E05_C1_E05_C2_E04_C10_kit_in_devflow_project_in_docs"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C11": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`/devflow update` moves a project with the old layout: kit files, plan, QA reports and `qa.conf` move, the project's other files in those folders stay, nothing under `docs/` is overwritten, and granted permissions, guards and git hooks keep working; the dry run changes nothing.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E05_C3_E04_C11_update_moves_the_root_layout"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C12": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "No README of the kit is copied into a project, and a project's own README is not touched.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E04_C12_no_kit_readme_in_projects"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C13": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`docs/brainstorm/` has a template and a documented flow (draft, sketch, epic, sub-tasks); the kit's own drafts are not copied into projects and a project's drafts are never changed by an update.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E04_C13_E04_C14_are_documented",
+        "docs.tests.test_scripts.DevflowTest.test_E04_C13_E04_C14_brainstorm_and_coding_standards_belong_to_the_project"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C14": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "`docs/coding-standards.md` is a project-owned file; the skill says how to derive it from the code and when to ask the user.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E04_C13_E04_C14_are_documented",
+        "docs.tests.test_scripts.DevflowTest.test_E04_C13_E04_C14_brainstorm_and_coding_standards_belong_to_the_project"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E04-C15": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "When there is no code yet but a decision record or the project profile names the language and technology, the assistant drafts `docs/coding-standards.md` from the conventions of that technology, marked as a draft with its source, and the user agrees to it.",
+      "result": "GREEN",
+      "date": "2026-12-20 00:59",
+      "tests": [
+        "docs.tests.test_scripts.DevflowTest.test_E04_C15_standards_can_be_drafted_from_decisions"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    }
+  }
+}
