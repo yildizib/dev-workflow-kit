@@ -6,7 +6,7 @@ Every test works in a temporary directory; nothing outside it is touched.
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-GUARD = os.path.join(REPO, "docs", "scripts", "hooks", "claude-guard.py")
+GUARD = os.path.join(REPO, ".devflow", "scripts", "hooks", "claude-guard.py")
 DEVFLOW = os.path.join(REPO, "docs", "skills", "devflow", "scripts", "devflow.sh")
 INSTALLER = os.path.join(REPO, "docs", "install-skill.sh")
 
@@ -67,15 +67,16 @@ class Base(unittest.TestCase):
         """A git repository with the kit's scripts and one commit."""
         p = self.path(name)
         os.makedirs(p)
-        shutil.copytree(os.path.join(REPO, "docs", "scripts"), os.path.join(p, "docs", "scripts"),
+        shutil.copytree(os.path.join(REPO, ".devflow", "scripts"), os.path.join(p, ".devflow", "scripts"),
                         ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(os.path.join(REPO, ".devflow", "qa.conf"), os.path.join(p, ".devflow", "qa.conf"))
         self.git("init", "-q", "-b", branch, ".", cwd=p)
         self.git("add", "-A", cwd=p)
         self.git("commit", "-q", "-m", "init", cwd=p)
         return p
 
     def set_conf(self, name, **values):
-        with open(self.path(name, "docs", "scripts", "qa.conf"), "a", encoding="utf-8") as f:
+        with open(self.path(name, ".devflow", "qa.conf"), "a", encoding="utf-8") as f:
             for k, v in values.items():
                 f.write('%s="%s"\n' % (k, v))
 
@@ -221,7 +222,7 @@ class HooksTest(Base):
         p = self.project("p")
         self.git("checkout", "-q", "--detach", cwd=p)
         self.set_conf("p", SECRETS_CMD="false")
-        self.assertEqual(self.run_cmd("docs/scripts/hooks/pre-commit", cwd=p).returncode, 1)
+        self.assertEqual(self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p).returncode, 1)
 
 
     def test_E02_C6_pre_commit_accepts_the_same_branch_names(self):
@@ -230,28 +231,28 @@ class HooksTest(Base):
                          ("release/1.2.0", True), ("hotfix/four", False), ("wip/3/name", False)):
             with self.subTest(name):
                 self.git("switch", "-q", "-C", name, cwd=p)
-                self.assertEqual(self.run_cmd("docs/scripts/hooks/pre-commit", cwd=p).returncode == 0, ok)
+                self.assertEqual(self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p).returncode == 0, ok)
 
     def test_E02_C17_commit_msg_needs_the_issue_number_of_the_branch(self):
         p = self.project("p")
         msg = self.write("p/msg", "no number\n")
         self.git("switch", "-q", "-c", "feature/7/x", cwd=p)
-        r = self.run_cmd("docs/scripts/hooks/commit-msg", msg, cwd=p)
+        r = self.run_cmd(".devflow/scripts/hooks/commit-msg", msg, cwd=p)
         self.assertEqual(r.returncode, 1)
         self.assertIn("#7", r.stdout)
         for text, rc in (("#7 ok\n", 0), ("fix #7\n", 0), ("#70 other issue\n", 1)):
             with self.subTest(text):
                 self.write("p/msg", text)
-                self.assertEqual(self.run_cmd("docs/scripts/hooks/commit-msg", msg, cwd=p).returncode, rc)
+                self.assertEqual(self.run_cmd(".devflow/scripts/hooks/commit-msg", msg, cwd=p).returncode, rc)
         self.git("switch", "-q", "main", cwd=p)
         self.write("p/msg", "no number\n")
-        self.assertEqual(self.run_cmd("docs/scripts/hooks/commit-msg", msg, cwd=p).returncode, 0)
+        self.assertEqual(self.run_cmd(".devflow/scripts/hooks/commit-msg", msg, cwd=p).returncode, 0)
 
     def test_E02_C17_pre_push_blocks_main_and_develop_only(self):
         p = self.project("p")
         for ref, rc in (("refs/heads/main", 1), ("refs/heads/develop", 1), ("refs/heads/feature/1/x", 0), ("refs/tags/v1", 0)):
             with self.subTest(ref):
-                r = self.run_cmd("docs/scripts/hooks/pre-push", "origin", "url", cwd=p, stdin="refs/heads/x a %s b\n" % ref)
+                r = self.run_cmd(".devflow/scripts/hooks/pre-push", "origin", "url", cwd=p, stdin="refs/heads/x a %s b\n" % ref)
                 self.assertEqual(r.returncode, rc)
 
 
@@ -266,7 +267,7 @@ class HooksTest(Base):
         self.git("add", "b.txt", cwd=p)
         self.git("commit", "-q", "-m", "b", cwd=p)
         self.git("switch", "-q", "feature/7/x", cwd=p)
-        self.git("config", "core.hooksPath", "docs/scripts/hooks", cwd=p)
+        self.git("config", "core.hooksPath", ".devflow/scripts/hooks", cwd=p)
         r = self.run_cmd("git", "merge", "--no-edit", "main", cwd=p)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(len(self.git("log", "-1", "--format=%P", cwd=p).split()), 2)
@@ -277,32 +278,32 @@ class HooksTest(Base):
 
 class QaTest(Base):
     def test_quick_layer_without_commands_is_not_green(self):
-        r = self.run_cmd("docs/scripts/quick.sh", cwd=self.project("p"))
+        r = self.run_cmd(".devflow/scripts/quick.sh", cwd=self.project("p"))
         self.assertNotEqual(r.returncode, 0)
         self.assertNotIn("GREEN", r.stdout)
 
     def test_full_qa_without_any_test_step_is_red(self):
         p = self.project("p")
         self.set_conf("p", STATIC_CMD="true")
-        self.assertNotEqual(self.run_cmd("docs/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
+        self.assertNotEqual(self.run_cmd(".devflow/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
         self.assertIn("RESULT: RED", self.read("p/docs/logs/qa/manual.md"))
 
     def test_full_qa_with_a_passing_test_step_is_green(self):
         p = self.project("p")
         self.set_conf("p", QUICK_TEST_CMD="true")
-        self.assertEqual(self.run_cmd("docs/scripts/quick.sh", cwd=p).returncode, 0)
-        self.assertEqual(self.run_cmd("docs/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
+        self.assertEqual(self.run_cmd(".devflow/scripts/quick.sh", cwd=p).returncode, 0)
+        self.assertEqual(self.run_cmd(".devflow/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
         self.assertIn("RESULT: GREEN", self.read("p/docs/logs/qa/manual.md"))
 
 
     def test_E02_C13_setup_runs_first_and_a_failing_setup_is_red(self):
-        self.assertIn("SETUP_CMD", repo_text("docs", "scripts", "qa.conf"))
+        self.assertIn("SETUP_CMD", repo_text(".devflow", "qa.conf"))
         p = self.project("p")
         self.set_conf("p", SETUP_CMD="touch ran-setup", QUICK_TEST_CMD="test -f ran-setup")
-        self.assertEqual(self.run_cmd("docs/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
+        self.assertEqual(self.run_cmd(".devflow/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
         self.assertIn("setup: PASS", self.read("p/docs/logs/qa/manual.md"))
         self.set_conf("p", SETUP_CMD="false", QUICK_TEST_CMD="true")
-        self.assertNotEqual(self.run_cmd("docs/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
+        self.assertNotEqual(self.run_cmd(".devflow/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
         report = self.read("p/docs/logs/qa/manual.md")
         self.assertIn("setup: FAIL", report)
         self.assertIn("RESULT: RED", report)
@@ -315,7 +316,7 @@ class QaTest(Base):
             self.set_conf(name, QUICK_TEST_CMD="true")
             self.git("add", "-A", cwd=p)
             self.git("commit", "-q", "-m", "conf", cwd=p)
-            r = self.run_cmd("docs/scripts/full_qa.sh", "--freeze", "E01", cwd=p)
+            r = self.run_cmd(".devflow/scripts/full_qa.sh", "--freeze", "E01", cwd=p)
             self.assertEqual(r.returncode, 0, r.stdout)
             reports.append(os.path.join(p, "docs", "logs", "qa", "E01.md"))
         for report in reports:
@@ -330,7 +331,7 @@ class QaTest(Base):
         p = self.project("p")
         os.makedirs(self.path(".qa-worktrees", "p-epic-E01-rc"))
         self.write(".qa-worktrees/p-epic-E01-rc/in-the-way", "x\n")
-        self.assertNotEqual(self.run_cmd("docs/scripts/full_qa.sh", "--freeze", "E01", cwd=p).returncode, 0)
+        self.assertNotEqual(self.run_cmd(".devflow/scripts/full_qa.sh", "--freeze", "E01", cwd=p).returncode, 0)
         self.assertEqual(self.git("tag", cwd=p), "")
 
 
@@ -359,7 +360,7 @@ class CleanupTest(Base):
 
     def cleanup(self, *args):
         self.git("checkout", "-q", "main", cwd=self.p)
-        return self.run_cmd("docs/scripts/cleanup.sh", *args, cwd=self.p).stdout
+        return self.run_cmd(".devflow/scripts/cleanup.sh", *args, cwd=self.p).stdout
 
     def branches(self):
         return self.git("branch", "--format=%(refname:short)", cwd=self.p).split()
@@ -458,7 +459,7 @@ class ReceiptTest(Base):
         self.set_conf(name, QUICK_TEST_CMD=quick)
         self.git("add", "-A", cwd=p)
         self.git("commit", "-q", "-m", "conf", cwd=p)
-        self.git("config", "core.hooksPath", "docs/scripts/hooks", cwd=p)
+        self.git("config", "core.hooksPath", ".devflow/scripts/hooks", cwd=p)
         return p
 
     def stage(self, rel="a.py", text="x = 1\n", cwd=None):
@@ -468,7 +469,7 @@ class ReceiptTest(Base):
         self.git("add", rel, cwd=cwd)
 
     def quick(self, cwd=None):
-        return self.run_cmd("docs/scripts/quick.sh", cwd=cwd or self.p)
+        return self.run_cmd(".devflow/scripts/quick.sh", cwd=cwd or self.p)
 
     def receipt(self, cwd=None):
         cwd = cwd or self.p
@@ -534,12 +535,12 @@ class ReceiptTest(Base):
         self.stage()
         r = self.commit()
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("docs/scripts/quick.sh", r.stdout)
+        self.assertIn(".devflow/scripts/quick.sh", r.stdout)
         self.quick()
         self.stage("b.py", "y = 2\n")  # staged content changed after the run
         r = self.commit()
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("docs/scripts/quick.sh", r.stdout)
+        self.assertIn(".devflow/scripts/quick.sh", r.stdout)
 
     def test_E01_C6_markdown_only_commit_needs_no_receipt(self):
         self.stage("NOTES.md", "notes\n")
@@ -563,6 +564,14 @@ class ReceiptTest(Base):
         self.quick()
         self.assertNotEqual(self.commit(cwd=wt).returncode, 0)
         self.assertEqual(self.commit().returncode, 0)
+
+    def test_E05_C5_kit_scripts_need_a_receipt(self):
+        for rel in (".devflow/scripts/quick.sh", ".devflow/qa.conf"):
+            with open(self.path("p", rel), "a", encoding="utf-8") as f:
+                f.write("# changed\n")
+            self.git("add", "-A", cwd=self.p)
+            self.assertNotEqual(self.commit().returncode, 0, rel)
+            self.git("reset", "-q", "--hard", cwd=self.p)
 
     def test_commits_during_a_rebase_need_no_receipt(self):
         self.stage()
@@ -593,7 +602,7 @@ class VerifyTest(Base):
         return p
 
     def audit(self, p):
-        return self.run_cmd(sys.executable, "docs/scripts/verify.py", "audit", cwd=p).stdout
+        return self.run_cmd(sys.executable, ".devflow/scripts/verify.py", "audit", cwd=p).stdout
 
     def test_issue_number_may_start_with_a_hash(self):
         for value in ("5", "#5", "#5  # note"):
@@ -623,7 +632,7 @@ class VerifyTest(Base):
     def test_E02_C6_audit_accepts_the_release_names_the_hooks_accept(self):
         p = self.task("5")
         self.git("switch", "-q", "-c", "release/1.0-rc1", cwd=p)
-        self.assertEqual(self.run_cmd("docs/scripts/hooks/pre-commit", cwd=p).returncode, 0)
+        self.assertEqual(self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p).returncode, 0)
         self.assertNotIn("branch name violates", self.audit(p))
 
 
@@ -653,7 +662,7 @@ class DevflowTest(Base):
         main = self.project("main")
         self.git("worktree", "add", "-q", "-b", "feature/1/a", self.path("wt"), cwd=main)
         self.init(DEVFLOW, "wt")
-        self.assertEqual(self.git("config", "core.hooksPath", cwd=self.path("wt")), "docs/scripts/hooks")
+        self.assertEqual(self.git("config", "core.hooksPath", cwd=self.path("wt")), ".devflow/scripts/hooks")
 
     def test_init_points_out_files_that_leave_the_rules_inactive(self):
         self.write("p/CLAUDE.md", "my rules\n")
@@ -667,46 +676,46 @@ class DevflowTest(Base):
     def test_second_init_keeps_the_manifest_baseline(self):
         script = self.install()
         self.init(script)
-        self.change_kit("docs/qa/bug-fixing.md")
+        self.change_kit(".devflow/qa/bug-fixing.md")
         self.init(script)
         out = self.update(script)
-        self.assertRegex(out, r"UPDATE +docs/qa/bug-fixing\.md")
+        self.assertRegex(out, r"UPDATE +.devflow/qa/bug-fixing\.md")
         self.assertNotIn("CONFLICT", out)
 
     def test_update_adds_updates_and_reports_conflicts(self):
         script = self.install()
         self.init(script)
-        self.change_kit("docs/qa/bug-fixing.md")
-        self.change_kit("docs/qa/test-structure.md")
-        self.write("p/docs/qa/test-structure.md", "mine\n")
-        self.write("p/docs/scripts/qa.conf", "mine\n")
+        self.change_kit(".devflow/qa/bug-fixing.md")
+        self.change_kit(".devflow/qa/test-structure.md")
+        self.write("p/.devflow/qa/test-structure.md", "mine\n")
+        self.write("p/.devflow/qa.conf", "mine\n")
         self.update(script)
-        self.assertNotIn("new kit content", self.read("p/docs/qa/bug-fixing.md"))
+        self.assertNotIn("new kit content", self.read("p/.devflow/qa/bug-fixing.md"))
         self.update(script, "--apply")
-        self.assertIn("new kit content", self.read("p/docs/qa/bug-fixing.md"))
-        self.assertEqual(self.read("p/docs/qa/test-structure.md"), "mine\n")
-        self.assertIn("new kit content", self.read("p/docs/qa/test-structure.md.new"))
-        self.assertEqual(self.read("p/docs/scripts/qa.conf"), "mine\n")
+        self.assertIn("new kit content", self.read("p/.devflow/qa/bug-fixing.md"))
+        self.assertEqual(self.read("p/.devflow/qa/test-structure.md"), "mine\n")
+        self.assertIn("new kit content", self.read("p/.devflow/qa/test-structure.md.new"))
+        self.assertEqual(self.read("p/.devflow/qa.conf"), "mine\n")
 
     def test_update_removes_files_dropped_from_the_kit(self):
         script = self.install()
         self.init(script)
         for f in ("trial-results.md", "bug-fixing.md"):
-            os.remove(os.path.join(self.kit, "docs", "qa", f))
-        self.write("p/docs/qa/bug-fixing.md", "mine\n")
-        self.assertRegex(self.update(script), r"REMOVE +docs/qa/trial-results\.md")
-        self.assertTrue(os.path.exists(self.path("p/docs/qa/trial-results.md")))
+            os.remove(os.path.join(self.kit, ".devflow", "qa", f))
+        self.write("p/.devflow/qa/bug-fixing.md", "mine\n")
+        self.assertRegex(self.update(script), r"REMOVE +.devflow/qa/trial-results\.md")
+        self.assertTrue(os.path.exists(self.path("p/.devflow/qa/trial-results.md")))
         self.update(script, "--apply")
-        self.assertFalse(os.path.exists(self.path("p/docs/qa/trial-results.md")))
-        self.assertEqual(self.read("p/docs/qa/bug-fixing.md"), "mine\n")
+        self.assertFalse(os.path.exists(self.path("p/.devflow/qa/trial-results.md")))
+        self.assertEqual(self.read("p/.devflow/qa/bug-fixing.md"), "mine\n")
 
     def test_E02_C5_update_refreshes_plan_templates_but_not_epics(self):
         script = self.install()
         self.init(script)
         self.write("p/docs/plan/epics/E09-mine/epic.md", "mine\n")
-        self.change_kit("docs/plan/_templates/task.md")
+        self.change_kit(".devflow/templates/task.md")
         out = self.update(script)
-        self.assertRegex(out, r"UPDATE +docs/plan/_templates/task\.md")
+        self.assertRegex(out, r"UPDATE +.devflow/templates/task\.md")
         self.assertNotIn("docs/plan/epics/E09", out)
         self.assertEqual(self.read("p/docs/plan/epics/E09-mine/epic.md"), "mine\n")
 
@@ -733,14 +742,14 @@ class DevflowTest(Base):
     def test_E02_C11_update_adds_missing_project_owned_files(self):
         script = self.install()
         self.init(script)
-        for rel in ("docs/project-profile.md", "docs/scripts/qa.conf"):
+        for rel in ("docs/project-profile.md", ".devflow/qa.conf"):
             os.remove(self.path("p", rel))
         out = self.update(script)
         self.assertRegex(out, r"ADD +docs/project-profile\.md")
-        self.assertRegex(out, r"ADD +docs/scripts/qa\.conf")
+        self.assertRegex(out, r"ADD +\.devflow/qa\.conf")
         self.update(script, "--apply")
         self.assertTrue(os.path.exists(self.path("p", "docs", "project-profile.md")))
-        self.assertTrue(os.path.exists(self.path("p", "docs", "scripts", "qa.conf")))
+        self.assertTrue(os.path.exists(self.path("p", ".devflow", "qa.conf")))
         self.assertNotIn("ADD", self.update(script))
 
     def test_E02_C7_init_points_out_a_missing_develop_branch(self):
@@ -749,72 +758,116 @@ class DevflowTest(Base):
         self.git("branch", "develop", cwd=p)
         self.assertNotRegex(self.init(DEVFLOW), r"ATTENTION.*develop")
 
-    def old_layout(self):
-        """A project as kit 0.4.0 left it: scripts/, plan/ and logs/ in the root, one permission granted."""
+    def old_place(self, rel, version):
+        """Where kit 0.5.0 (everything under docs/) or 0.4.0 (scripts/, plan/ and logs/ in the root) had a file."""
+        special = {".devflow/qa.conf": "docs/scripts/qa.conf",
+                   ".devflow/workflow/decision-records.md": "docs/architecture/decision-records.md",
+                   ".devflow/templates/adr.md": "docs/architecture/adr/0000-template.md",
+                   ".devflow/templates/brainstorm.md": "docs/brainstorm/_template.md"}
+        rel = special.get(rel) or rel.replace(".devflow/templates/", "docs/plan/_templates/").replace(".devflow/", "docs/")
+        return re.sub(r"^docs/(scripts|plan|logs)/", r"\1/", rel) if version == "0.4.0" else rel
+
+    def old_layout(self, version="0.4.0"):
+        """A project as an older kit left it, with one permission granted and files of its own next to the kit's."""
         p = self.path("p")
         self.git("init", "-q", "-b", "develop", p)
-        self.write("p/scripts/deploy.sh", "mine\n")
+        self.git("commit", "-q", "--allow-empty", "-m", "init", cwd=p)
         script = self.install()
         self.init(script)
-        for d in ("scripts", "plan", "logs"):
-            os.makedirs(os.path.join(p, d), exist_ok=True)
-            for f in os.listdir(os.path.join(p, "docs", d)):
-                shutil.move(os.path.join(p, "docs", d, f), os.path.join(p, d, f))
-            os.rmdir(os.path.join(p, "docs", d))
-        old = lambda text: text.replace("docs/scripts/", "scripts/").replace("docs/plan/", "plan/").replace("docs/logs/", "logs/")
-        for rel in ("p/.claude/settings.json", "p/.gitignore", "p/scripts/quick.sh"):
-            self.write(rel, old(self.read(rel)))
+        os.remove(self.path("p/.gitattributes"))
+        root = "" if version == "0.4.0" else "docs/"
+        old = lambda text: text.replace(".devflow/", "docs/").replace("docs/scripts/", root + "scripts/")
+        entries = [line.split("\t")[1] for line in self.read("p/.devflow/manifest.tsv").splitlines()]
         lines = []
-        for line in old(self.read("p/.devflow/manifest.tsv")).splitlines():
-            rel = line.split("\t")[1]
-            lines.append(hashlib.sha256(self.read("p/" + rel).encode()).hexdigest() + "\t" + rel)
+        for rel in entries + [".devflow/qa.conf", "docs/logs/.gitkeep", "docs/logs/qa/.gitkeep", "docs/plan/epics/.gitkeep"]:
+            to = self.old_place(rel, version)
+            text = old(self.read("p/" + rel))
+            mode = os.stat(self.path("p", rel)).st_mode
+            os.remove(self.path("p", rel))
+            os.chmod(self.write("p/" + to, text), mode)
+            if rel in entries:
+                lines.append(hashlib.sha256(text.encode()).hexdigest() + "\t" + to)
+        for d, _, _ in sorted(os.walk(p), reverse=True):
+            if "/.git" not in d and not os.listdir(d):
+                os.rmdir(d)
         self.write("p/.devflow/manifest.tsv", "\n".join(lines) + "\n")
         self.write("p/.claude/settings.json", self.read("p/.claude/settings.json").replace('      "Bash(gh pr merge:*)",\n', ""))
-        self.write("p/scripts/qa.conf", 'JUNIT_GLOB="logs/junit/*.xml"\n')
-        self.write("p/plan/epics/E01-x/epic.md", "mine\n")
-        self.write("p/plan/STATUS.md", "mine\n")
-        self.write("p/logs/app.log", "mine\n")
-        self.write("p/Makefile", "qa:\n\tscripts/quick.sh\n")
-        self.git("config", "core.hooksPath", "scripts/hooks", cwd=p)
+        self.write("p/%sscripts/qa.conf" % root, 'JUNIT_GLOB="%sscripts/junit/*.xml"\n' % root)
+        self.write("p/%splan/epics/E01-x/epic.md" % root, "mine\n")
+        self.write("p/%splan/STATUS.md" % root, "mine\n")
+        for rel in ("scripts/deploy.sh", "docs/scripts/own.sh", "docs/workflow/own.md", "docs/architecture/adr/0001-db.md",
+                    "docs/brainstorm/idea.md", root + "logs/app.log"):
+            self.write("p/" + rel, "mine\n")
+        self.write("p/docs/qa/test-structure.md", "my rules\n")  # a kit file the project changed
+        self.write("p/Makefile", "qa:\n\t%sscripts/quick.sh\n" % root)
+        self.git("config", "core.hooksPath", root + "scripts/hooks", cwd=p)
         return script
 
     def tree(self):
         return sorted(os.path.relpath(os.path.join(d, f), self.path("p")) for d, _, files in os.walk(self.path("p"))
                       for f in files if "/.git/" not in d + "/")
 
-    def test_E04_C11_update_moves_the_old_layout(self):
-        script = self.old_layout()
-        before = self.tree()
+    def check_move(self, version):
+        script = self.old_layout(version)
+        root = "" if version == "0.4.0" else "docs/"
+        before = {f: self.read("p/" + f) for f in self.tree()}
         self.assertRegex(self.run_cmd(script, "init", "--project", self.path("p")).stdout, "run update first")
         out = self.update(script)
-        self.assertRegex(out, r"MOVE +scripts/quick\.sh -> docs/scripts/quick\.sh")
-        self.assertRegex(out, r"UPDATE +docs/scripts/quick\.sh")
-        self.assertNotRegex(out, r"(ADD|REMOVE|CONFLICT) +docs/")
-        self.assertEqual(self.tree(), before)
+        self.assertIn("MOVE      %sscripts/quick.sh -> .devflow/scripts/quick.sh" % root, out)
+        self.assertIn("MOVE      docs/workflow/git-workflow.md -> .devflow/workflow/git-workflow.md", out)
+        self.assertRegex(out, r"UPDATE +\.devflow/scripts/quick\.sh")
+        self.assertRegex(out, r"CONFLICT +\.devflow/qa/test-structure\.md")
+        self.assertNotRegex(out, r"(ADD|REMOVE|KEPT) ")
+        self.assertEqual({f: self.read("p/" + f) for f in self.tree()}, before)
 
         out = self.update(script, "--apply")
-        for rel in ("plan/epics/E01-x/epic.md", "plan/STATUS.md"):
-            self.assertEqual(self.read("p/docs/" + rel), "mine\n")
-        self.assertIn("logs/junit", self.read("p/docs/scripts/qa.conf"))
-        left = [f for f in self.tree() if f.startswith(("scripts/", "plan/", "logs/"))]
-        self.assertEqual(left, ["logs/app.log", "scripts/deploy.sh"])
-        self.assertFalse(os.path.exists(self.path("p/plan")))
+        for rel in ("docs/plan/epics/E01-x/epic.md", "docs/plan/STATUS.md", "scripts/deploy.sh", "docs/scripts/own.sh",
+                    "docs/workflow/own.md", "docs/architecture/adr/0001-db.md", "docs/brainstorm/idea.md", root + "logs/app.log"):
+            self.assertEqual(self.read("p/" + rel), "mine\n", rel)
+        self.assertEqual(self.read("p/.devflow/qa/test-structure.md"), "my rules\n")
+        self.assertIn("scripts/junit", self.read("p/.devflow/qa.conf"))
+        self.assertTrue(os.access(self.path("p/.devflow/scripts/quick.sh"), os.X_OK))
+        own = {"docs/scripts/own.sh", "docs/workflow/own.md", "docs/architecture/adr/0001-db.md", "docs/brainstorm/idea.md",
+               "docs/plan/epics/E01-x/epic.md", "docs/plan/STATUS.md", "docs/coding-standards.md", "docs/project-profile.md",
+               "docs/logs/.gitkeep", "docs/logs/qa/.gitkeep", "docs/plan/epics/.gitkeep", "scripts/deploy.sh", root + "logs/app.log"}
+        self.assertEqual({f for f in self.tree() if f.startswith(("scripts/", "plan/", "logs/", "docs/"))}, own)
         settings = self.read("p/.claude/settings.json")
-        self.assertEqual(settings.count('"/docs/scripts/hooks/'), 2)
-        self.assertIn('"Bash(./docs/scripts/cleanup.sh --apply:*)"', settings)
+        self.assertEqual(settings.count('"/.devflow/scripts/hooks/'), 2)
+        self.assertIn('"Bash(./.devflow/scripts/cleanup.sh --apply:*)"', settings)
+        self.assertNotRegex(settings, r"docs/scripts|[ (]scripts/")
         self.assertNotIn("gh pr merge", settings)  # the grant survives
-        self.assertEqual(self.git("config", "core.hooksPath", cwd=self.path("p")), "docs/scripts/hooks")
-        self.assertRegex(out, r"ATTENTION.*qa\.conf")
+        self.assertEqual(self.git("config", "core.hooksPath", cwd=self.path("p")), ".devflow/scripts/hooks")
+        self.assertRegex(out, r"ATTENTION: \.devflow/qa\.conf")
         self.assertRegex(out, r"ATTENTION: Makefile")
-        self.assertNotIn("ATTENTION: docs/", out.replace("ATTENTION: docs/scripts/qa.conf", ""))
-        self.assertNotRegex(self.update(script), r"MOVE|ADD|UPDATE|REMOVE|REWRITE")
+        self.assertEqual(len(re.findall("ATTENTION", out)), 2, out)
+        self.assertEqual(self.read("p/.gitattributes"), ".devflow/** linguist-generated\n")
+        self.assertNotRegex(self.update(script), r"MOVE|ADD|UPDATE|REMOVE|REWRITE|CONFLICT")
 
-    def test_E04_C11_existing_files_under_docs_are_not_overwritten(self):
+    def test_E05_C3_E04_C11_update_moves_the_root_layout(self):
+        self.check_move("0.4.0")
+
+    def test_E05_C3_update_moves_the_docs_layout(self):
+        self.check_move("0.5.0")
+
+    def test_E05_C3_existing_files_at_the_new_place_are_not_overwritten(self):
         script = self.old_layout()
         self.write("p/docs/plan/epics/E01-x/epic.md", "other\n")
-        self.assertRegex(self.update(script, "--apply"), r"KEPT +plan/epics/E01-x/epic\.md")
+        self.write("p/.devflow/qa.conf", "other\n")
+        out = self.update(script, "--apply")
+        self.assertRegex(out, r"KEPT +plan/epics/E01-x/epic\.md")
+        self.assertRegex(out, r"KEPT +scripts/qa\.conf")
         self.assertEqual(self.read("p/docs/plan/epics/E01-x/epic.md"), "other\n")
         self.assertEqual(self.read("p/plan/epics/E01-x/epic.md"), "mine\n")
+        self.assertEqual(self.read("p/.devflow/qa.conf"), "other\n")
+
+    def test_E05_C6_gitattributes_gets_one_line_and_keeps_the_rest(self):
+        self.write("p/.gitattributes", "*.png binary")
+        self.init(DEVFLOW)
+        self.init(DEVFLOW)
+        self.assertEqual(self.read("p/.gitattributes"), "*.png binary\n.devflow/** linguist-generated\n")
+        self.write("q/.gitattributes", ".devflow/** -diff\n")  # the project decided itself
+        self.init(DEVFLOW, "q")
+        self.assertEqual(self.read("q/.gitattributes"), ".devflow/** -diff\n")
 
     def test_E04_C12_no_kit_readme_in_projects(self):
         script = self.install()
@@ -829,22 +882,23 @@ class DevflowTest(Base):
         self.write(draft, "kit draft\n")
         for script, name in ((self.install(), "p"), (DEVFLOW, "q")):
             self.init(script, name)
-            self.assertEqual(os.listdir(self.path(name, "docs", "brainstorm")), ["_template.md"])
-        self.assertEqual(os.listdir(os.path.join(self.kit, "docs", "brainstorm")), ["_template.md"])
+            self.assertFalse(os.path.exists(self.path(name, "docs", "brainstorm")))
+            self.assertTrue(os.path.exists(self.path(name, ".devflow", "templates", "brainstorm.md")))
+        self.assertFalse(os.path.exists(os.path.join(self.kit, "docs", "brainstorm")))
         script = self.path("skills", "devflow", "scripts", "devflow.sh")
         self.write("p/docs/brainstorm/idea.md", "mine\n")
         self.write("p/docs/coding-standards.md", "mine\n")
         self.change_kit("docs/coding-standards.md")
-        self.change_kit("docs/brainstorm/_template.md")
+        self.change_kit(".devflow/templates/brainstorm.md")
         out = self.update(script, "--apply")
-        self.assertRegex(out, r"UPDATE +docs/brainstorm/_template\.md")
+        self.assertRegex(out, r"UPDATE +\.devflow/templates/brainstorm\.md")
         self.assertNotIn("coding-standards", out)
         for rel in ("brainstorm/idea.md", "coding-standards.md"):
             self.assertEqual(self.read("p/docs/" + rel), "mine\n")
 
     def test_E04_C13_E04_C14_are_documented(self):
         self.assertIn("docs/brainstorm/", repo_text("AGENTS.md"))
-        self.assertIn("docs/brainstorm/_template.md", repo_text("docs", "workflow", "planning-and-tracking.md"))
+        self.assertIn(".devflow/templates/brainstorm.md", repo_text(".devflow", "workflow", "planning-and-tracking.md"))
         self.assertIn("docs/coding-standards.md", repo_text("AGENTS.md"))
         self.assertIn("### Filling `docs/coding-standards.md`", repo_text("docs", "skills", "devflow", "SKILL.md"))
 
@@ -852,24 +906,30 @@ class DevflowTest(Base):
         skill = repo_text("docs", "skills", "devflow", "SKILL.md")
         self.assertIn("draft from ADR", skill)
         self.assertIn("docs/architecture/adr/", repo_text("docs", "coding-standards.md"))
-        self.assertIn("coding-standards.md", repo_text("docs", "architecture", "decision-records.md"))
+        self.assertIn("coding-standards.md", repo_text(".devflow", "workflow", "decision-records.md"))
 
-    def test_E04_C10_kit_folders_live_under_docs(self):
+    def test_E05_C1_E05_C2_E04_C10_kit_in_devflow_project_in_docs(self):
         script = self.install()
         self.init(script)
-        for base in (REPO, self.path("p")):
-            for d in ("scripts", "plan", "logs", "skills", "tests", "install-skill.sh"):
-                self.assertFalse(os.path.exists(os.path.join(base, d)), d)
-        for d in ("docs/skills", "docs/tests", "docs/install-skill.sh"):  # the kit's own, not for projects
-            self.assertFalse(os.path.exists(self.path("p", d)), d)
-            self.assertFalse(os.path.exists(os.path.join(self.kit, d)), d)
+        self.init(DEVFLOW, "q")
+        for name in ("p", "q"):  # from the installed bundle and from the checkout
+            tops = sorted(os.listdir(self.path(name)))
+            self.assertEqual(tops, [".claude", ".devflow", ".gitattributes", ".github", ".gitignore", "AGENTS.md", "CLAUDE.md", "docs"])
+            docs = sorted(os.path.relpath(os.path.join(d, f), self.path(name, "docs"))
+                          for d, _, files in os.walk(self.path(name, "docs")) for f in files)
+            self.assertEqual(docs, ["coding-standards.md", "logs/.gitkeep", "logs/qa/.gitkeep", "plan/epics/.gitkeep", "project-profile.md"])
+            self.assertEqual(sorted(os.listdir(self.path(name, ".devflow"))),
+                             ["manifest.tsv", "qa", "qa.conf", "scripts", "security", "templates", "version", "workflow"])
+        for d in ("scripts", "workflow", "qa", "security"):
+            self.assertFalse(os.path.exists(os.path.join(REPO, "docs", d)), d)
+        self.assertNotIn(".devflow", repo_text(".gitignore"))
 
     def test_installer_help_shows_only_the_help_text(self):
         self.assertNotIn("set -euo", self.run_cmd(INSTALLER, "-h").stdout)
 
 
 class GrantsTest(Base):
-    """docs/scripts/grants.py and the proof checks of the Claude guard."""
+    """.devflow/scripts/grants.py and the proof checks of the Claude guard."""
 
     def setUp(self):
         super().setUp()
@@ -890,7 +950,7 @@ class GrantsTest(Base):
         return json.loads(self.read("p/.claude/settings.json"))
 
     def grants(self, *args, tty=True):
-        cmd = [sys.executable, "docs/scripts/grants.py", *args]
+        cmd = [sys.executable, ".devflow/scripts/grants.py", *args]
         if not tty:
             return self.run_cmd(*cmd, cwd=self.p, stdin="")
         master, slave = os.openpty()
@@ -940,10 +1000,10 @@ class GrantsTest(Base):
         self.assertNotEqual(self.grants("grant", "git-push").returncode, 0)
 
     def test_E03_C3_the_agent_cannot_grant(self):
-        for c in ("python3 docs/scripts/grants.py grant all", "docs/scripts/grants.py revoke cleanup",
-                  "cd /x && ./docs/scripts/grants.py grant pr-merge", "bash -c 'python3 docs/scripts/grants.py grant all'"):
+        for c in ("python3 .devflow/scripts/grants.py grant all", ".devflow/scripts/grants.py revoke cleanup",
+                  "cd /x && ./.devflow/scripts/grants.py grant pr-merge", "bash -c 'python3 .devflow/scripts/grants.py grant all'"):
             self.assertEqual(self.guard(c).returncode, 2, c)
-        self.assertSilent("python3 docs/scripts/grants.py")
+        self.assertSilent("python3 .devflow/scripts/grants.py")
         before = self.settings()
         self.assertNotEqual(self.grants("grant", "all", tty=False).returncode, 0)
         self.assertEqual(self.settings(), before)
@@ -1013,9 +1073,9 @@ class GrantsTest(Base):
         self.assertSilent("gh pr merge 8 --squash --body 'AI-Model: claude-x\nAI-Model: claude-y'")
         self.assertSilent("gh pr merge 8 --merge")
 
-    def test_E04_C7_merge_hold_for_the_agents_own_rules(self):
-        for path in ("AGENTS.md", "CLAUDE.md", "docs/workflow/git-workflow.md", "docs/qa/x.md", "docs/security/security.md",
-                     "docs/scripts/hooks/pre-commit", "docs/scripts/verify.py", "docs/scripts/qa.conf", ".claude/settings.json", ".github/workflows/ci.yml"):
+    def test_E05_C4_E04_C7_merge_hold_for_the_agents_own_rules(self):
+        for path in ("AGENTS.md", "CLAUDE.md", ".devflow/workflow/git-workflow.md", ".devflow/qa/x.md", ".devflow/security/security.md",
+                     ".devflow/scripts/hooks/pre-commit", ".devflow/scripts/verify.py", ".devflow/qa.conf", ".devflow/manifest.tsv", ".claude/settings.json", ".github/workflows/ci.yml"):
             with self.subTest(path):
                 self.merge_ready(files=[{"path": path}])
                 self.assertAsks("gh pr merge 8 --squash")
@@ -1032,14 +1092,14 @@ class GrantsTest(Base):
         self.assertAsks("gh issue close 7")
 
     def test_E03_C6_cleanup_apply_is_in_the_ask_list(self):
-        self.assertIn("Bash(docs/scripts/cleanup.sh --apply:*)", self.settings()["permissions"]["ask"])
+        self.assertIn("Bash(.devflow/scripts/cleanup.sh --apply:*)", self.settings()["permissions"]["ask"])
         self.grants("grant", "cleanup")
         self.assertNotIn("cleanup.sh", self.read("p/.claude/settings.json"))
 
     def test_E03_C7_permissions_are_documented(self):
         self.assertIn("## `/devflow permissions`", repo_text("docs", "skills", "devflow", "SKILL.md"))
-        for parts in (("AGENTS.md",), ("docs", "workflow", "git-workflow.md")):
-            self.assertIn("docs/scripts/grants.py", repo_text(*parts))
+        for parts in (("AGENTS.md",), (".devflow", "workflow", "git-workflow.md")):
+            self.assertIn(".devflow/scripts/grants.py", repo_text(*parts))
 
     def test_E03_C8_e02_plan_matches_reality(self):
         task = repo_text("docs", "plan", "epics", "E02-review-fixes", "tasks", "T01-review-fixes.md")
@@ -1052,9 +1112,9 @@ class GrantsTest(Base):
         self.assertRegex(task, r"(?m)^pr: 10$")
 
     def test_E04_C8_rules_are_documented(self):
-        self.assertRegex(repo_text("docs", "qa", "general-qa-standard.md"), r"(?i)never delete, skip or loosen")
-        self.assertIn("3 fix rounds", repo_text("docs", "workflow", "git-workflow.md"))
-        self.assertIn("--grep='^AI-Model", repo_text("docs", "workflow", "git-workflow.md"))
+        self.assertRegex(repo_text(".devflow", "qa", "general-qa-standard.md"), r"(?i)never delete, skip or loosen")
+        self.assertIn("3 fix rounds", repo_text(".devflow", "workflow", "git-workflow.md"))
+        self.assertIn("--grep='^AI-Model", repo_text(".devflow", "workflow", "git-workflow.md"))
 
 
 class AuditRemoteTest(Base):
@@ -1081,7 +1141,7 @@ class AuditRemoteTest(Base):
             self.path("calls"), "exit 1" if fail else "", self.tmp)), 0o755)
 
     def audit(self, *args):
-        return self.run_cmd(sys.executable, "docs/scripts/verify.py", "audit", *args, cwd=self.p)
+        return self.run_cmd(sys.executable, ".devflow/scripts/verify.py", "audit", *args, cwd=self.p)
 
     def remote(self):
         return self.audit("--remote").stdout
@@ -1122,7 +1182,7 @@ class AiTrailTest(Base):
         super().setUp()
         self.p = self.project("p")
         self.git("checkout", "-q", "-b", "feature/7/x", cwd=self.p)
-        self.git("config", "core.hooksPath", "docs/scripts/hooks", cwd=self.p)
+        self.git("config", "core.hooksPath", ".devflow/scripts/hooks", cwd=self.p)
 
     def commit(self, name, text, *message):
         self.write("p/" + name, text)
@@ -1154,8 +1214,8 @@ class AiTrailTest(Base):
         self.assertEqual(self.commit("note.md", "see /Us" + "ers/<name>/x\n", "#7 a").returncode, 0)
 
     def test_E04_C6_allowed_exceptions_and_removed_lines_pass(self):
-        conf = self.read("p/docs/scripts/qa.conf")
-        self.write("p/docs/scripts/qa.conf", conf + "PRIVACY_ALLOW='/ho" + "me/runner'\n")
+        conf = self.read("p/.devflow/qa.conf")
+        self.write("p/.devflow/qa.conf", conf + "PRIVACY_ALLOW='/ho" + "me/runner'\n")
         self.assertEqual(self.commit("a", "/ho" + "me/runner/x\n", "#7 a").returncode, 0)
         self.assertNotEqual(self.commit("b", "/ho" + "me/runner/x /ho" + "me/alice/x\n", "#7 b").returncode, 0)
 
@@ -1174,9 +1234,9 @@ class ReviewDocsTest(Base):
         self.assertRegex(task, r"(?m)^status: completed$")
         self.assertRegex(task, r"(?m)^pr: #?\d+")
         p = self.path("p")
-        for d in ("docs/plan", "docs/scripts", "docs/tests"):
+        for d in ("docs/plan", ".devflow", "docs/tests"):
             shutil.copytree(os.path.join(REPO, d), os.path.join(p, d), ignore=shutil.ignore_patterns("__pycache__"))
-        r = self.run_cmd(sys.executable, "docs/scripts/verify.py", "audit", "--epic", "E01", "--strict", cwd=p)
+        r = self.run_cmd(sys.executable, ".devflow/scripts/verify.py", "audit", "--epic", "E01", "--strict", cwd=p)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("ERROR", r.stdout)
 
@@ -1194,11 +1254,11 @@ class ReviewDocsTest(Base):
         for rel in (("README.md",), ("docs", "skills", "devflow", "SKILL.md")):
             text = repo_text(*rel)
             self.assertNotIn("`docs/plan/` or `docs/logs/`", text)
-            self.assertNotIn("`docs/scripts/qa.conf`, `docs/plan/`, `docs/logs/`", text)
+            self.assertNotIn("`.devflow/qa.conf`, `docs/plan/`, `docs/logs/`", text)
             self.assertIn("docs/plan/epics", text)
 
     def test_E02_C7_develop_is_required_everywhere(self):
-        workflow = repo_text("docs", "workflow", "git-workflow.md")
+        workflow = repo_text(".devflow", "workflow", "git-workflow.md")
         self.assertIn("`develop` is required", workflow)
         self.assertNotIn("otherwise `main`", workflow)
         self.assertNotIn("<integration-branch>", workflow)
@@ -1210,18 +1270,18 @@ class ReviewDocsTest(Base):
         self.assertEqual(holders, [os.path.join("docs", "project-profile.md")])
 
     def test_E02_C13_setup_command_is_documented(self):
-        self.assertIn("SETUP_CMD", repo_text("docs", "qa", "epic-qa-gate.md"))
+        self.assertIn("SETUP_CMD", repo_text(".devflow", "qa", "epic-qa-gate.md"))
         self.assertIn("SETUP_CMD", repo_text("docs", "skills", "devflow", "SKILL.md"))
         self.assertIn("Setup command", repo_text("docs", "project-profile.md"))
 
     def test_E02_C8_squash_merge_and_branch_delete(self):
-        text = repo_text("docs", "workflow", "git-workflow.md")
+        text = repo_text(".devflow", "workflow", "git-workflow.md")
         self.assertIn("fails after a squash merge", text)
         self.assertNotIn("git branch -d feature/42/message-pagination", text)
 
     def test_E02_C9_agents_md_states_the_daily_order(self):
         rule = [l for l in repo_text("AGENTS.md").splitlines() if l.startswith("2. **On every change:**")][0]
-        self.assertRegex(rule, r"git add.*docs/scripts/quick\.sh.*git commit")
+        self.assertRegex(rule, r"git add.*.devflow/scripts/quick\.sh.*git commit")
 
     def test_E02_C15_gitignore_keeps_the_gradle_wrapper(self):
         p = self.path("p")
@@ -1254,7 +1314,7 @@ class EvidenceTest(Base):
         self.git("commit", "-q", "-m", "plan and tests", cwd=self.p)
 
     def freeze(self):
-        r = self.run_cmd("docs/scripts/full_qa.sh", "--freeze", "E01", cwd=self.p)
+        r = self.run_cmd(".devflow/scripts/full_qa.sh", "--freeze", "E01", cwd=self.p)
         self.assertEqual(r.returncode, 0, r.stdout)
         report = self.path("p", "docs", "logs", "qa", "E01.md")
         for _ in range(150):
@@ -1264,7 +1324,7 @@ class EvidenceTest(Base):
         self.fail("full QA did not finish:\n" + r.stdout)
 
     def verify(self, *args):
-        return self.run_cmd(sys.executable, "docs/scripts/verify.py", *args, cwd=self.p, stdin="")
+        return self.run_cmd(sys.executable, ".devflow/scripts/verify.py", *args, cwd=self.p, stdin="")
 
     def evidence(self):
         return json.loads(self.read("p/docs/plan/epics/E01-x/evidence.json"))["criteria"]
@@ -1286,6 +1346,20 @@ class EvidenceTest(Base):
         self.assertEqual(self.verify("approve", "E01-C2", "evet").returncode, 2)
         self.assertEqual(self.verify("approve", "E01-C2", "yes", "--note", "ok").returncode, 0)
         self.assertEqual(self.evidence()["E01-C2"]["result"], "GREEN")
+
+    def test_E05_C5_changed_kit_scripts_make_the_evidence_stale(self):
+        self.freeze()
+        self.verify("approve", "E01-C2", "yes")
+        self.assertNotIn("code changed after tag", self.verify("close", "E01").stdout)
+        self.git("add", "-A", cwd=self.p)
+        self.write("p/.devflow/version", "9.9.9\n")
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", "close, kit state", cwd=self.p)
+        self.assertNotIn("code changed after tag", self.verify("audit").stdout)
+        self.write("p/.devflow/scripts/quick.sh", "exit 0\n")
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", "kit script", cwd=self.p)
+        self.assertIn("code changed after tag", self.verify("audit").stdout)
 
     def test_E02_C17_close_needs_the_manual_answers_then_completes_the_epic(self):
         self.freeze()

@@ -20,7 +20,7 @@ set -euo pipefail
 
 SKILL="devflow"
 OLD_SKILL="epic-qa-gate"
-KIT_ITEMS="AGENTS.md CLAUDE.md docs .github .claude .gitignore VERSION"
+KIT_ITEMS="AGENTS.md CLAUDE.md .devflow .github .claude .gitignore VERSION"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/docs/skills/$SKILL"
 TARGETS="all"; SCOPE="user"; PROJECT_DIR="$PWD"; MODE="copy"; DRY=0; UNINSTALL=0; INIT_DIR=""
@@ -87,12 +87,11 @@ for t in "${LIST[@]}"; do
     do_cmd cp -R "$SRC" "$target"
     do_cmd mkdir -p "$target/kit"
     for item in $KIT_ITEMS; do do_cmd cp -R "$ROOT/$item" "$target/kit/$item"; done
-    # Drop local noise the maintainer's own runtime data and the kit-only files from the bundle.
-    do_cmd rm -rf "$target/kit/.claude/worktrees" "$target/kit/.claude/settings.local.json" "$target/kit/docs/logs/qa" "$target/kit/docs/plan/epics" \
-      "$target/kit/docs/skills" "$target/kit/docs/tests" "$target/kit/docs/install-skill.sh"
+    # Local noise stays out; of the kit repository's docs/ only the starters and placeholders ship (DOCS in devflow.sh).
+    do_cmd rm -rf "$target/kit/.claude/worktrees" "$target/kit/.claude/settings.local.json"
     do_cmd mkdir -p "$target/kit/docs/logs/qa" "$target/kit/docs/plan/epics"
+    for item in coding-standards.md project-profile.md; do do_cmd cp "$ROOT/docs/$item" "$target/kit/docs/$item"; done
     do_cmd touch "$target/kit/docs/logs/.gitkeep" "$target/kit/docs/logs/qa/.gitkeep" "$target/kit/docs/plan/epics/.gitkeep"
-    do_cmd find "$target/kit/docs/brainstorm" -type f ! -name _template.md -delete
     do_cmd find "$target/kit" -name .DS_Store -delete
     echo "[$t] copied: $target (with kit skeleton)"
   fi
