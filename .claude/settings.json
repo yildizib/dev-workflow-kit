@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(git tag:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr close:*)",
+      "Bash(gh issue create:*)",
+      "Bash(gh issue close:*)",
+      "Bash(gh issue edit:*)",
+      "Bash(gh release:*)",
+      "Bash(glab mr create:*)",
+      "Bash(glab mr merge:*)",
+      "Bash(glab issue create:*)",
+      "Bash(glab issue close:*)",
+      "Bash(glab issue update:*)",
+      "Bash(glab release:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/claude-guard.py" }
+        ]
+      }
+    ]
+  }
+}

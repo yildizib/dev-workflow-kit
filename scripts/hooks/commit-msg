@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Commit mesajı issue numarasını taşımalı ve dalın issue numarasıyla uyuşmalı.
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+case "$branch" in
+  feature/*|hotfix/*) ;;
+  *) exit 0 ;;
+esac
+no=$(echo "$branch" | cut -d/ -f2)
+if ! grep -Eq "#$no([^0-9]|$)" "$1"; then
+  echo "ENGEL: commit mesajı #$no içermeli (dal: $branch). Örnek: \"#$no kısa açıklama\"" >&2
+  exit 1
+fi

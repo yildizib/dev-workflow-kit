@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# main/develop'a doğrudan push yok (birleştirme PR ile yapılır). Etiket push'una karışmaz.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/develop)
+      echo "ENGEL: $remote_ref dalına doğrudan push yok. PR aç (kullanıcı onayıyla)." >&2; exit 1 ;;
+  esac
+done
+exit 0
