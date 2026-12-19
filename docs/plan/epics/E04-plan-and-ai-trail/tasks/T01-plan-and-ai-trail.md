@@ -2,10 +2,10 @@
 id: T01
 epic: E04
 title: Plan and GitHub cross-check, AI trail, privacy scan and merge hold
-status: in_progress
+status: completed
 issue: 12
 branch: feature/12/plan-and-ai-trail
-pr:
+pr: 13
 ---
 ## Goal
 The plan files stay true to what happened on GitHub, AI work stays traceable after a squash merge, and the agent cannot quietly merge changes to its own rules or commit private data.
