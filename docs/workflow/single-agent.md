@@ -21,10 +21,10 @@ In the reviewer role, start from the diff and the criteria, not from your memory
 
 - Split it into sub-tasks and do them in order.
 - For a wide search, search with narrow patterns and read only the relevant parts.
-- If the context fills up, update `plan/STATUS.md` and continue in a new session ([session handoff](session-handoff.md)).
+- If the context fills up, update `docs/plan/STATUS.md` and continue in a new session ([session handoff](session-handoff.md)).
 
 Background commands (for example the full QA) are not agents and are allowed.
 
 ## Enforcement
 
-In Claude Code, `scripts/hooks/single-agent-guard.py` (wired in `.claude/settings.json`) denies the `Agent`, `Task` and `Workflow` tools and shows a warning in the session. Codex and OpenCode have no such hook here; there the rule relies on `AGENTS.md`.
+In Claude Code, `docs/scripts/hooks/single-agent-guard.py` (wired in `.claude/settings.json`) denies the `Agent`, `Task` and `Workflow` tools and shows a warning in the session. Codex and OpenCode have no such hook here; there the rule relies on `AGENTS.md`.

@@ -59,7 +59,7 @@ Decision record: docs/architecture/adr/0003-cursor-based-pagination.md
 
 ## Template
 
-Ready on GitHub as `.github/ISSUE_TEMPLATE/task.md`; it shows up automatically when opening a new issue. Local task file template: `plan/_templates/task.md`.
+Ready on GitHub as `.github/ISSUE_TEMPLATE/task.md`; it shows up automatically when opening a new issue. Local task file template: `docs/plan/_templates/task.md`.
 
 ## Instructions for Claude
 

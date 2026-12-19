@@ -11,7 +11,8 @@ Scope: for now only my own code. No customer data is held. Customer data rules w
   ```
   gitleaks protect --staged
   ```
-- The pre-commit scan is enforced with a git hook (`scripts/hooks/pre-commit`, `scripts/install-hooks.sh`).
+- The pre-commit scan is enforced with a git hook (`docs/scripts/hooks/pre-commit`, `docs/scripts/install-hooks.sh`).
+- A built-in privacy scan runs next to it and needs no tool: it stops added lines with a local home path (it contains the user name), a personal e-mail address (Gmail, Outlook, iCloud, ...) or a private key. It shows the file and line, never the value. Write a placeholder such as `<name>`; real exceptions go into `PRIVACY_ALLOW` in `docs/scripts/qa.conf`, with the user's agreement.
 - `gh` and `glab` credentials stay in the tools' own keychain; tokens are not copied into code, scripts or `.env` files.
 - A secret that has once gone to the remote repository is **considered burned.** Deleting it is not enough: revoke it immediately and generate a new one. Then consider cleaning the history.
 

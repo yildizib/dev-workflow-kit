@@ -7,12 +7,12 @@ This guideline applies to every development change. Goal: never skip the fast, c
 ## 1. What to do on every change (in order)
 
 1. **Code check.** Run the language's static checks (linter, type check) on the changed files. Do not proceed on errors.
-2. **Formatting.** The formatter runs automatically and the change is committed formatted. No manual formatting debates.
+2. **Formatting.** Code follows [coding-standards.md](../coding-standards.md). The formatter runs automatically and the change is committed formatted. No manual formatting debates.
 3. **Dead code cleanup.** Remove unused imports, variables and dead code. Also remove code that became useless because of the change.
 4. **Impact assessment (not a full build).** Find the places that use the changed symbols, functions and contracts: callers, dependent modules, implementers of the same interface. Rebuild and type-check these affected places. Not the whole project, only the change plus what it affects.
 5. **Targeted tests.** Run only the tests of the change and the places it affects: unit tests and tests with mocks. If there is new behavior or a bug fix, add or update a test for it. A bug fix is not done without a test that would have caught that bug beforehand.
 6. **Criterion ID.** Put the ID in the test that proves an acceptance criterion (`test_E01_C1_...` or `# proves: E01-C1`). A test without a tag does not count as proving the criterion.
-7. **Result record.** Write which checks ran and their result in the commit or task note. If it is not green, the work is not done. The record is also enforced: `git add` what you commit, run `scripts/quick.sh`, then commit; `pre-commit` checks the receipt that a green run leaves ([details](../workflow/git-workflow.md), section 10).
+7. **Result record.** Write which checks ran and their result in the commit or task note. If it is not green, the work is not done. The record is also enforced: `git add` what you commit, run `docs/scripts/quick.sh`, then commit; `pre-commit` checks the receipt that a green run leaves ([details](../workflow/git-workflow.md), section 10).
 
 ## 2. When a sub-task is finished
 
@@ -47,24 +47,26 @@ Code that is most expensive when wrong (encryption, payment calculation, authori
 ## 6. Change done checklist
 
 - [ ] Static check clean
-- [ ] Format applied
+- [ ] Format applied, code follows `docs/coding-standards.md`
 - [ ] No unused imports or dead code
 - [ ] Affected places rebuilt and checked
 - [ ] Tests for the change and its effects are green
 - [ ] There is a test for the new behavior or fix and it carries the criterion ID (E01-C1)
 - [ ] (When closing a sub-task) contract test green
 - [ ] (When closing an epic) full QA report green, coverage threshold passed
-- [ ] (After merge) temporary items cleaned up with `scripts/cleanup.sh` (with approval)
+- [ ] (After merge) temporary items cleaned up with `docs/scripts/cleanup.sh` (with approval)
 
 ## 7. Adapting to a project
 
-This standard is the same in every project; only the commands change. They are written once, in `docs/project-profile.md` (for people and the assistant) and in `scripts/qa.conf` (for the scripts).
+This standard is the same in every project; only the commands change. They are written once, in `docs/project-profile.md` (for people and the assistant) and in `docs/scripts/qa.conf` (for the scripts).
 
 ## 8. Instructions for Claude
 
 - Write the criterion ID in the test that proves the criterion.
 - After every code change run steps 1-5; target only the changed files and what they affect.
-- If any result is red, do not continue; fix it first.
+- If any result is red, do not continue; fix the cause first. After 3 fix rounds on the same red check, stop and report.
+- Never delete, skip or loosen a test or a lint rule to get green. If a test itself is wrong, say why and let the user decide.
+- Never say that a check passed without having run it on this content.
 - Run the contract test when closing a sub-task.
 - When closing an epic, start full QA according to the Epic QA Gate guideline; do not wait for the result, give the report path.
 - Do not run full QA per sub-task unless the user explicitly asks.

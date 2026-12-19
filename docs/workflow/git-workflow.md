@@ -37,7 +37,7 @@ GitLab settings: default branch `develop`, `main` and `develop` protected (direc
 | `release/<version>` | `develop` | `main` and `develop` | Example: `release/1.4.0` |
 | `hotfix/<issue-no>/<short-description>` | `main` | `main` and `develop` | For an urgent bug in production |
 
-**`develop` is required.** Feature PRs always land on `develop`; `main` only receives releases and hotfixes and is never the target of a feature branch. A project without a `develop` branch is not set up yet: create it from `main` and make it the default branch (section 4). `/devflow init` points out a missing `develop`, and `scripts/cleanup.sh` deletes no feature branch without it.
+**`develop` is required.** Feature PRs always land on `develop`; `main` only receives releases and hotfixes and is never the target of a feature branch. A project without a `develop` branch is not set up yet: create it from `main` and make it the default branch (section 4). `/devflow init` points out a missing `develop`, and `docs/scripts/cleanup.sh` deletes no feature branch without it.
 
 The short description is lowercase, hyphen-separated, at most 4-5 words.
 
@@ -52,20 +52,22 @@ The short description is lowercase, hyphen-separated, at most 4-5 words.
    - Is there any change outside the scope? (files or behavior not named in the issue)
    - Is there any secret, unused code or import, or forgotten debug line?
    - Were the affected places and their tests evaluated?
+   - Does the code follow [coding-standards.md](../coding-standards.md)?
    Findings are fixed; remaining notes go in the PR description under a "Self-review" heading.
-6. **PR:** (Push and opening the PR need the user's approval.) The base branch is `develop`. The PR description contains `Closes #42`. The quick layer and contract test must be green.
-7. **Merge:** The PR is merged with the user's approval. The default method is *squash merge* (each task is one commit on develop).
-8. **Closing:** The issue closes by itself. The remote branch is deleted (on GitHub "auto delete" is on). The local branch is deleted. Plain `git branch -d` fails after a squash merge ("not fully merged"), because the squash commit is not one of the branch's own commits, so `scripts/cleanup.sh` (step 10) does it: it confirms the merge through the PR first.
+6. **PR:** (Push and opening the PR need the user's approval.) The base branch is `develop`. The PR description contains `Closes #42`. The quick layer and contract test must be green. Right after opening it, commit `status: completed` and the PR number in the task file on the same branch and push again, so the plan and the code are merged together.
+   **If a check is red:** fix the cause, not the test. After 3 fix rounds on the same check, stop and report to the user: what fails, what was tried, what you suspect.
+7. **Merge:** The PR is merged with the user's approval. The default method is *squash merge* (each task is one commit on develop). It writes a new message, so repeat the `AI-Model` lines of the commits in it (section 11): `gh pr merge 43 --squash --body-file <file>`.
+8. **Closing:** The issue closes by itself. The remote branch is deleted (on GitHub "auto delete" is on). The local branch is deleted. Plain `git branch -d` fails after a squash merge ("not fully merged"), because the squash commit is not one of the branch's own commits, so `docs/scripts/cleanup.sh` (step 10) does it: it confirms the merge through the PR first.
    ```
    git checkout develop && git pull --prune
-   scripts/cleanup.sh
+   docs/scripts/cleanup.sh
    ```
-9. **Sync:** The status in the task file becomes `completed` and the verification file ([see planning guideline](planning-and-tracking.md)) is updated.
+9. **Check:** `python3 docs/scripts/verify.py audit --remote` confirms that plan, PR and issue agree ([planning guideline](planning-and-tracking.md)).
 
 10. **Cleanup (last step):** After the PR is merged, the issue is closed, and the relevant tests have passed (the quick layer and contract test for a sub-task, the full QA for an epic), the known temporary things are cleaned up: local branches whose merge is confirmed (feature branches into `develop`, hotfix and release branches into `main`), finished QA worktrees, stale remote-tracking branches, temporary files, and temporary Docker images named in `qa.conf`.
     ```
-    scripts/cleanup.sh            # only lists, deletes nothing
-    scripts/cleanup.sh --apply    # deletes what was listed
+    docs/scripts/cleanup.sh            # only lists, deletes nothing
+    docs/scripts/cleanup.sh --apply    # deletes what was listed
     ```
     List first, show the list to the user, get approval, then `--apply`. The script touches only known temporary things: `main`, `develop`, branches whose merge cannot be confirmed, an in-progress QA worktree, logs, reports, and tags are not deleted; Docker is touched only for images named in `TEMP_DOCKER_IMAGES`. Deleting a merged feature branch is part of the workflow; every other deletion needs user approval.
 
@@ -108,15 +110,17 @@ For a bug in production, `hotfix/<issue-no>/<description>` is created from `main
 - Do not commit on `main` or `develop`.
 - Before opening the PR, run the quick layer and contract test and do the self-review in a separate pass; write the findings in the PR description.
 - Do remote operations with `gh` (GitHub) or `glab` (GitLab) according to the repo provider; read the provider from `docs/project-profile.md`.
-- After the merge and tests are done, list with `scripts/cleanup.sh`; show the list, get approval, then `--apply`. Do not delete anything that is not on the list.
-- Merge only with the user's approval or grant, tag only with the user's approval; after the merge delete the local branch and update the task file.
+- After the merge and tests are done, list with `docs/scripts/cleanup.sh`; show the list, get approval, then `--apply`. Do not delete anything that is not on the list.
+- Merge only with the user's approval or grant, tag only with the user's approval; after the merge delete the local branch. The task file was already updated in the PR.
+- Do not merge a PR that changes your own rules (section 10) without asking, also when `pr-merge` is granted.
+- Never delete, skip or loosen a test or lint rule to get a check green; stop after 3 fix rounds and report.
 - When closing an epic, send the evidence files (`evidence.json`, `verification.md`) in a PR on the `feature/<epic-issue-no>/closing` branch.
 - Pushing to the remote, opening a PR, merging, and tagging are hard-to-reverse steps: do not do them without the user's explicit approval or, where one exists, a grant (section 10).
 
 ## 9. Starter commands (GitHub, `gh`)
 
 ```
-gh issue create --title "..." --body-file plan/epics/E01/tasks/T03.md
+gh issue create --title "..." --body-file docs/plan/epics/E01/tasks/T03.md
 git checkout develop && git pull
 git checkout -b feature/42/message-pagination
 gh pr create --base develop --title "#42 Message pagination" --body "Closes #42"
@@ -125,7 +129,7 @@ gh pr create --base develop --title "#42 Message pagination" --body "Closes #42"
 GitLab (`glab`) equivalents:
 
 ```
-glab issue create --title "..." --description "$(cat plan/epics/E01/tasks/T03.md)"
+glab issue create --title "..." --description "$(cat docs/plan/epics/E01/tasks/T03.md)"
 git checkout develop && git pull
 git checkout -b feature/42/message-pagination
 glab mr create --target-branch develop --title "#42 Message pagination" --description "Closes #42"
@@ -139,16 +143,16 @@ So that the rules do not stay merely written (studies show assistants skip nearl
 
 | Layer | Where | What it does |
 |---|---|---|
-| Git hooks | `scripts/hooks/`, install: `scripts/install-hooks.sh` | No commit or push to `main`/`develop`; branch name `feature/<issue-no>/...`; commit message contains `#<issue-no>`; the secret scan (`SECRETS_CMD`) must pass; a commit with code needs a quick-layer receipt (see below). Applies to every tool and human. |
-| Claude Code guard | `.claude/settings.json`, `scripts/hooks/claude-guard.py` | Blocks the hook-skipping flag (`--no-verify`), force push, push to main/develop, and opening a branch without an issue. Asks the user on push, PR, issue, tag, and release commands. |
-| Audit script | `scripts/verify.py audit` | Lists gaps in the plan files as flags; blocks when closing an epic. |
+| Git hooks | `docs/scripts/hooks/`, install: `docs/scripts/install-hooks.sh` | No commit or push to `main`/`develop`; branch name `feature/<issue-no>/...`; commit message contains `#<issue-no>`; the secret scan (`SECRETS_CMD`) must pass; the built-in privacy scan must pass ([security guideline](../security/security.md)); an agent's commit names its `AI-Model`; a commit with code needs a quick-layer receipt (see below). Applies to every tool and human. |
+| Claude Code guard | `.claude/settings.json`, `docs/scripts/hooks/claude-guard.py` | Blocks the hook-skipping flag (`--no-verify`), force push, push to main/develop, and opening a branch without an issue. Asks the user on push, PR, issue, tag, and release commands. |
+| Audit script | `docs/scripts/verify.py audit` | Lists gaps in the plan files as flags; blocks when closing an epic. |
 
 **Permissions (grants).** By default every step above is asked. The user can grant single steps, or all of them, in their own terminal (Claude Code and GitHub only):
 
 ```
-python3 scripts/grants.py                    # show
-python3 scripts/grants.py grant pr-merge     # or several names, or: all
-python3 scripts/grants.py revoke all
+python3 docs/scripts/grants.py                    # show
+python3 docs/scripts/grants.py grant pr-merge     # or several names, or: all
+python3 docs/scripts/grants.py revoke all
 ```
 
 The guard asks anyway when the proof is missing:
@@ -157,23 +161,45 @@ The guard asks anyway when the proof is missing:
 |---|---|---|
 | `issue-open` | `gh issue create` | The text has acceptance criteria |
 | `pr-open` | `gh pr create` | `--base develop`, nothing uncommitted, last commit pushed, quick-layer receipt for it |
-| `pr-merge` | `gh pr merge` | The PR targets `develop`, every check is green, quick-layer receipt for its last commit |
+| `pr-merge` | `gh pr merge` | The PR targets `develop`, every check is green, quick-layer receipt for its last commit; its task file says `completed` with the PR number; the squash message keeps the `AI-Model` lines; it does not change the agent's own rules |
 | `issue-close` | `gh issue close` | A merged PR from the branch `feature/<issue-no>/...` |
-| `cleanup` | `scripts/cleanup.sh --apply` | Branches: listed before and merge confirmed. Worktrees: full QA finished. Files and images: named in `qa.conf` |
+| `cleanup` | `docs/scripts/cleanup.sh --apply` | Branches: listed before and merge confirmed. Worktrees: full QA finished. Files and images: named in `qa.conf` |
+
+**Merge hold.** A PR that changes what steers or checks the agent is always asked, also with a grant: `AGENTS.md`, `CLAUDE.md`, `docs/workflow/`, `docs/qa/`, `docs/security/`, `docs/scripts/`, `docs/skills/`, `.claude/`, `.github/`.
 
 Without `QUICK_TEST_CMD` there is no receipt, so PRs are always asked. The remote branch is deleted with `gh pr merge --delete-branch`. `git push`, tags, releases, editing issues and merging into `main` are always asked; force push and pushing to `main` or `develop` stay blocked. The agent cannot change the grants: the guard blocks `grant` and `revoke`, and editing `.claude/` is asked. This catches mistakes, not determined evasion.
 
-**Proof of testing.** When `QUICK_TEST_CMD` is set in `scripts/qa.conf`, `pre-commit` accepts a commit only if `scripts/quick.sh` was green on exactly the content being committed. A green run on a clean tree saves a receipt (the fingerprint of the staged content, `git write-tree`) in the git directory, one per worktree; the hook only compares, it never runs tests. Daily order: `git add`, `scripts/quick.sh`, `git commit`. Details:
+**Proof of testing.** When `QUICK_TEST_CMD` is set in `docs/scripts/qa.conf`, `pre-commit` accepts a commit only if `docs/scripts/quick.sh` was green on exactly the content being committed. A green run on a clean tree saves a receipt (the fingerprint of the staged content, `git write-tree`) in the git directory, one per worktree; the hook only compares, it never runs tests. Daily order: `git add`, `docs/scripts/quick.sh`, `git commit`. Details:
 
-- Commits that change only documentation (`.md`), `plan/` or `.devflow/` (generated evidence and kit state) need no receipt, and neither do commits made while a rebase, merge or cherry-pick is replaying already-checked content.
+- Commits that change only documentation (`.md`), `docs/plan/` or `.devflow/` (generated evidence and kit state) need no receipt, and neither do commits made while a rebase, merge or cherry-pick is replaying already-checked content.
 - Unstaged changes or untracked files (not ignored) still let `quick.sh` run but prevent the receipt. To commit only part of your work, set the rest aside first.
 - A red or unconfigured run removes any older receipt. The receipt proves that tests ran, not that they are good.
 
-Hooks can be bypassed with `git commit --no-verify`; that is why this flag is blocked on the Claude Code side. In Codex and OpenCode only the git hooks and the audit script are active. Run `scripts/install-hooks.sh` once in a new repo.
+Hooks can be bypassed with `git commit --no-verify`; that is why this flag is blocked on the Claude Code side. In Codex and OpenCode only the git hooks and the audit script are active. Run `docs/scripts/install-hooks.sh` once in a new repo.
 
-## 11. .gitignore: what stays out of the repo
+## 11. AI trail: which model wrote what
 
-The repo ships a ready `.gitignore` (copied into the project with `install-skill.sh --init`). Rule: **nothing that can be regenerated, is personal, or is secret is committed.** Groups:
+Commits made by an AI agent end with these lines, next to `Co-Authored-By`:
+
+```
+AI-Model: claude-opus-5-5
+AI-Thinking: high
+AI-Agent: claude-code
+```
+
+The agent writes `AI-Model`; `commit-msg` blocks an agent's commit without it and adds the other two where it knows them. An agent is recognised by `CLAUDECODE` or `AI_AGENT` in its environment; for other tools (Codex, OpenCode) set `AI_AGENT=<name>`. A person's commits are not affected.
+
+The **author stays the person**: a squash merge makes whoever opened the PR the author of the commit on `develop`, so an AI name there would be lost, and these lines survive. Filter the history with:
+
+```
+git log --grep='^AI-Model: claude-opus'            # one model family
+git log --grep='^AI-Model:' --format='%h %s | %(trailers:key=AI-Model,valueonly,separator=%x2C)'
+git log --grep='^AI-Model:' --invert-grep          # without an AI model
+```
+
+## 12. .gitignore: what stays out of the repo
+
+The repo ships a ready `.gitignore` (copied into the project with `/devflow init`). Rule: **nothing that can be regenerated, is personal, or is secret is committed.** Groups:
 
 | Group | Examples | Why |
 |---|---|---|
@@ -182,7 +208,7 @@ The repo ships a ready `.gitignore` (copied into the project with `install-skill
 | Temporary files and packages | `*.log`, `*.tmp`, `*.bak`, `tmp/`, `.cache/`, `*.zip`, `*.tar.gz`, `local.properties` | Regenerable or temporary; release packages are distributed via releases, not kept in the repo. |
 | Editor and operating system | `.idea/`, `.vscode/`, `.DS_Store` | Machine-specific. |
 | Secret key files | `.env*` (except `.env.example`), `*.pem`, `*.key`, `*.keystore` | Secrets never enter the repo ([security guideline](../security/security.md)). |
-| Working records | `logs/*`, `plan/STATUS.md` | Change often; the epic freeze needs a clean tree. |
+| Working records | `docs/logs/*`, `docs/plan/STATUS.md` | Change often; the epic freeze needs a clean tree. |
 
 Shared settings (e.g. `.claude/settings.json`, `.claude/skills/`, `.codex/config.toml`) may be committed if they are common to the team or project; local ones are not. If the project has a specific build folder, add it to `.gitignore`.
 
