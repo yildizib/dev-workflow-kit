@@ -63,6 +63,7 @@ tmp/
 *.egg-info/
 .eggs/
 *.jar
+!gradle/wrapper/gradle-wrapper.jar
 *.war
 *.apk
 *.aab

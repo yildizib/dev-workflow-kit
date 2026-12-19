@@ -16,7 +16,8 @@ SEPARATOR = set("();&|\n")
 SHELLS = ("bash", "sh", "zsh")
 PREFIX_WORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time",
                 "env", "sudo", "command", "exec", "nohup", "xargs", "eval"}
-BRANCH_OK = re.compile(r"^(feature/\d+/|hotfix/\d+/|release/)")
+# The same rule as scripts/hooks/pre-commit and verify.py.
+BRANCH_OK = re.compile(r"(feature|hotfix)/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*")
 HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n(.*?)(?:\n[ \t]*\2(?=\s|\)|$)|\Z)", re.S)
 SUBSTITUTION = re.compile(r"\$\(([^)]*)|(?<!\\)`([^`]*)`")
 QUOTED = re.compile(r"'[^']*'|\"((?:\\.|[^\"\\])*)\"", re.S)
@@ -112,6 +113,23 @@ def check_simple(words, state):
                 return check(args[j + 1], state)
     elif name == "git":
         check_git(args, state)
+    elif name == "gh" and args[:1] == ["api"]:
+        check_gh_api(args[1:])
+
+
+def check_gh_api(args):
+    """`gh api` reads by default; a method other than GET, or any field or input, writes: ask the user."""
+    global ask_reason
+    writes = False
+    for i, a in enumerate(args):
+        if a in ("-X", "--method") and i + 1 < len(args):
+            writes = writes or args[i + 1].upper() != "GET"
+        elif a.startswith("--method=") or (a.startswith("-X") and len(a) > 2):
+            writes = writes or a.split("=")[-1].lstrip("-X").upper() != "GET"
+        elif a in ("-f", "-F", "--field", "--raw-field", "--input") or a.startswith(("--field=", "--raw-field=", "--input=")):
+            writes = True
+    if writes:
+        ask_reason = "gh api changes data on the remote system."
 
 
 def check_git(args, state):
@@ -192,7 +210,7 @@ def check_switch(sub, args, state, cwd):
     create = {"checkout": ("-b", "-B"), "switch": ("-c", "-C", "--create", "--force-create")}[sub]
     for j, a in enumerate(args):
         if a in create and j + 1 < len(args):
-            if not BRANCH_OK.match(args[j + 1]):
+            if not BRANCH_OK.fullmatch(args[j + 1]):
                 block("branch name must be feature/<issue-no>/<short-description> (no branch without an issue).")
             state.branches[cwd] = args[j + 1]
             return

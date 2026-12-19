@@ -15,7 +15,17 @@
       "Bash(glab issue create:*)",
       "Bash(glab issue close:*)",
       "Bash(glab issue update:*)",
-      "Bash(glab release:*)"
+      "Bash(glab release:*)",
+      "Bash(gh pr edit:*)",
+      "Bash(gh pr comment:*)",
+      "Bash(gh pr reopen:*)",
+      "Bash(gh issue comment:*)",
+      "Bash(gh issue reopen:*)",
+      "Bash(glab mr update:*)",
+      "Bash(glab mr note:*)",
+      "Bash(glab mr reopen:*)",
+      "Bash(glab issue note:*)",
+      "Bash(glab issue reopen:*)"
     ]
   },
   "hooks": {
@@ -23,13 +33,19 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/claude-guard.py" }
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/claude-guard.py"
+          }
         ]
       },
       {
         "matcher": "Agent|Task|Workflow",
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/single-agent-guard.py" }
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/single-agent-guard.py"
+          }
         ]
       }
     ]

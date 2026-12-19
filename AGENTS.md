@@ -7,7 +7,7 @@ Details live under `docs/`; when starting a relevant task, read the relevant fil
 ## Rules that always apply
 
 1. **Do not open a branch without an issue.** Never commit directly to `main` or `develop`. Branch name: `feature/<issue-no>/<short-description>`. Every change goes to `develop` via a PR. Details: [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md)
-2. **On every change:** static check, format, cleanup of unused imports, re-evaluation of affected places, targeted tests for the change and its effects. Not a full build or full test run. Details: [docs/qa/general-qa-standard.md](docs/qa/general-qa-standard.md)
+2. **On every change:** static check, format, cleanup of unused imports, re-evaluation of affected places, targeted tests for the change and its effects. Not a full build or full test run. Order for a commit: `git add`, `scripts/quick.sh`, `git commit` (`pre-commit` accepts a commit with code only when a green `quick.sh` left a receipt for exactly that content). Details: [docs/qa/general-qa-standard.md](docs/qa/general-qa-standard.md)
 3. **When a sub-task is done:** quick layer and contract test green. **When an epic is done:** the code is tagged and the full QA runs in the background on a frozen copy; if green, the epic closes. Details: [docs/qa/epic-qa-gate.md](docs/qa/epic-qa-gate.md)
 4. **Every issue** contains a goal, testable acceptance criteria, and out of scope. Details: [docs/workflow/issue-writing.md](docs/workflow/issue-writing.md)
 5. **The plan lives in local files** (the `plan/` folder); GitHub issues mirror it. The assistant updates task files itself; **the script generates the verification file** (`scripts/verify.py`), the assistant or developer never writes it by hand. Acceptance criteria carry an ID such as `E01-C1`, and the proving test carries the ID in its name. If there is an EMPTY or RED verification row, the epic does not close (gate: `verify.py close`). Details: [docs/workflow/planning-and-tracking.md](docs/workflow/planning-and-tracking.md)
@@ -43,28 +43,9 @@ The following affect the remote system or are hard to undo. Do not do them unles
 | You are fixing a bug | docs/qa/bug-fixing.md |
 | You wonder why the process is this way | docs/qa/trial-results.md |
 
-## Project profile (fill in for every new project)
+## Project profile
 
-```
-Project:
-Language and tools:
-Repo provider (GitHub: gh CLI | GitLab: glab):
-Mobile project (yes/no):
-Risk level (low/medium/high):
-Maximum epic duration:
-Critical core (tested on every change):
-Static check command:
-Format command:
-Build command for affected modules:
-Targeted test command:
-Quick layer command (scripts/quick.sh, reads qa.conf):
-Contract test command:
-Full QA command (scripts/full_qa.sh --freeze <epic>):
-Secret scan command:
-Dependency scan command:
-Smoke test scenario:
-Definition of done for the first release (N scenarios):
-```
+Project facts (language, tools, repo provider, risk level, commands) live in [docs/project-profile.md](docs/project-profile.md). It is project-owned: `/devflow update` never overwrites it. Read it together with `plan/STATUS.md` at the start of a session.
 
 ## Notes
 

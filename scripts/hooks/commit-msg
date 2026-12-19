@@ -5,6 +5,10 @@ case "$branch" in
   feature/*|hotfix/*) ;;
   *) exit 0 ;;
 esac
+# A merge, rebase, cherry-pick or revert writes its own message (pre-commit treats them the same way).
+for state in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+  [ -e "$(git rev-parse --git-path "$state")" ] && exit 0
+done
 no=$(echo "$branch" | cut -d/ -f2)
 if ! grep -Eq "#$no([^0-9]|$)" "$1"; then
   echo "BLOCKED: the commit message must contain #$no (branch: $branch). Example: \"#$no short description\"" >&2

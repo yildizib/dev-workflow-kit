@@ -4,7 +4,7 @@ The same in every project. It applies even when working alone: the PR is your qu
 
 ## 0. Tool: gh or glab
 
-If the repo is **on GitHub, all remote operations use the `gh` CLI**: opening and closing issues, opening and merging PRs, releases and tags. On GitLab, use `glab`. Whichever the project uses is written in the AGENTS.md "Project profile".
+If the repo is **on GitHub, all remote operations use the `gh` CLI**: opening and closing issues, opening and merging PRs, releases and tags. On GitLab, use `glab`. Whichever the project uses is written in `docs/project-profile.md`.
 
 | Task | GitHub (`gh`) | GitLab (`glab`) |
 |---|---|---|
@@ -37,6 +37,8 @@ GitLab settings: default branch `develop`, `main` and `develop` protected (direc
 | `release/<version>` | `develop` | `main` and `develop` | Example: `release/1.4.0` |
 | `hotfix/<issue-no>/<short-description>` | `main` | `main` and `develop` | For an urgent bug in production |
 
+**`develop` is required.** Feature PRs always land on `develop`; `main` only receives releases and hotfixes and is never the target of a feature branch. A project without a `develop` branch is not set up yet: create it from `main` and make it the default branch (section 4). `/devflow init` points out a missing `develop`, and `scripts/cleanup.sh` deletes no feature branch without it.
+
 The short description is lowercase, hyphen-separated, at most 4-5 words.
 
 ## 3. Lifecycle of a task
@@ -53,19 +55,19 @@ The short description is lowercase, hyphen-separated, at most 4-5 words.
    Findings are fixed; remaining notes go in the PR description under a "Self-review" heading.
 6. **PR:** (Push and opening the PR need the user's approval.) The base branch is `develop`. The PR description contains `Closes #42`. The quick layer and contract test must be green.
 7. **Merge:** The PR is merged with the user's approval. The default method is *squash merge* (each task is one commit on develop).
-8. **Closing:** The issue closes by itself. The remote branch is deleted (on GitHub "auto delete" is on). The local branch is deleted:
+8. **Closing:** The issue closes by itself. The remote branch is deleted (on GitHub "auto delete" is on). The local branch is deleted. Plain `git branch -d` fails after a squash merge ("not fully merged"), because the squash commit is not one of the branch's own commits, so `scripts/cleanup.sh` (step 10) does it: it confirms the merge through the PR first.
    ```
    git checkout develop && git pull --prune
-   git branch -d feature/42/message-pagination
+   scripts/cleanup.sh
    ```
 9. **Sync:** The status in the task file becomes `completed` and the verification file ([see planning guideline](planning-and-tracking.md)) is updated.
 
-10. **Cleanup (last step):** After the PR is merged, the issue is closed, and the relevant tests have passed (the quick layer and contract test for a sub-task, the full QA for an epic), the known temporary things are cleaned up: merged local branches, finished QA worktrees, stale remote-tracking branches, temporary files, and temporary Docker images named in `qa.conf`.
+10. **Cleanup (last step):** After the PR is merged, the issue is closed, and the relevant tests have passed (the quick layer and contract test for a sub-task, the full QA for an epic), the known temporary things are cleaned up: local branches whose merge is confirmed (feature branches into `develop`, hotfix and release branches into `main`), finished QA worktrees, stale remote-tracking branches, temporary files, and temporary Docker images named in `qa.conf`.
     ```
     scripts/cleanup.sh            # only lists, deletes nothing
     scripts/cleanup.sh --apply    # deletes what was listed
     ```
-    List first, show the list to the user, get approval, then `--apply`. The script touches only known temporary things: `main`, `develop`, `release/*`, an in-progress QA worktree, logs, reports, and tags are not deleted; Docker is touched only for images named in `TEMP_DOCKER_IMAGES`. Deleting a merged feature branch is part of the workflow; every other deletion needs user approval.
+    List first, show the list to the user, get approval, then `--apply`. The script touches only known temporary things: `main`, `develop`, branches whose merge cannot be confirmed, an in-progress QA worktree, logs, reports, and tags are not deleted; Docker is touched only for images named in `TEMP_DOCKER_IMAGES`. Deleting a merged feature branch is part of the workflow; every other deletion needs user approval.
 
 ## 4. Setting required for automatic issue closing
 
@@ -105,7 +107,7 @@ For a bug in production, `hotfix/<issue-no>/<description>` is created from `main
 - Do not open a branch without an issue. First create the task file and the issue, and write the number into the file.
 - Do not commit on `main` or `develop`.
 - Before opening the PR, run the quick layer and contract test and do the self-review in a separate pass; write the findings in the PR description.
-- Do remote operations with `gh` (GitHub) or `glab` (GitLab) according to the repo provider; read the provider from the AGENTS.md project profile.
+- Do remote operations with `gh` (GitHub) or `glab` (GitLab) according to the repo provider; read the provider from `docs/project-profile.md`.
 - After the merge and tests are done, list with `scripts/cleanup.sh`; show the list, get approval, then `--apply`. Do not delete anything that is not on the list.
 - Merge and tag only with the user's approval; after the merge delete the local branch and update the task file.
 - When closing an epic, send the evidence files (`evidence.json`, `verification.md`) in a PR on the `feature/<epic-issue-no>/closing` branch.
@@ -143,7 +145,7 @@ So that the rules do not stay merely written (studies show assistants skip nearl
 
 **Proof of testing.** When `QUICK_TEST_CMD` is set in `scripts/qa.conf`, `pre-commit` accepts a commit only if `scripts/quick.sh` was green on exactly the content being committed. A green run on a clean tree saves a receipt (the fingerprint of the staged content, `git write-tree`) in the git directory, one per worktree; the hook only compares, it never runs tests. Daily order: `git add`, `scripts/quick.sh`, `git commit`. Details:
 
-- Commits that change only `.md` files need no receipt, and neither do commits made while a rebase, merge or cherry-pick is replaying already-checked content.
+- Commits that change only documentation (`.md`), `plan/` or `.devflow/` (generated evidence and kit state) need no receipt, and neither do commits made while a rebase, merge or cherry-pick is replaying already-checked content.
 - Unstaged changes or untracked files (not ignored) still let `quick.sh` run but prevent the receipt. To commit only part of your work, set the rest aside first.
 - A red or unconfigured run removes any older receipt. The receipt proves that tests ran, not that they are good.
 
