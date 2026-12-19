@@ -2,10 +2,10 @@
 id: T01
 epic: E07
 title: Survey a project under way
-status: created
+status: completed
 issue: 21
 branch: feature/21/migrate-survey
-pr:
+pr: 26
 ---
 ## Goal
 `devflow.sh migrate` looks at a project under way and reports what it found and what is in the way, without changing anything.
