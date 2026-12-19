@@ -1,6 +1,6 @@
 # dev-workflow-kit
 
-**English** | [Türkçe](README.tr.md)
+**English** | [Türkçe](#türkçe)
 
 One development workflow for a solo developer who has no CI/CD server and runs everything on their own laptop: **issue → branch → PR → tests → evidence → close.** AI coding assistants (Claude Code, Codex, OpenCode) read these files and follow the same rules.
 
@@ -9,7 +9,7 @@ One development workflow for a solo developer who has no CI/CD server and runs e
 It tries to solve three problems:
 
 1. **Quality without slowing down.** Heavy tests do not run on every change. They run once per epic, on a frozen copy, in the background, so you never wait for them.
-2. **Evidence for "done".** Acceptance criteria carry IDs (`E01-K1`). The evidence table is filled by the test run, not by the assistant or by hand. For criteria that cannot be tested automatically, the script asks you yes/no and records your answer with a date.
+2. **Evidence for "done".** Acceptance criteria carry IDs (`E01-C1`). The evidence table is filled by the test run, not by the assistant or by hand. For criteria that cannot be tested automatically, the script asks you yes/no and records your answer with a date.
 3. **Rules that are actually followed.** Research shows AI coding agents skip roughly half of written process rules. So the rules are enforced with git hooks, a Claude Code guard and an audit script instead of only being written down.
 
 ## What is inside
@@ -17,9 +17,9 @@ It tries to solve three problems:
 | Part | Where |
 |---|---|
 | Entry file for AI assistants and developers | `AGENTS.md` (`CLAUDE.md` just imports it) |
-| Directives (Turkish) | `docs/`: git workflow, planning and tracking, issue writing, session handoff, QA standard, test structure, bug fixing, security, ADRs |
+| Directives | `docs/`: git workflow, planning and tracking, issue writing, session handoff, QA standard, test structure, bug fixing, security, ADRs |
 | Installable skill (epic QA gate) | `skills/epic-qa-gate/SKILL.md`, installer: `install-skill.sh` (Claude Code, Codex, OpenCode) |
-| Scripts | `scripts/`: quick layer, full QA on a frozen copy, evidence and audit (`dogrula.py`), git hooks, post-merge cleanup |
+| Scripts | `scripts/`: quick layer, full QA on a frozen copy, evidence and audit (`verify.py`), git hooks, post-merge cleanup |
 | Templates | `plan/_templates/`, `.github/` issue and PR templates |
 | Claude Code guard | `.claude/settings.json` (asks before push/PR/issue/tag, blocks `--no-verify` and force push) |
 
@@ -27,8 +27,8 @@ It tries to solve three problems:
 
 - **Every change:** format, static check, unused imports, impacted modules, unit and mocked tests (seconds).
 - **Sub-task done:** contract test plus affected-area tests.
-- **Epic done:** the code is tagged and frozen in a git worktree, full QA runs in the background (tagged scenarios, smoke set, integration, screens, coverage threshold, secret and dependency scans). The script binds test results to criteria IDs and writes the verification table. Closing the epic goes through `scripts/dogrula.py kapat <epic>`; a red or empty row blocks it.
-- **After merge:** `scripts/temizle.sh` lists known temporary branches, worktrees, files and images; it deletes only after you approve.
+- **Epic done:** the code is tagged and frozen in a git worktree, full QA runs in the background (tagged scenarios, smoke set, integration, screens, coverage threshold, secret and dependency scans). The script binds test results to criteria IDs and writes the verification table. Closing the epic goes through `scripts/verify.py close <epic>`; a red or empty row blocks it.
+- **After merge:** `scripts/cleanup.sh` lists known temporary branches, worktrees, files and images; it deletes only after you approve.
 - Pushes, PRs, issues, tags and releases always need the user's explicit approval.
 
 ## Quick start
@@ -36,15 +36,75 @@ It tries to solve three problems:
 ```
 ./install-skill.sh --init ~/my-project   # copy the scaffold and install the skill into a project
 cd ~/my-project
-scripts/hooks-kur.sh                     # enable git hooks (once)
+scripts/install-hooks.sh                     # enable git hooks (once)
 # fill scripts/qa.conf and the "Project profile" in AGENTS.md
-python3 scripts/dogrula.py denetle       # audit the plan files
+python3 scripts/verify.py audit       # audit the plan files
 ```
 
-Details (install paths for each tool, options, commands): [README.tr.md](README.tr.md). The directive files are written in Turkish.
+See the sections below for install options and commands.
 
 ## Status (honest note)
 
 The mechanical parts (scripts, evidence generation, hooks) were tested on small throw-away projects. In a 20-iteration trial on a toy project, 11 of 11 seeded bugs were caught; that is not proof for a real project. The `gh`/`glab` commands were written from documentation, and the mobile section and the tools actually loading the skill have not been tried. The real test is running a few epics on a real project.
 
 The audit gate looks only at traces in files. It answers "were our rules applied", not "is the software correct".
+
+## Prerequisites
+
+`git`, `bash`, `python3` (standard library only) and your provider's CLI: `gh` for GitHub, `glab` for GitLab.
+
+## Skill installation
+
+```
+./install-skill.sh                         # user level: Claude Code, Codex and OpenCode
+./install-skill.sh -t claude               # Claude Code only
+./install-skill.sh -t codex,opencode       # several targets
+./install-skill.sh -s project -p ~/project # into one project
+./install-skill.sh --link                  # symlink instead of copy
+./install-skill.sh --uninstall             # remove
+./install-skill.sh --dry-run               # show what would happen
+```
+
+| Tool | User level | Project level |
+|---|---|---|
+| Claude Code | `~/.claude/skills/` | `.claude/skills/` |
+| Codex | `~/.agents/skills/` | `.agents/skills/` |
+| OpenCode | `~/.config/opencode/skills/` | `.opencode/skills/` |
+
+Override with `CLAUDE_SKILLS_DIR`, `CODEX_SKILLS_DIR`, `OPENCODE_SKILLS_DIR` if a tool changes its path. Restart the tool after installing.
+
+## Evidence and audit
+
+```
+python3 scripts/verify.py audit           # audit plan files (session start)
+python3 scripts/verify.py close E01         # epic closing gate
+python3 scripts/verify.py approve E01-C3 evet  # record your manual yes/no answer
+scripts/quick.sh                             # quick layer, every change
+scripts/full_qa.sh --freeze E01              # full QA on a frozen copy; result in logs/qa/E01.md
+```
+
+Criteria carry IDs (`E01-C1`) and the proving test carries the ID in its name (`test_E01_C1_...`). Tests emit JUnit XML (`JUNIT_GLOB` in `scripts/qa.conf`); full QA fills the verification table from it.
+
+## Language rule
+
+Conversation may be in your language, but everything written to the repo is English: commit messages, PR and issue text, `.md` files, code comments.
+
+---
+
+## Türkçe
+
+**dev-workflow-kit**, CI/CD sunucusu olmayan ve her şeyi kendi dizüstü bilgisayarında çalıştıran tek kişilik bir geliştirici için tek bir çalışma düzenidir: **issue → dal → PR → test → kanıt → kapanış.** Yapay zekâ asistanları (Claude Code, Codex, OpenCode) bu dosyaları okuyarak aynı kurallarla çalışır. Giriş dosyası `AGENTS.md`; ayrıntılar `docs/` altındadır.
+
+Üç problemi çözmeye çalışır:
+
+1. **Yavaşlamadan kalite.** Ağır testler her değişiklikte değil, epik sonunda dondurulmuş kopyada arka planda koşar.
+2. **"Bitti" demenin kanıtı.** Kabul kriterleri kimlik taşır (`E01-C1`); kanıt tablosunu asistan değil test koşusu doldurur. Otomatik test edilemeyen kriterler için betik sana evet/hayır sorar.
+3. **Kuralların gerçekten uygulanması.** Kurallar yalnızca yazılı bırakılmaz; git hook'ları, Claude Code koruması ve denetim betiğiyle zorlanır.
+
+**İçerik:** yönergeler (`docs/`), giriş dosyası (`AGENTS.md`), kurulabilir skill (`skills/epic-qa-gate`), betikler (`scripts/`), plan ve GitHub şablonları, Claude Code koruması (`.claude/settings.json`).
+
+**Hızlı başlangıç:** yukarıdaki *Quick start* ve *Skill installation* bölümlerindeki komutlar aynen geçerlidir. Kurulumdan sonra `scripts/qa.conf` ve `AGENTS.md` içindeki "Proje profili" doldurulur, `scripts/install-hooks.sh` bir kez çalıştırılır.
+
+**Durum (dürüst not):** Mekanik parçalar küçük deneme projelerinde sınandı; 20 iterasyonluk denemede tohumlanmış 11 hatanın 11'i yakalandı, ancak bu bir oyuncak proje olduğundan gerçek projeyi kanıtlamaz. `gh`/`glab` komutları belgelerden yazıldı; mobil bölümü ve araçların skill'i gerçekten yüklemesi denenmedi. Denetim kapısı yalnızca dosyalardaki izlere bakar: "yazdığımız kurallar uygulandı mı" sorusunu cevaplar, "yazılım doğru mu" sorusunu değil.
+
+**Dil kuralı:** Konuşma kendi dilinde olabilir; ama commit mesajları, PR/issue metinleri, `.md` dosyaları ve kod yorumları dahil repoya yazılan her şey İngilizcedir.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Commit mesajı issue numarasını taşımalı ve dalın issue numarasıyla uyuşmalı.
+# The commit message must carry the issue number and match the branch's issue number.
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
 case "$branch" in
   feature/*|hotfix/*) ;;
@@ -7,6 +7,6 @@ case "$branch" in
 esac
 no=$(echo "$branch" | cut -d/ -f2)
 if ! grep -Eq "#$no([^0-9]|$)" "$1"; then
-  echo "ENGEL: commit mesajı #$no içermeli (dal: $branch). Örnek: \"#$no kısa açıklama\"" >&2
+  echo "BLOCKED: the commit message must contain #$no (branch: $branch). Example: \"#$no short description\"" >&2
   exit 1
 fi

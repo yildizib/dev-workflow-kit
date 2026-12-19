@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# main/develop'a doğrudan commit yok, dal adı kurala uymalı, gizli bilgi taraması geçmeli.
+# No direct commit to main/develop, the branch name must follow the rule, the secrets scan must pass.
 cd "$(git rev-parse --show-toplevel)" || exit 1
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
 case "$branch" in
   main|develop)
-    echo "ENGEL: $branch dalına doğrudan commit atılmaz. Issue aç, feature/<issue-no>/<aciklama> dalında çalış, PR ile birleştir." >&2; exit 1 ;;
+    echo "BLOCKED: no direct commits to $branch. Open an issue, work on a feature/<issue-no>/<description> branch, merge via PR." >&2; exit 1 ;;
   HEAD) exit 0 ;;
 esac
 if ! echo "$branch" | grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$'; then
-  echo "ENGEL: dal adı kurala uymuyor: $branch (feature/<issue-no>/<kisa-aciklama>)" >&2; exit 1
+  echo "BLOCKED: branch name violates the rule: $branch (feature/<issue-no>/<short-description>)" >&2; exit 1
 fi
 [ -f scripts/qa.conf ] && . scripts/qa.conf
 if [ -n "${SECRETS_CMD:-}" ]; then
-  bash -c "$SECRETS_CMD" || { echo "ENGEL: gizli bilgi taraması bulgu verdi. Bulguyu temizle; gizli bilgi bir kez commit'e girdiyse yanmış sayılır." >&2; exit 1; }
+  bash -c "$SECRETS_CMD" || { echo "BLOCKED: the secrets scan reported a finding. Remove it; a secret that has been committed once is considered compromised." >&2; exit 1; }
 fi

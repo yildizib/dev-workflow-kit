@@ -1,72 +1,73 @@
 # AGENTS.md
 
-Bu dosya projenin giriş noktasıdır. Yapay zekâ asistanı ve geliştirici önce bunu okur. **Her oturumun başında ardından `plan/DURUM.md` okunur** (nerede kaldık, sıradaki iş); oturum sonunda güncellenir. Ayrıntı: [docs/workflow/oturum-devri.md](docs/workflow/oturum-devri.md)
+This file is the entry point of the project. The AI assistant and the developer read it first. **At the start of every session, `plan/STATUS.md` is read next** (where we left off, the next step); it is updated at the end of the session. Details: [docs/workflow/session-handoff.md](docs/workflow/session-handoff.md)
 
-Ayrıntılar `docs/` altındadır; ilgili işe başlarken ilgili dosyayı oku.
+Details live under `docs/`; when starting a relevant task, read the relevant file.
 
-## Her zaman geçerli kurallar
+## Rules that always apply
 
-1. **Issue olmadan dal açma.** `main` ve `develop` dallarına doğrudan commit atma. Dal adı: `feature/<issue-no>/<kısa-açıklama>`. Her değişiklik PR ile `develop`'a gider. Ayrıntı: [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md)
-2. **Her değişiklikte:** statik kontrol, format, gereksiz import temizliği, etkilenen yerlerin yeniden değerlendirilmesi, değişiklik ve etkileri için hedefli testler. Tam derleme veya tam test değil. Ayrıntı: [docs/qa/genel-qa-standardi.md](docs/qa/genel-qa-standardi.md)
-3. **Alt iş bitince:** hızlı katman ve sözleşme testi yeşil. **Epik bitince:** kod etiketlenip dondurulmuş kopyada tam QA arka planda koşar; yeşilse epik kapanır. Ayrıntı: [skills/epic-qa-gate/SKILL.md](skills/epic-qa-gate/SKILL.md)
-4. **Her issue** amaç, test edilebilir kabul kriterleri ve kapsam dışı içerir. Ayrıntı: [docs/workflow/issue-yazma.md](docs/workflow/issue-yazma.md)
-5. **Plan yerel dosyalardadır** (`plan/` klasörü); GitHub issue'ları onun yansımasıdır. Asistan görev dosyalarını kendisi günceller; **doğrulama dosyasını betik üretir** (`scripts/dogrula.py`), asistan veya geliştirici elle yazmaz. Kabul kriterleri `E01-K1` kimliği taşır, kanıtlayan test kimliği adında taşır. BOS veya KIRMIZI doğrulama satırı varsa epik kapanmaz (kapı: `dogrula.py kapat`). Ayrıntı: [docs/workflow/planlama-ve-takip.md](docs/workflow/planlama-ve-takip.md)
-6. **Hata düzeltmesi testle başlar:** önce hatayı yeniden üreten kırmızı test, sonra düzeltme. Ayrıntı: [docs/qa/hata-duzeltme.md](docs/qa/hata-duzeltme.md)
-7. **Gizli bilgi koda, repoya ve asistana girmez.** Commit öncesi gizli bilgi taraması, epik sonunda bağımlılık taraması. Ayrıntı: [docs/security/guvenlik.md](docs/security/guvenlik.md)
+1. **Do not open a branch without an issue.** Never commit directly to `main` or `develop`. Branch name: `feature/<issue-no>/<short-description>`. Every change goes to `develop` via a PR. Details: [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md)
+2. **On every change:** static check, format, cleanup of unused imports, re-evaluation of affected places, targeted tests for the change and its effects. Not a full build or full test run. Details: [docs/qa/general-qa-standard.md](docs/qa/general-qa-standard.md)
+3. **When a sub-task is done:** quick layer and contract test green. **When an epic is done:** the code is tagged and the full QA runs in the background on a frozen copy; if green, the epic closes. Details: [skills/epic-qa-gate/SKILL.md](skills/epic-qa-gate/SKILL.md)
+4. **Every issue** contains a goal, testable acceptance criteria, and out of scope. Details: [docs/workflow/issue-writing.md](docs/workflow/issue-writing.md)
+5. **The plan lives in local files** (the `plan/` folder); GitHub issues mirror it. The assistant updates task files itself; **the script generates the verification file** (`scripts/verify.py`), the assistant or developer never writes it by hand. Acceptance criteria carry an ID such as `E01-C1`, and the proving test carries the ID in its name. If there is an EMPTY or RED verification row, the epic does not close (gate: `verify.py close`). Details: [docs/workflow/planning-and-tracking.md](docs/workflow/planning-and-tracking.md)
+6. **Bug fixes start with a test:** first a red test that reproduces the bug, then the fix. Details: [docs/qa/bug-fixing.md](docs/qa/bug-fixing.md)
+7. **Secrets never enter code, the repo, or the assistant.** A secret scan before commit, a dependency scan at the end of an epic. Details: [docs/security/security.md](docs/security/security.md)
+8. **Language: everything produced is in English.** The conversation with the user may be in the user's language (including Turkish), but commit messages, PR and issue texts, `.md` files, code comments, and all other repo content must be written in English, whatever language the user speaks. The only exception is the Turkish section of `README.md`. Details: [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md)
 
-## Kullanıcı onayı gerektiren adımlar
+## Steps that need user approval
 
-Aşağıdakiler uzak sistemi etkiler veya geri alması zordur. Kullanıcı açıkça istemeden yapma:
+The following affect the remote system or are hard to undo. Do not do them unless the user explicitly asks:
 
-- Uzak depoya push
-- PR açma ve birleştirme
-- Etiket (tag) atma ve release oluşturma (epik kapısının yerel `epic-<epik>-rc` etiketi hariç, o iş akışının parçasıdır; uzak depoya göndermek onay ister)
-- Issue açma, kapatma, düzenleme
-- Dosya veya dal silme (birleşmiş feature dalının silinmesi hariç, o iş akışının parçasıdır). Birleşme sonrası temizlik: `scripts/temizle.sh` önce listeler, listeyi göster, onay al, sonra `--uygula`.
+- Push to the remote repo
+- Opening and merging a PR
+- Creating tags and releases (except the epic gate's local `epic-<epic>-rc` tag, which is part of that workflow; sending it to the remote repo needs approval)
+- Opening, closing, or editing issues
+- Deleting files or branches (except deleting a merged feature branch, which is part of the workflow). Cleanup after a merge: `scripts/cleanup.sh` lists first, show the list, get approval, then `--apply`.
 
-## Hangi yönerge ne zaman
+## Which guideline when
 
-| Durum | Oku |
+| Situation | Read |
 |---|---|
-| Oturuma başlıyor veya oturumu bitiriyorsun | docs/workflow/oturum-devri.md |
-| Yeni özellik planlıyorsun, epik veya alt iş yazıyorsun | docs/workflow/planlama-ve-takip.md |
-| Issue yazıyorsun veya alt işi tanımlıyorsun | docs/workflow/issue-yazma.md |
-| Dal açıyor, commit atıyor, PR açıyor, release çıkarıyorsun | docs/workflow/git-workflow.md |
-| Kod değiştiriyorsun | docs/qa/genel-qa-standardi.md |
-| Alt işi veya epiği kapatıyorsun | skills/epic-qa-gate/SKILL.md |
-| Anahtar, token, bağımlılık, asistana veri verme konusu var | docs/security/guvenlik.md |
-| Önemli bir teknoloji veya yapı seçimi yapıyorsun, eski bir kararı arıyorsun | docs/architecture/karar-kayitlari.md |
-| Test yazıyorsun, senaryo, coverage veya test hızı konusu var | docs/qa/test-yapisi.md |
-| Hata düzeltiyorsun | docs/qa/hata-duzeltme.md |
-| Sürecin neden böyle olduğunu merak ediyorsun | docs/qa/deneme-sonuclari.md |
+| You are starting or ending a session | docs/workflow/session-handoff.md |
+| You are planning a new feature, writing an epic or sub-task | docs/workflow/planning-and-tracking.md |
+| You are writing an issue or defining a sub-task | docs/workflow/issue-writing.md |
+| You are opening a branch, committing, opening a PR, cutting a release | docs/workflow/git-workflow.md |
+| You are changing code | docs/qa/general-qa-standard.md |
+| You are closing a sub-task or an epic | skills/epic-qa-gate/SKILL.md |
+| The topic involves keys, tokens, dependencies, or giving data to the assistant | docs/security/security.md |
+| You are making a significant technology or structure choice, or looking for an old decision | docs/architecture/decision-records.md |
+| You are writing tests, or the topic is scenarios, coverage, or test speed | docs/qa/test-structure.md |
+| You are fixing a bug | docs/qa/bug-fixing.md |
+| You wonder why the process is this way | docs/qa/trial-results.md |
 
-## Proje profili (her yeni projede doldur)
+## Project profile (fill in for every new project)
 
 ```
-Proje:
-Dil ve araçlar:
-Depo sağlayıcısı (GitHub: gh CLI | GitLab: glab):
-Mobil proje mi (evet/hayır):
-Risk seviyesi (düşük/orta/yüksek):
-Epik azami süresi:
-Kritik çekirdek (her değişiklikte test):
-Statik kontrol komutu:
-Format komutu:
-Etkilenen modülleri derleme komutu:
-Hedefli test komutu:
-Hızlı katman komutu (scripts/quick.sh, qa.conf'u okur):
-Sözleşme testi komutu:
-Tam QA komutu (scripts/full_qa.sh --freeze <epik>):
-Gizli bilgi tarama komutu:
-Bağımlılık tarama komutu:
-Duman testi senaryosu:
-İlk sürüm için bitti tanımı (N senaryo):
+Project:
+Language and tools:
+Repo provider (GitHub: gh CLI | GitLab: glab):
+Mobile project (yes/no):
+Risk level (low/medium/high):
+Maximum epic duration:
+Critical core (tested on every change):
+Static check command:
+Format command:
+Build command for affected modules:
+Targeted test command:
+Quick layer command (scripts/quick.sh, reads qa.conf):
+Contract test command:
+Full QA command (scripts/full_qa.sh --freeze <epic>):
+Secret scan command:
+Dependency scan command:
+Smoke test scenario:
+Definition of done for the first release (N scenarios):
 ```
 
-## Notlar
+## Notes
 
-- Claude Code kullanıyorsan proje kökündeki `CLAUDE.md` dosyasına tek satır yaz: `@AGENTS.md`. Böylece aynı giriş dosyası kullanılır.
-- Uzak işlemler GitHub'da `gh`, GitLab'da `glab` CLI ile yapılır (ayrıntı: docs/workflow/git-workflow.md, bölüm 0).
-- **Zorlama katmanı:** kurallara uyum yalnızca yönergeye bırakılmaz. `scripts/hooks-kur.sh` git hook'larını açar (main/develop'a commit ve push yok, dal adı, commit mesajında issue no, gizli bilgi taraması). `.claude/settings.json` Claude Code'da `--no-verify` ve force push'u engeller, push/PR/issue/tag adımlarında sana sorar. `python3 scripts/dogrula.py denetle` planı denetler.
-- Skill kurulumu: `./install-skill.sh` (Claude Code, Codex ve OpenCode). Ayrıntı README.tr.md.
-- `plan/` planlama dosyalarının, `logs/` tam QA raporlarının ve çıktılarının yeridir (`logs/qa/`). Komutlar `scripts/qa.conf` dosyasında tanımlanır.
+- If you use Claude Code, write a single line in the project root's `CLAUDE.md`: `@AGENTS.md`. That way the same entry file is used.
+- Remote operations use the `gh` CLI on GitHub and the `glab` CLI on GitLab (details: docs/workflow/git-workflow.md, section 0).
+- **Enforcement layer:** compliance with the rules is not left to the guidelines alone. `scripts/install-hooks.sh` enables the git hooks (no commit or push to main/develop, branch name, issue number in the commit message, secret scan). `.claude/settings.json` blocks the hook-skipping flag and force push in Claude Code, and asks you on push/PR/issue/tag steps. `python3 scripts/verify.py audit` audits the plan.
+- Skill installation: `./install-skill.sh` (Claude Code, Codex, and OpenCode). Details in README.md, which also has a Turkish section.
+- `plan/` is the home of the planning files, `logs/` of the full QA reports and outputs (`logs/qa/`). Commands are defined in the `scripts/qa.conf` file.

@@ -1,11 +1,11 @@
 # plan/
 
-Gerçek kaynak burasıdır; GitHub issue'ları bunun yansımasıdır. Yeni epik için:
+This is the source of truth; GitHub issues mirror it. For a new epic:
 
-1. `epics/E01-kisa-ad/` klasörü aç.
-2. `_templates/epic.md` dosyasını oraya `epic.md` olarak kopyala. `verification.md` ve `kanit.json` kopyalanmaz; tam QA koşunca `scripts/dogrula.py` üretir.
-3. Alt işleri `epics/E01-kisa-ad/tasks/` altına `_templates/task.md` ile yaz.
+1. Create the folder `epics/E01-short-name/`.
+2. Copy `_templates/epic.md` there as `epic.md`. Do not copy `verification.md` or `evidence.json`; `scripts/verify.py` generates them when the full QA runs.
+3. Write the sub-tasks under `epics/E01-short-name/tasks/` using `_templates/task.md`.
 
-`plan/DURUM.md` oturumlar arası "nerede kaldık" dosyasıdır; şablonu `_templates/durum.md`, git'e girmez (docs/workflow/oturum-devri.md).
+`plan/STATUS.md` is the "where did we leave off" file shared across sessions; its template is `_templates/status.md`, and it is not committed to git (docs/workflow/session-handoff.md).
 
-Ayrıntı: docs/workflow/planlama-ve-takip.md
+Details: docs/workflow/planning-and-tracking.md
