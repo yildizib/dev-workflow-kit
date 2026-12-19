@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# The commit message must carry the issue number of the branch; an agent's commit also its AI model.
+branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+case "$branch" in
+  feature/*|hotfix/*) ;;
+  *) exit 0 ;;
+esac
+# A merge, rebase, cherry-pick or revert writes its own message (pre-commit treats them the same way).
+for state in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
+  [ -e "$(git rev-parse --git-path "$state")" ] && exit 0
+done
+no=$(echo "$branch" | cut -d/ -f2)
+if ! grep -Eq "#$no([^0-9]|$)" "$1"; then
+  echo "BLOCKED: the commit message must contain #$no (branch: $branch). Example: \"#$no short description\"" >&2
+  exit 1
+fi
+# AI trail: a commit made by an agent names its model, so that the history can be filtered by it
+# (git log --grep='^AI-Model: ...'). Set AI_AGENT for agents that cannot be recognised by themselves.
+if [ -n "${CLAUDECODE:-}${AI_AGENT:-}" ]; then
+  if ! git interpret-trailers --parse "$1" | grep -Eq '^AI-Model: [A-Za-z0-9._:/@-]+$'; then
+    echo "BLOCKED: a commit made by an AI agent needs its model at the end of the message, next to the other trailers: \"AI-Model: <model-id>\"" >&2
+    exit 1
+  fi
+  add() { # name value; only plain values, an existing line stays
+    if echo "$2" | grep -Eq '^[A-Za-z0-9._:/@-]+$'; then git interpret-trailers --in-place --if-exists doNothing --trailer "$1: $2" "$3"; fi
+  }
+  add AI-Thinking "${CLAUDE_EFFORT:-}" "$1"
+  add AI-Agent "${AI_AGENT:-claude-code}" "$1"
+fi
+exit 0

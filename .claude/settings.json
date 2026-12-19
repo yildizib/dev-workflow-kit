@@ -26,9 +26,9 @@
       "Bash(glab mr reopen:*)",
       "Bash(glab issue note:*)",
       "Bash(glab issue reopen:*)",
-      "Bash(scripts/cleanup.sh --apply:*)",
-      "Bash(./scripts/cleanup.sh --apply:*)",
-      "Bash(bash scripts/cleanup.sh --apply:*)",
+      "Bash(.devflow/scripts/cleanup.sh --apply:*)",
+      "Bash(./.devflow/scripts/cleanup.sh --apply:*)",
+      "Bash(bash .devflow/scripts/cleanup.sh --apply:*)",
       "Edit(/.claude/**)"
     ]
   },
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/claude-guard.py"
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.devflow/scripts/hooks/claude-guard.py"
           }
         ]
       },
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/hooks/single-agent-guard.py"
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.devflow/scripts/hooks/single-agent-guard.py"
           }
         ]
       }
