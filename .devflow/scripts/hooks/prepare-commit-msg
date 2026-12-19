@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# No new commit on main/develop in any way: git runs this hook also for merges, reverts and cherry-picks, which skip
+# pre-commit. Fast-forwards (git pull) create no commit and are not affected; pre-push is the next layer.
+branch=$(git symbolic-ref --short -q HEAD)
+case "$branch" in
+  main|develop)
+    git rev-parse -q --verify HEAD >/dev/null || exit 0   # the first commit of an empty repository
+    echo "BLOCKED: no new commits on $branch (also no merge, revert or cherry-pick). Work on a feature/<issue-no>/<description> branch, merge via PR. To undo what was started: git merge|revert|cherry-pick --abort." >&2
+    exit 1 ;;
+esac
+exit 0

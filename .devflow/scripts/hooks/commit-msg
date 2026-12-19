@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# The commit message must carry the issue number of the branch; an agent's commit also its AI model.
+# On feature and hotfix branches the commit message carries the issue number; an agent's commit names its AI model everywhere.
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
-case "$branch" in
-  feature/*|hotfix/*) ;;
-  *) exit 0 ;;
-esac
 # A merge, rebase, cherry-pick or revert writes its own message (pre-commit treats them the same way).
 for state in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
   [ -e "$(git rev-parse --git-path "$state")" ] && exit 0
 done
-no=$(echo "$branch" | cut -d/ -f2)
-if ! grep -Eq "#$no([^0-9]|$)" "$1"; then
+no=""
+case "$branch" in feature/*|hotfix/*) no=$(echo "$branch" | cut -d/ -f2) ;; esac
+if [ -n "$no" ] && ! grep -Eq "#$no([^0-9]|$)" "$1"; then
   echo "BLOCKED: the commit message must contain #$no (branch: $branch). Example: \"#$no short description\"" >&2
   exit 1
 fi

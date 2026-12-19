@@ -11,7 +11,7 @@ This guideline applies to every development change. Goal: never skip the fast, c
 3. **Dead code cleanup.** Remove unused imports, variables and dead code. Also remove code that became useless because of the change.
 4. **Impact assessment (not a full build).** Find the places that use the changed symbols, functions and contracts: callers, dependent modules, implementers of the same interface. Rebuild and type-check these affected places. Not the whole project, only the change plus what it affects.
 5. **Targeted tests.** Run only the tests of the change and the places it affects: unit tests and tests with mocks. If there is new behavior or a bug fix, add or update a test for it. A bug fix is not done without a test that would have caught that bug beforehand.
-6. **Criterion ID.** Put the ID in the test that proves an acceptance criterion (`test_E01_C1_...` or `# proves: E01-C1`). A test without a tag does not count as proving the criterion.
+6. **Criterion ID.** Put the ID of an acceptance criterion in the name of the test that proves it (`test_E01_C1_...`). Results are linked by that name; an ID only in a comment does not count.
 7. **Result record.** Write which checks ran and their result in the commit or task note. If it is not green, the work is not done. The record is also enforced: `git add` what you commit, run `.devflow/scripts/quick.sh`, then commit; `pre-commit` checks the receipt that a green run leaves ([details](../workflow/git-workflow.md), section 10).
 
 ## 2. When a sub-task is finished
@@ -62,7 +62,7 @@ This standard is the same in every project; only the commands change. They are w
 
 ## 8. Instructions for Claude
 
-- Write the criterion ID in the test that proves the criterion.
+- Write the criterion ID in the name of the test that proves the criterion.
 - After every code change run steps 1-5; target only the changed files and what they affect.
 - If any result is red, do not continue; fix the cause first. After 3 fix rounds on the same red check, stop and report.
 - Never delete, skip or loosen a test or a lint rule to get green. If a test itself is wrong, say why and let the user decide.

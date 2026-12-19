@@ -64,7 +64,7 @@ The short description is lowercase, hyphen-separated, at most 4-5 words.
    ```
 9. **Check:** `python3 .devflow/scripts/verify.py audit --remote` confirms that plan, PR and issue agree ([planning guideline](planning-and-tracking.md)).
 
-10. **Cleanup (last step):** After the PR is merged, the issue is closed, and the relevant tests have passed (the quick layer and contract test for a sub-task, the full QA for an epic), the known temporary things are cleaned up: local branches whose merge is confirmed (feature branches into `develop`, hotfix and release branches into `main`), finished QA worktrees, stale remote-tracking branches, temporary files, and temporary Docker images named in `qa.conf`.
+10. **Cleanup (last step, never skipped):** The merge is not finished before it. In Claude Code a hook reminds the assistant right after a merge command; after a merge on the website, `verify.py audit --remote` reports the branches left behind. After the PR is merged, the issue is closed, and the relevant tests have passed (the quick layer and contract test for a sub-task, the full QA for an epic), the known temporary things are cleaned up: local branches whose merge is confirmed (feature branches into `develop`, hotfix and release branches into `main`), finished QA worktrees, stale remote-tracking branches, temporary files, and temporary Docker images named in `qa.conf`.
     ```
     .devflow/scripts/cleanup.sh            # only lists, deletes nothing
     .devflow/scripts/cleanup.sh --apply    # deletes what was listed
@@ -77,6 +77,8 @@ GitHub and GitLab close the issue with `Closes #42` only when the PR merges into
 
 - **Make `develop` the default branch** in the repo. (Settings, Branches.)
 - When a release merges into `main`, the related issues are already closed.
+
+**New, empty repository:** `develop` needs a commit to start from. Make the first commit on `main` (the hooks and the guard allow it only while the repository has no commit), create `develop` from it, and push both. `pre-push` blocks pushing to `main` and `develop`, so the user does this first push before the hooks are installed.
 
 ## 5. Branch protection (repo setting)
 
@@ -91,7 +93,7 @@ For `main` and `develop`:
 1. When `develop` is stable, `release/<version>` is created.
 2. On the release branch only bug fixes and the version number change.
 3. The **full QA** runs on the release branch ([Epic QA Gate guideline](../qa/epic-qa-gate.md)). Do not proceed unless green.
-4. It merges into `main` with a PR, and the merge commit is tagged: `v1.4.0`.
+4. It merges into `main` with a PR and a **merge commit** (`gh pr merge --merge`), never a squash: a squash gives `main` a commit `develop` does not have, and the two drift apart. The merge commit is tagged: `v1.4.0`. Hotfixes into `main` are merged the same way.
 5. The same branch merges back into `develop` (so fixes are not lost).
 6. The release branch is deleted. The release notes (which issues went in) are attached to the tag.
 
@@ -110,7 +112,7 @@ For a bug in production, `hotfix/<issue-no>/<description>` is created from `main
 - Do not commit on `main` or `develop`.
 - Before opening the PR, run the quick layer and contract test and do the self-review in a separate pass; write the findings in the PR description.
 - Do remote operations with `gh` (GitHub) or `glab` (GitLab) according to the repo provider; read the provider from `docs/project-profile.md`.
-- After the merge and tests are done, list with `.devflow/scripts/cleanup.sh`; show the list, get approval, then `--apply`. Do not delete anything that is not on the list.
+- After every merge, also one the user did on the website, do steps 8 to 10 of section 3 without being asked: is the issue closed, update `develop`, list with `.devflow/scripts/cleanup.sh`; show the list, get approval, then `--apply`. Do not delete anything that is not on the list.
 - Merge only with the user's approval or grant, tag only with the user's approval; after the merge delete the local branch. The task file was already updated in the PR.
 - Do not merge a PR that changes your own rules (section 10) without asking, also when `pr-merge` is granted.
 - Never delete, skip or loosen a test or lint rule to get a check green; stop after 3 fix rounds and report.
@@ -135,7 +137,7 @@ git checkout -b feature/42/message-pagination
 glab mr create --target-branch develop --title "#42 Message pagination" --description "Closes #42"
 ```
 
-Note: The commands were written from documentation and have not yet been tried in a real repo. Flag names may change between versions; verify with `gh <command> --help` / `glab <command> --help`.
+Note: The `gh` commands are in use; the `glab` commands were written from documentation and have not been tried. Flag names may change between versions; verify with `gh <command> --help` / `glab <command> --help`.
 
 ## 10. Enforcement: git hooks and Claude Code guard
 
@@ -143,8 +145,8 @@ So that the rules do not stay merely written (studies show assistants skip nearl
 
 | Layer | Where | What it does |
 |---|---|---|
-| Git hooks | `.devflow/scripts/hooks/`, install: `.devflow/scripts/install-hooks.sh` | No commit or push to `main`/`develop`; branch name `feature/<issue-no>/...`; commit message contains `#<issue-no>`; the secret scan (`SECRETS_CMD`) must pass; the built-in privacy scan must pass ([security guideline](../security/security.md)); an agent's commit names its `AI-Model`; a commit with code needs a quick-layer receipt (see below). Applies to every tool and human. |
-| Claude Code guard | `.claude/settings.json`, `.devflow/scripts/hooks/claude-guard.py` | Blocks the hook-skipping flag (`--no-verify`), force push, push to main/develop, and opening a branch without an issue. Asks the user on push, PR, issue, tag, and release commands. |
+| Git hooks | `.devflow/scripts/hooks/`, install: `.devflow/scripts/install-hooks.sh` | No commit, merge commit, revert, cherry-pick or push on `main`/`develop` (fast-forward pulls are fine); branch name `feature/<issue-no>/...`; commit message contains `#<issue-no>`; the secret scan (`SECRETS_STAGED_CMD`, or `SECRETS_CMD` if that is empty) must pass; the built-in privacy scan must pass ([security guideline](../security/security.md)); an agent's commit names its `AI-Model`, on every branch; a commit with code needs a quick-layer receipt (see below). Applies to every tool and human. |
+| Claude Code guard | `.claude/settings.json`, `.devflow/scripts/hooks/claude-guard.py` | Blocks the hook-skipping flag (`--no-verify`), force push, commits and pushes on main/develop, changing `core.hooksPath`, and opening a branch without an issue. Asks the user on push, PR, issue, tag and release commands, on every other `gh`/`glab` command that changes the remote, on `verify.py approve` and `cleanup.sh --apply`, and before editing `.claude/` or the hooks. If the guard file is missing (an old branch), Claude Code asks for every command. |
 | Audit script | `.devflow/scripts/verify.py audit` | Lists gaps in the plan files as flags; blocks when closing an epic. |
 
 **Permissions (grants).** By default every step above is asked. The user can grant single steps, or all of them, in their own terminal (Claude Code and GitHub only):

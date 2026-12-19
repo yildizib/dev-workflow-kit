@@ -24,7 +24,7 @@ Contents:
 1. Read `AGENTS.md`.
 2. Read `docs/plan/STATUS.md`. If missing, rebuild it from the checks in step 3.
 3. Check consistency: `git status`, the current branch, `git log -5`, open PRs and issues (`gh` or `glab`), the latest report under `docs/logs/qa/`.
-4. Run `python3 .devflow/scripts/verify.py audit --remote` (GitLab: without `--remote`); add the flags (ERROR, WARNING) to the list.
+4. Run `python3 .devflow/scripts/verify.py audit --remote` (GitLab: without `--remote`); add the flags (ERROR, WARNING) to the list. If it reports branches left behind by merged PRs, do the cleanup now: `.devflow/scripts/cleanup.sh`, show the list, get approval, `--apply`.
 5. Report **briefly** to the user the differences between the status file and reality (being on another branch, uncommitted changes, a red report).
 6. Propose continuing with the "Next step" and proceed once confirmed.
 

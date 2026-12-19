@@ -28,6 +28,10 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 ID_RE = re.compile(r"^E\d+-C\d+$")
 CRITERION_RE = re.compile(
     r"^\s*[-*]\s*(?:\[[ xX]\]\s*)?(E\d+-C\d+)\s*(?:\[(manual|automatic)\])?\s*:\s*(.+?)\s*$", re.I)
+SECTION_RE = re.compile(r"^#{1,6}\s+(.*?)\s*#*$")
+ITEM_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\S")
+# What may change after the full QA without making its evidence stale.
+NOT_CODE = (":(exclude)docs/plan", ":(exclude)docs/logs", ":(exclude).devflow/version", ":(exclude).devflow/manifest.tsv")
 BRANCH_RE = re.compile(r"^(?:feature|hotfix)/(\d+)/[a-z0-9][a-z0-9-]*$")
 BRANCH_ALLOWED = re.compile(
     r"^(main|develop|release/[0-9][A-Za-z0-9._-]*|hotfix/\d+/[a-z0-9][a-z0-9-]*|feature/\d+/[a-z0-9][a-z0-9-]*)$")
@@ -77,19 +81,26 @@ def list_epics(root):
 
 
 def read_tasks(root, epic):
-    """Returns: list of tasks; each task is {file, meta, criteria[(id,kind,text)]}."""
+    """Returns: list of tasks; each task is {file, meta, criteria[(id,kind,text)], unread[line]}.
+
+    unread: list items under "Acceptance criteria" that do not have the form of a criterion."""
     d = epic_folder(root, epic)
     tasks = []
     if not d:
         return tasks
     for path in sorted(glob.glob(os.path.join(d, "tasks", "*.md"))):
         meta, body = frontmatter(path)
-        crit = []
+        crit, unread, in_criteria = [], [], False
         for line in body.splitlines():
+            section = SECTION_RE.match(line)
+            if section:
+                in_criteria = section.group(1).lower().startswith("acceptance criteria")
             m = CRITERION_RE.match(line)
+            if not m and in_criteria and ITEM_RE.match(line):
+                unread.append(line.strip())
             if m:
                 crit.append((m.group(1).upper(), (m.group(2) or "automatic").lower(), m.group(3)))
-        tasks.append({"file": os.path.relpath(path, root), "meta": meta, "criteria": crit})
+        tasks.append({"file": os.path.relpath(path, root), "meta": meta, "criteria": crit, "unread": unread})
     return tasks
 
 
@@ -193,6 +204,13 @@ def generate_table(folder, epic, root, data):
 
 
 # ---------------------------------------------------------------- evidence
+def same_code(root, old, new):
+    """Is the code of two commits the same? False also when one of them is unknown."""
+    if not old or not new:
+        return False
+    return git("diff", "--quiet", old, new, "--", ".", *NOT_CODE, root=root)[0] == 0
+
+
 def cmd_evidence(a):
     root = os.path.abspath(a.write or ROOT)
     folder = epic_folder(root, a.epic)
@@ -205,11 +223,15 @@ def cmd_evidence(a):
     old_c = old.get("criteria", {})
     tests_in_files = search_in_test_files(os.path.abspath(a.source or root), [k[0] for k in criteria])
     junit = read_junit(a.junit, os.path.abspath(a.source or root)) if a.junit else []
+    unchanged = same_code(root, old.get("commit"), a.commit)
     new = {}
     for cid, kind, text, sub in criteria:
         rx = tag_regex(cid)
         if kind == "manual":
+            # An answer holds for the code and the text it was given for; after a change the user is asked again.
             o = old_c.get(cid, {})
+            if not unchanged or o.get("text") != text:
+                o = {}
             new[cid] = {"kind": "manual", "subtask": sub, "text": text, "result": o.get("result", "EMPTY"),
                         "date": o.get("date", ""), "note": o.get("note", "")}
             continue
@@ -303,6 +325,37 @@ class Findings:
         return any(s == "ERROR" for s, _, _ in self.items)
 
 
+def epic_issues(root, epic):
+    """The issue numbers of an epic and its sub-tasks."""
+    path = os.path.join(epic_folder(root, epic), "epic.md")
+    metas = [frontmatter(path)[0]] if os.path.exists(path) else []
+    metas += [g["meta"] for g in read_tasks(root, epic)]
+    return {m.get("issue", "").lstrip("#") for m in metas} - {""}
+
+
+def late_changes(root, epic, tag):
+    """Code changes after the tag that may belong to this epic.
+
+    The next epic may go on while the full QA runs: a commit that names an issue of another epic, and none of this
+    one, does not count. Everything that cannot be attributed does."""
+    if same_code(root, tag, "HEAD"):
+        return []
+    if git("merge-base", "--is-ancestor", tag, "HEAD", root=root)[0] != 0:
+        return ["the tag is not in the history of this branch"]
+    own = epic_issues(root, epic)
+    others = set().union(*(epic_issues(root, e) for e in list_epics(root) if e != epic)) - own
+    rc, out = git("log", "--no-merges", "--format=%H", tag + "..HEAD", "--", ".", *NOT_CODE, root=root)
+    if rc != 0:
+        return ["the commits after it could not be read"]
+    late = []
+    for commit in out.split():
+        message = git("log", "-1", "--format=%B", commit, root=root)[1]
+        named = set(re.findall(r"#(\d+)", message))
+        if named & own or not named & others:
+            late.append("%s %s" % (commit[:7], message.split("\n")[0][:60]))
+    return late
+
+
 def audit_epic(root, epic, b, closing=False):
     folder = epic_folder(root, epic)
     epic_path = os.path.join(folder, "epic.md")
@@ -333,6 +386,9 @@ def audit_epic(root, epic, b, closing=False):
             b.add("ERROR", where, "sub-task is not completed while closing the epic (status: %s)" % (status or "empty"))
         if not g["criteria"]:
             b.add("ERROR", where, "no acceptance criteria (must be written as E01-C1: ...)")
+        for line in g["unread"]:
+            b.add("ERROR" if closing or status not in ("", "created") else "WARNING", where,
+                  "not read as a criterion (write it as \"- E01-C1: ...\" or \"- E01-C1 [manual]: ...\"): %s" % line)
         for cid, kind, _ in g["criteria"]:
             if not cid.startswith(epic + "-"):
                 b.add("ERROR", where, "%s: criterion ID must start with the epic prefix %s" % (cid, epic))
@@ -343,7 +399,7 @@ def audit_epic(root, epic, b, closing=False):
     tests = search_in_test_files(root, [k for k, (_, t) in all_c.items() if t == "automatic"])
     for cid, (where, kind) in all_c.items():
         if kind == "automatic" and not tests.get(cid):
-            b.add(missing_level, where, "%s: no tagged test found (write %s in the test name/comment)" % (cid, cid))
+            b.add(missing_level, where, "%s: no tagged test found (write %s in the test's name)" % (cid, cid))
     if closed or closing:
         if not data:
             b.add("ERROR", epic, "evidence.json missing: full QA has not run")
@@ -357,16 +413,18 @@ def audit_epic(root, epic, b, closing=False):
         if k is None:
             b.add(missing_level, epic, "%s: no evidence record (criterion added later; rerun full QA)" % cid)
         elif k.get("result") != "GREEN":
-            b.add(missing_level, epic, "%s: result %s" % (cid, k.get("result")))
+            hint = ""
+            if k.get("result") == "EMPTY" and k.get("test_file") and not k.get("tests"):
+                hint = " (%s mentions it, but the ID must be in the name of a test that ran)" % ", ".join(k["test_file"][:3])
+            b.add(missing_level, epic, "%s: result %s%s" % (cid, k.get("result"), hint))
     if closed:
         tag, cm = data.get("tag", ""), data.get("commit", "")
-        rc, _ = git("rev-parse", "-q", "--verify", "refs/tags/" + tag, root=root)
-        if rc != 0:
+        # Only at the gate: later code does not reopen a completed epic, and its tag may exist on one machine only.
+        if closing and git("rev-parse", "-q", "--verify", "refs/tags/" + tag, root=root)[0] != 0:
             b.add("ERROR", epic, "evidence tag %s does not exist in the repo" % tag)
-        else:
-            rc, _ = git("diff", "--quiet", tag, "HEAD", "--", ".", ":(exclude)docs/plan", ":(exclude)docs/logs", ":(exclude).devflow/version", ":(exclude).devflow/manifest.tsv", root=root)
-            if rc != 0:
-                b.add("ERROR", epic, "code changed after tag %s; rerun full QA" % tag)
+        elif closing:
+            for reason in late_changes(root, epic, tag):
+                b.add("ERROR", epic, "code changed after tag %s; rerun full QA (%s)" % (tag, reason))
         report = os.path.join(root, "docs", "logs", "qa", epic + ".md")
         if os.path.exists(report):
             r = open(report, encoding="utf-8").read()
@@ -457,6 +515,11 @@ def audit_remote(root, epics, b, whole_plan):
         m = BRANCH_RE.match(p["headRefName"])
         if m and p["state"] == "MERGED" and m.group(1) not in known:
             b.add("WARNING", "GitHub", "PR #%s (%s) is merged, but no sub-task file has its issue" % (n, p["headRefName"]))
+        name = p["headRefName"]
+        left = [short for ref, short in (("refs/heads/" + name, name), ("refs/remotes/origin/" + name, "origin/" + name))
+                if git("rev-parse", "-q", "--verify", ref, root=root)[0] == 0]
+        if left and p["state"] == "MERGED" and name not in ("main", "develop"):
+            b.add("WARNING", "GitHub", "PR #%s is merged, but the cleanup is missing (%s); run .devflow/scripts/cleanup.sh" % (n, ", ".join(left)))
 
 
 def write_report(root, b, title):
@@ -502,7 +565,7 @@ def cmd_close(a):
     ep = os.path.join(folder, "epic.md")
     if os.path.exists(ep):
         s = open(ep, encoding="utf-8").read()
-        s = re.sub(r"(?m)^(status:\s*)\S+", r"\1completed", s, count=1)
+        s = re.sub(r"(?m)^status:[ \t]*[^\s#]*", "status: completed", s, count=1)
         open(ep, "w", encoding="utf-8").write(s)
     print("\nEPIC CLOSED (file): %s completed. Ask for user approval to close the issue." % a.epic)
     return 0

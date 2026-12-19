@@ -1,6 +1,6 @@
 """Tests for the kit's own scripts (standard library only).
 
-Run from the repository root:  python3 -m unittest discover -s tests
+Run from the repository root:  python3 -m unittest discover -s docs/tests
 Every test works in a temporary directory; nothing outside it is touched.
 """
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
@@ -23,8 +23,9 @@ def read_file(path):
 
 def markdown_files():
     found = [os.path.join(REPO, "README.md"), os.path.join(REPO, "AGENTS.md")]
-    for d, _, files in os.walk(os.path.join(REPO, "docs")):
-        found += [os.path.join(d, f) for f in files if f.endswith(".md")]
+    for top in ("docs", ".devflow"):
+        for d, _, files in os.walk(os.path.join(REPO, top)):
+            found += [os.path.join(d, f) for f in files if f.endswith(".md")]
     return found
 
 
@@ -69,7 +70,7 @@ class Base(unittest.TestCase):
         os.makedirs(p)
         shutil.copytree(os.path.join(REPO, ".devflow", "scripts"), os.path.join(p, ".devflow", "scripts"),
                         ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy(os.path.join(REPO, ".devflow", "qa.conf"), os.path.join(p, ".devflow", "qa.conf"))
+        shutil.copy(os.path.join(REPO, ".devflow", "templates", "qa.conf"), os.path.join(p, ".devflow", "qa.conf"))
         self.git("init", "-q", "-b", branch, ".", cwd=p)
         self.git("add", "-A", cwd=p)
         self.git("commit", "-q", "-m", "init", cwd=p)
@@ -194,6 +195,103 @@ class GuardTest(Base):
                 self.assertIn("Bash(%s:*)" % c, ask)
 
 
+    def test_E06_C7_turning_the_git_hooks_off_is_blocked(self):
+        for c in ("git config core.hooksPath /dev/null", "git config --local core.hookspath x", "git config --unset core.hooksPath",
+                  "git config set core.hooksPath x", "git config unset core.hooksPath", "git config core.hooksPath ''"):
+            with self.subTest(c):
+                self.assertBlocked(c)
+        for c in ("git config core.hooksPath", "git config --get core.hooksPath", "git config get core.hooksPath",
+                  "git config core.hooksPath .devflow/scripts/hooks", "git config user.name core.hooksPath"):
+            with self.subTest(c):
+                self.assertAllowed(c)
+
+    def test_E06_C7_revert_and_am_count_as_commits(self):
+        for c in ("git revert HEAD", "git am x.patch"):
+            with self.subTest(c):
+                self.assertBlocked(c, self.main)
+                self.assertAllowed(c, self.feature)
+
+    def test_E06_C7_wrapped_commands_are_looked_into(self):
+        for c in ("timeout 60 git push --force origin x", "timeout -k 5 60 git push origin main", "sudo -u me git push origin main",
+                  "nice -n 5 git push -f", "env -u FOO A=1 git push origin main", "echo main | xargs -n 1 git push origin main",
+                  "timeout 60 bash -c 'git push origin main'"):
+            with self.subTest(c):
+                self.assertBlocked(c)
+        for c in ("timeout 5 grep git push", "sudo -u git ls"):
+            with self.subTest(c):
+                self.assertEqual(self.assertAllowed(c, self.main), "")
+
+    def test_E06_C7_first_commit_of_an_empty_repository_is_allowed(self):
+        empty = self.path("empty")
+        self.git("init", "-q", "-b", "main", empty)
+        self.assertAllowed("git commit -m first", empty)
+        self.assertBlocked("git commit -m second", self.main)
+
+    def test_E06_C8_commands_that_change_the_remote_ask(self):
+        for c in ("gh repo delete o/r --yes", "gh repo edit --default-branch main", "gh workflow run x", "gh secret set A",
+                  "gh -R o/r label create x", "gh run cancel 5", "gh pr ready 5", "gh api repos/o/r/issues -ftitle=x",
+                  "glab api -X POST projects", "glab api projects/1 -f a=b", "glab repo delete x", "glab mr approve 3",
+                  "glab ci run", "timeout 60 gh repo delete o/r"):
+            with self.subTest(c):
+                self.assertIn('"ask"', self.assertAllowed(c))
+        for c in ("gh pr list --search create", "gh pr view 5", "gh run watch 5", "gh repo view o/r", "gh repo clone o/r", "gh pr checks",
+                  "gh release list", "gh search issues delete", "gh auth status", "gh secret list", "gh repo delete --help",
+                  "glab api projects", "glab mr list", "glab ci status", "glab mr checkout 3"):
+            with self.subTest(c):
+                self.assertEqual(self.assertAllowed(c).strip(), "")
+
+    def test_E06_C8_manual_answers_and_cleanup_ask(self):
+        for c in ("python3 .devflow/scripts/verify.py approve E01-C3 yes", ".devflow/scripts/verify.py approve E01-C3 yes",
+                  "/x/p/.devflow/scripts/cleanup.sh --apply", "bash /x/cleanup.sh --apply", "cd .devflow/scripts && ./cleanup.sh --apply"):
+            with self.subTest(c):
+                self.assertIn('"ask"', self.assertAllowed(c))
+        for c in ("python3 .devflow/scripts/verify.py audit", ".devflow/scripts/cleanup.sh", "echo cleanup.sh --apply"):
+            with self.subTest(c):
+                self.assertEqual(self.assertAllowed(c).strip(), "")
+
+    def test_E06_C8_editing_the_hooks_asks(self):
+        ask = json.loads(repo_text(".claude", "settings.json"))["permissions"]["ask"]
+        self.assertIn("Edit(/.devflow/scripts/hooks/**)", ask)
+
+    def test_E06_C10_a_missing_guard_asks_instead_of_blocking(self):
+        groups = json.loads(repo_text(".claude", "settings.json"))["hooks"]["PreToolUse"]
+        command = [h["command"] for g in groups if g["matcher"] == "Bash" for h in g["hooks"]][0]
+        payload = json.dumps({"cwd": self.main, "tool_input": {"command": "git commit -m x"}})
+        self.env["CLAUDE_PROJECT_DIR"] = self.path("no guard here")
+        r = self.run_cmd("sh", "-c", command, stdin=payload)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.env["CLAUDE_PROJECT_DIR"] = REPO
+        self.assertEqual(self.run_cmd("sh", "-c", command, stdin=payload).returncode, 2)
+
+
+    def after(self, command):
+        settings = json.loads(repo_text(".claude", "settings.json"))["hooks"].get("PostToolUse", [])
+        hooks = [h["command"] for g in settings if g["matcher"] == "Bash" for h in g["hooks"]]
+        self.assertEqual(len(hooks), 1)
+        self.env["CLAUDE_PROJECT_DIR"] = REPO
+        payload = json.dumps({"hook_event_name": "PostToolUse", "cwd": self.main, "tool_input": {"command": command}})
+        r = self.run_cmd("sh", "-c", hooks[0], stdin=payload)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        return r.stdout
+
+    def test_E06_C17_a_merge_reminds_of_the_cleanup(self):
+        for c in ("gh pr merge 5 --squash --body-file m", "gh -R o/r pr merge 5", "glab mr merge 3", "timeout 60 gh pr merge 5"):
+            with self.subTest(c):
+                out = json.loads(self.after(c))["hookSpecificOutput"]
+                self.assertEqual(out["hookEventName"], "PostToolUse")
+                self.assertIn("cleanup.sh", out["additionalContext"])
+        for c in ("gh pr view 5", "git push origin main", "echo gh pr merge 5", "git commit -m 'unbalanced"):
+            with self.subTest(c):
+                self.assertEqual(self.after(c).strip(), "")
+
+    def test_E06_C17_a_missing_guard_gives_no_reminder_and_no_error(self):
+        command = json.loads(repo_text(".claude", "settings.json"))["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+        self.env["CLAUDE_PROJECT_DIR"] = self.path("no guard here")
+        r = self.run_cmd("sh", "-c", command, stdin="{}")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, ""))
+
+
 class SingleAgentTest(Base):
     def hook_for(self, tool):
         """Commands .claude/settings.json runs before the given tool."""
@@ -276,6 +374,73 @@ class HooksTest(Base):
         self.assertNotEqual(self.run_cmd("git", "commit", "-q", "-m", "no number", cwd=p).returncode, 0)
 
 
+    def test_E06_C9_no_new_commit_on_develop_in_any_way(self):
+        p = self.project("p", branch="develop")
+        self.git("switch", "-q", "-c", "feature/7/x", cwd=p)
+        self.write("p/a.txt", "a\n")
+        self.git("add", "a.txt", cwd=p)
+        self.git("commit", "-q", "-m", "#7 a", cwd=p)
+        self.git("switch", "-q", "develop", cwd=p)
+        self.write("p/b.txt", "b\n")  # something to revert; reverting the first commit would remove the hooks themselves
+        self.git("add", "b.txt", cwd=p)
+        self.git("commit", "-q", "-m", "b", cwd=p)
+        self.git("config", "core.hooksPath", ".devflow/scripts/hooks", cwd=p)
+        head = self.git("rev-parse", "HEAD", cwd=p)
+        for args, abort in ((("merge", "--no-ff", "--no-edit", "feature/7/x"), "merge"), (("revert", "--no-edit", "HEAD"), "revert"),
+                            (("cherry-pick", "feature/7/x"), "cherry-pick")):
+            with self.subTest(args[0]):
+                r = self.run_cmd("git", *args, cwd=p)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("BLOCKED", r.stdout)
+                self.assertEqual(self.git("rev-parse", "HEAD", cwd=p), head)
+                self.run_cmd("git", abort, "--abort", cwd=p)
+                self.git("reset", "-q", "--hard", cwd=p)
+        self.git("switch", "-q", "feature/7/x", cwd=p)
+        self.assertEqual(self.run_cmd("git", "revert", "--no-edit", "HEAD", cwd=p).returncode, 0)
+
+    def test_E06_C9_first_commit_of_an_empty_repository_passes(self):
+        p = self.project("p")
+        self.git("checkout", "-q", "--orphan", "fresh", cwd=p)
+        self.git("branch", "-D", "main", cwd=p)
+        self.git("symbolic-ref", "HEAD", "refs/heads/main", cwd=p)
+        self.git("config", "core.hooksPath", ".devflow/scripts/hooks", cwd=p)
+        r = self.run_cmd("git", "commit", "-q", "-m", "first", cwd=p)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertNotEqual(self.run_cmd("git", "commit", "-q", "--allow-empty", "-m", "second", cwd=p).returncode, 0)
+
+    def test_E06_C9_agents_name_their_model_on_release_branches(self):
+        p = self.project("p")
+        self.git("switch", "-q", "-c", "release/1.0.0", cwd=p)
+        self.git("config", "core.hooksPath", ".devflow/scripts/hooks", cwd=p)
+        self.assertEqual(self.run_cmd("git", "commit", "-q", "--allow-empty", "-m", "person", cwd=p).returncode, 0)
+        self.env["CLAUDECODE"] = "1"
+        r = self.run_cmd("git", "commit", "-q", "--allow-empty", "-m", "fix", cwd=p)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("AI-Model", r.stdout)
+        self.assertEqual(self.run_cmd("git", "commit", "-q", "--allow-empty", "-m", "fix", "-m", "AI-Model: m", cwd=p).returncode, 0)
+
+    def test_E06_C11_the_staged_secret_scan_has_its_own_command(self):
+        p = self.project("p")
+        self.git("switch", "-q", "-c", "feature/7/x", cwd=p)
+        for conf, rc in (({"SECRETS_CMD": "false"}, 1), ({"SECRETS_STAGED_CMD": "true"}, 0),
+                         ({"SECRETS_CMD": "true", "SECRETS_STAGED_CMD": "false"}, 1)):
+            with self.subTest(conf):
+                self.set_conf("p", **conf)
+                self.assertEqual(self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p).returncode, rc)
+        self.assertIn("SECRETS_STAGED_CMD", repo_text(".devflow", "templates", "qa.conf"))
+        self.assertIn("SECRETS_STAGED_CMD", repo_text(".devflow", "security", "security.md"))
+
+    def test_E06_C11_documentation_with_a_non_ascii_name_needs_no_receipt(self):
+        p = self.project("p")
+        self.set_conf("p", QUICK_TEST_CMD="true")
+        self.git("switch", "-q", "-c", "feature/7/x", cwd=p)
+        self.git("commit", "-qam", "conf", cwd=p)
+        self.write("p/notlar-ç.md", "x\n")
+        self.git("add", "-A", cwd=p)
+        r = self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+
 class QaTest(Base):
     def test_quick_layer_without_commands_is_not_green(self):
         r = self.run_cmd(".devflow/scripts/quick.sh", cwd=self.project("p"))
@@ -297,7 +462,7 @@ class QaTest(Base):
 
 
     def test_E02_C13_setup_runs_first_and_a_failing_setup_is_red(self):
-        self.assertIn("SETUP_CMD", repo_text(".devflow", "qa.conf"))
+        self.assertIn("SETUP_CMD", repo_text(".devflow", "templates", "qa.conf"))
         p = self.project("p")
         self.set_conf("p", SETUP_CMD="touch ran-setup", QUICK_TEST_CMD="test -f ran-setup")
         self.assertEqual(self.run_cmd(".devflow/scripts/full_qa.sh", "manual", cwd=p).returncode, 0)
@@ -442,6 +607,25 @@ class CleanupTest(Base):
         self.assertIn("release/2.0", self.branches())
         self.assertIn("main", self.branches())
         self.assertIn("develop", self.branches())
+
+
+    def test_E06_C6_only_finished_qa_copies_are_removed(self):
+        self.p = self.project("with space/p")
+        for label in ("E01", "release-1.0.0"):
+            copy = self.path("with space", ".qa-worktrees", "p-epic-%s-rc2" % label)
+            report = "with space/p/docs/logs/qa/%s.md" % label
+            self.git("worktree", "add", "-q", "--detach", copy, cwd=self.p)
+            with self.subTest(label):
+                self.assertRegex(self.cleanup(), r"SKIPPED.*" + re.escape(copy))
+                self.cleanup("--apply")
+                self.assertTrue(os.path.isdir(copy), "not started")
+                self.write(report, "# Full QA\n")
+                self.cleanup("--apply")
+                self.assertTrue(os.path.isdir(copy), "still running")
+                self.write(report, "# Full QA\nRESULT: GREEN\n")
+                self.assertIn("worktree: " + copy, self.cleanup())
+                self.cleanup("--apply")
+                self.assertFalse(os.path.exists(copy))
 
 
 class ReceiptTest(Base):
@@ -636,6 +820,26 @@ class VerifyTest(Base):
         self.assertNotIn("branch name violates", self.audit(p))
 
 
+    def test_E06_C2_items_that_are_no_criteria_are_reported(self):
+        p = self.project("p")
+        items = ("- **E01-C2**: bold", "- E01-C3 (manual): brackets", "- E01-C4 no colon", "- no ID at all", "1. E01-C5: numbered")
+        for status, level in (("created", "WARNING"), ("in_progress", "ERROR")):
+            self.write("p/docs/plan/epics/E01-x/tasks/t1.md",
+                       "---\nid: T1\nissue: 5\nstatus: %s\nbranch:\npr:\n---\n## Goal\n- free text\n## Acceptance criteria\n- E01-C1: works\n"
+                       "  - a detail\n- [ ] E01-C6 [manual]: fine\n%s\n## Notes\n- free text\n" % (status, "\n".join(items)))
+            lines = [l for l in self.audit(p).splitlines() if "not read as a criterion" in l]
+            self.assertEqual(len(lines), len(items), lines)
+            for item, line in zip(items, lines):
+                self.assertTrue(line.startswith("- " + level), line)
+                self.assertIn(item, line)
+
+    def test_E06_C2_the_plans_of_the_kit_have_no_such_items(self):
+        r = self.run_cmd(sys.executable, "-c", "import sys; sys.path.insert(0, %r); sys.dont_write_bytecode = True; import verify\n"
+                         "print([g['unread'] for e in verify.list_epics(%r) for g in verify.read_tasks(%r, e) if g['unread']])"
+                         % (os.path.join(REPO, ".devflow", "scripts"), REPO, REPO))
+        self.assertEqual(r.stdout.strip(), "[]")
+
+
 class DevflowTest(Base):
     def install(self, *args):
         self.env["CLAUDE_SKILLS_DIR"] = self.path("skills")
@@ -697,6 +901,21 @@ class DevflowTest(Base):
         self.assertIn("new kit content", self.read("p/.devflow/qa/test-structure.md.new"))
         self.assertEqual(self.read("p/.devflow/qa.conf"), "mine\n")
 
+    def test_E06_C12_an_older_kit_is_refused(self):
+        script = self.install()
+        self.init(script)
+        for installed, refused in (("99.0.0", True), ("0.10.0", True), ("0.9.0", False), ("0.8.9", False), ("unknown", False)):
+            with self.subTest(installed):
+                with open(os.path.join(self.kit, "VERSION"), "w", encoding="utf-8") as f:
+                    f.write("0.9.0\n")
+                self.write("p/.devflow/version", installed + "\n")
+                for args in (("update",), ("update", "--apply"), ("init",)):
+                    r = self.run_cmd(script, args[0], "--project", self.path("p"), *args[1:])
+                    self.assertEqual(r.returncode != 0, refused, r.stdout)
+                    if refused:
+                        self.assertIn("older than", r.stdout)
+                    self.write("p/.devflow/version", installed + "\n")
+
     def test_update_removes_files_dropped_from_the_kit(self):
         script = self.install()
         self.init(script)
@@ -733,6 +952,17 @@ class DevflowTest(Base):
         self.assertNotIn("project-profile", out)
         self.assertEqual(self.read("p/docs/project-profile.md"), "Project: mine\n")
         self.assertIn("new kit content", self.read("p/AGENTS.md"))
+
+    def test_E06_C14_projects_get_the_empty_settings_not_those_of_the_kit(self):
+        template = repo_text(".devflow", "templates", "qa.conf")
+        self.assertRegex(template, r'(?m)^QUICK_TEST_CMD=""')
+        for script, name in ((self.install(), "p"), (DEVFLOW, "q")):
+            self.init(script, name)
+            self.assertEqual(self.read(name + "/.devflow/qa.conf"), template)
+            self.assertEqual(self.read(name + "/.devflow/templates/qa.conf"), template)
+        os.remove(self.path("p/.devflow/qa.conf"))
+        self.update(self.path("skills", "devflow", "scripts", "devflow.sh"), "--apply")
+        self.assertEqual(self.read("p/.devflow/qa.conf"), template)
 
     def test_E02_C14_installer_and_devflow_ship_the_same_items(self):
         installer = re.search(r'^KIT_ITEMS="([^"]*)"', repo_text("docs", "install-skill.sh"), re.M).group(1).split()
@@ -832,7 +1062,8 @@ class DevflowTest(Base):
                "docs/logs/.gitkeep", "docs/logs/qa/.gitkeep", "docs/plan/epics/.gitkeep", "scripts/deploy.sh", root + "logs/app.log"}
         self.assertEqual({f for f in self.tree() if f.startswith(("scripts/", "plan/", "logs/", "docs/"))}, own)
         settings = self.read("p/.claude/settings.json")
-        self.assertEqual(settings.count('"/.devflow/scripts/hooks/'), 2)
+        hook = '"/.devflow/scripts/hooks/'  # every guard call, as many as the kit has
+        self.assertEqual(settings.count(hook), repo_text(".claude", "settings.json").count(hook))
         self.assertIn('"Bash(./.devflow/scripts/cleanup.sh --apply:*)"', settings)
         self.assertNotRegex(settings, r"docs/scripts|[ (]scripts/")
         self.assertNotIn("gh pr merge", settings)  # the grant survives
@@ -1096,6 +1327,13 @@ class GrantsTest(Base):
         self.grants("grant", "cleanup")
         self.assertNotIn("cleanup.sh", self.read("p/.claude/settings.json"))
 
+    def test_E06_C8_a_granted_cleanup_is_not_asked(self):
+        command = json.dumps({"cwd": self.p, "tool_input": {"command": "bash %s/.devflow/scripts/cleanup.sh --apply" % self.p}})
+        guard = os.path.join(self.p, ".devflow", "scripts", "hooks", "claude-guard.py")
+        self.assertIn('"ask"', self.run_cmd(sys.executable, guard, stdin=command).stdout)
+        self.grants("grant", "cleanup")
+        self.assertEqual(self.run_cmd(sys.executable, guard, stdin=command).stdout, "")
+
     def test_E03_C7_permissions_are_documented(self):
         self.assertIn("## `/devflow permissions`", repo_text("docs", "skills", "devflow", "SKILL.md"))
         for parts in (("AGENTS.md",), (".devflow", "workflow", "git-workflow.md")):
@@ -1165,6 +1403,17 @@ class AuditRemoteTest(Base):
         r = self.audit("--remote", "--strict")
         self.assertRegex(r.stdout, r"ERROR .*could not be read")
         self.assertEqual(r.returncode, 1)
+
+    def test_E06_C17_branches_left_behind_after_the_merge_are_reported(self):
+        self.assertNotIn("cleanup.sh", self.remote())
+        self.git("branch", "feature/7/x", cwd=self.p)
+        self.assertRegex(self.remote(), r"WARNING .*PR #8 is merged.*feature/7/x.*cleanup\.sh")
+        self.gh(pr={"state": "OPEN"}, issue="OPEN")
+        self.assertNotIn("cleanup.sh", self.remote())
+        self.gh()
+        self.git("branch", "-D", "feature/7/x", cwd=self.p)
+        self.git("update-ref", "refs/remotes/origin/feature/7/x", "HEAD", cwd=self.p)
+        self.assertRegex(self.remote(), r"WARNING .*PR #8 is merged.*origin/feature/7/x.*cleanup\.sh")
 
     def test_E04_C2_merged_pr_without_completed_task_is_reported(self):
         self.task(status="in_progress", pr="")
@@ -1291,8 +1540,48 @@ class ReviewDocsTest(Base):
         self.assertEqual(self.run_cmd("git", "check-ignore", "-q", "gradle/wrapper/gradle-wrapper.jar", cwd=p).returncode, 1)
         self.assertEqual(self.run_cmd("git", "check-ignore", "-q", "libs/app.jar", cwd=p).returncode, 0)
 
-    def test_E02_C18_readme_says_the_kit_does_not_run_its_own_gate(self):
-        self.assertIn("does not run its own", repo_text("README.md"))
+    def test_E02_C18_readme_says_how_the_kit_checks_itself(self):
+        self.assertNotIn("does not run its own", repo_text("README.md"))
+        self.assertIn("checks itself with its own gate", repo_text("README.md"))
+
+    def test_E06_C15_the_kit_runs_its_own_gate(self):
+        conf = repo_text(".devflow", "qa.conf")
+        for key in ("STATIC_CMD", "UNUSED_CMD", "QUICK_TEST_CMD", "JUNIT_GLOB", "SECRETS_CMD", "SECRETS_STAGED_CMD"):
+            self.assertRegex(conf, r"(?m)^%s=[\"'][^\"']" % key)
+        keys = [set(re.findall(r"(?m)^([A-Z_]+)=", t)) for t in (conf, repo_text(".devflow", "templates", "qa.conf"))]
+        self.assertEqual(*keys)
+
+    def test_E06_C16_the_skill_fills_qa_conf_with_questions(self):
+        skill = repo_text("docs", "skills", "devflow", "SKILL.md")
+        section = skill.split("### Filling `.devflow/qa.conf`", 1)[1].split("\n### ", 1)[0]
+        for text in ("Ask what the repository does not answer", "recommend", "one round", ".devflow/templates/qa.conf"):
+            self.assertIn(text, section)
+        self.assertIn("## `/devflow qa`", skill)
+        self.assertIn("/devflow qa", repo_text("README.md").split("## Türkçe", 1)[1])
+
+    def test_E06_C17_cleanup_is_the_last_step_of_every_merge(self):
+        self.assertIn("cleanup.sh", repo_text(".devflow", "workflow", "session-handoff.md"))
+        self.assertIn("A merge is not finished before the cleanup", repo_text("AGENTS.md"))
+
+
+    def test_E06_C4_the_id_belongs_in_the_test_name(self):
+        for path in markdown_files():
+            self.assertNotIn("# proves:", read_file(path), path)
+        self.assertIn("in the test's name", repo_text(".devflow", "workflow", "planning-and-tracking.md"))
+
+    def test_E06_C13_documentation_matches_the_kit(self):
+        readme = repo_text("README.md")
+        self.assertNotIn("actually loading the skill have not been tried", readme)
+        self.assertIn("`/devflow init`, `update`, `qa`, `gate`, `permissions`", readme)
+        turkish = readme.split("## Türkçe", 1)[1]
+        self.assertIn("AI-Model", turkish)
+        self.assertIn("`permissions`", turkish)
+        self.assertNotIn("have not yet been tried in a real repo", repo_text(".devflow", "workflow", "git-workflow.md"))
+        workflow = repo_text(".devflow", "workflow", "git-workflow.md")
+        self.assertIn("gh pr merge --merge", workflow)
+        self.assertIn("first commit", workflow)
+        self.assertIn("plan, git hooks) in `.devflow/` and `docs/`", repo_text("docs", "skills", "devflow", "SKILL.md"))
+        self.assertNotIn(repo_text("VERSION").strip(), ("0.6.0",))
 
 
 class EvidenceTest(Base):
@@ -1355,11 +1644,11 @@ class EvidenceTest(Base):
         self.write("p/.devflow/version", "9.9.9\n")
         self.git("add", "-A", cwd=self.p)
         self.git("commit", "-q", "-m", "close, kit state", cwd=self.p)
-        self.assertNotIn("code changed after tag", self.verify("audit").stdout)
+        self.assertNotIn("code changed after tag", self.verify("close", "E01").stdout)
         self.write("p/.devflow/scripts/quick.sh", "exit 0\n")
         self.git("add", "-A", cwd=self.p)
         self.git("commit", "-q", "-m", "kit script", cwd=self.p)
-        self.assertIn("code changed after tag", self.verify("audit").stdout)
+        self.assertIn("code changed after tag", self.verify("close", "E01").stdout)
 
     def test_E02_C17_close_needs_the_manual_answers_then_completes_the_epic(self):
         self.freeze()
@@ -1372,6 +1661,93 @@ class EvidenceTest(Base):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("EPIC CLOSED", r.stdout)
         self.assertRegex(self.read("p/docs/plan/epics/E01-x/epic.md"), r"(?m)^status: completed")
+
+
+    def land(self, rel, message):
+        self.write("p/" + rel, message + "\n")
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", message, cwd=self.p)
+
+    def test_E06_C1_work_of_another_epic_does_not_block_closing(self):
+        self.write("p/docs/plan/epics/E02-y/tasks/T01.md", "---\nid: T01\nstatus: completed\nissue: #8\npr: 9\n---\n- E02-C1: y\n")
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", "next plan", cwd=self.p)
+        self.freeze()
+        self.verify("approve", "E01-C2", "yes")
+        self.land("y.py", "#8 the next epic (#9)")
+        tip = self.git("rev-parse", "HEAD", cwd=self.p)
+        for message in ("#3 late fix", "no number", "#8 and #3 together", "#77 unknown issue"):
+            with self.subTest(message):
+                self.land("x.py", message)
+                r = self.verify("close", "E01")
+                self.assertEqual(r.returncode, 1, r.stdout)
+                self.assertIn("code changed after tag", r.stdout)
+                self.git("reset", "-q", "--hard", tip, cwd=self.p)
+        r = self.verify("close", "E01")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.land("z.py", "#3 hotfix long after")
+        self.assertNotIn("code changed after tag", self.verify("audit").stdout)
+        self.git("tag", "-d", "epic-E01-rc", cwd=self.p)
+        self.assertNotIn("ERROR", self.verify("audit", "--epic", "E01").stdout)
+
+    def test_E06_C1_a_tag_outside_the_history_blocks_closing(self):
+        self.git("switch", "-q", "-c", "feature/3/x", cwd=self.p)
+        self.land("x.py", "#3 x")
+        self.freeze()
+        self.verify("approve", "E01-C2", "yes")
+        evidence = {n: self.read("p/docs/plan/epics/E01-x/" + n) for n in ("evidence.json", "verification.md")}
+        self.git("stash", "-u", "-q", cwd=self.p)
+        self.git("switch", "-q", "main", cwd=self.p)
+        for n, text in evidence.items():
+            self.write("p/docs/plan/epics/E01-x/" + n, text)
+        r = self.verify("close", "E01")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("code changed after tag", r.stdout)
+
+    def test_E06_C2_an_unread_criterion_blocks_closing(self):
+        with open(self.path("p/docs/plan/epics/E01-x/tasks/T01.md"), "a", encoding="utf-8") as f:
+            f.write("## Acceptance criteria\n- **E01-C3**: bold\n")
+        self.git("commit", "-qam", "plan", cwd=self.p)
+        self.freeze()
+        self.verify("approve", "E01-C2", "yes")
+        r = self.verify("close", "E01")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("not read as a criterion", r.stdout)
+
+    def again(self):
+        os.remove(self.path("p/docs/logs/qa/E01.md"))
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", "evidence", cwd=self.p)
+        self.freeze()
+        return self.evidence()["E01-C2"]["result"]
+
+    def test_E06_C3_a_manual_answer_expires_when_the_code_or_the_text_changes(self):
+        self.freeze()
+        self.verify("approve", "E01-C2", "yes")
+        self.assertEqual(self.again(), "GREEN")
+        self.write("p/ui.py", "changed\n")
+        self.assertEqual(self.again(), "EMPTY")
+        self.verify("approve", "E01-C2", "yes")
+        task = self.read("p/docs/plan/epics/E01-x/tasks/T01.md")
+        self.write("p/docs/plan/epics/E01-x/tasks/T01.md", task.replace("reads well", "reads very well"))
+        self.assertEqual(self.again(), "EMPTY")
+
+    def test_E06_C4_an_id_only_in_a_comment_is_pointed_out(self):
+        self.write("p/tests/test_a.py", "# E01-C1\ndef test_works(): pass\n")
+        script = self.read("p/tests/make_junit.sh")
+        self.write("p/tests/make_junit.sh", script.replace("test_E01_C1_works", "test_works"))
+        self.git("commit", "-qam", "comment only", cwd=self.p)
+        self.freeze()
+        self.verify("approve", "E01-C2", "yes")
+        self.assertRegex(self.verify("close", "E01").stdout, r"E01-C1: result EMPTY.*in the name of a test")
+
+    def test_E06_C5_close_fills_an_empty_status(self):
+        self.write("p/docs/plan/epics/E01-x/epic.md", "---\nid: E01\nstatus:\nissue: 3\n---\n")
+        self.git("commit", "-qam", "plan", cwd=self.p)
+        self.freeze()
+        self.verify("approve", "E01-C2", "yes")
+        self.assertEqual(self.verify("close", "E01").returncode, 0)
+        self.assertEqual(self.read("p/docs/plan/epics/E01-x/epic.md"), "---\nid: E01\nstatus: completed\nissue: 3\n---\n")
 
 
 if __name__ == "__main__":
