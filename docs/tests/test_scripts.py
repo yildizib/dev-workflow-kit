@@ -1428,6 +1428,57 @@ class MigrateSkillTest(Base):
         self.assertIn("feature/<issue-no>/", text)
 
 
+class MigrateDocsTest(Base):
+    """E07 T04: the documentation names migrate; the installer ships no caches; the version moved."""
+
+    def test_E07_C18_readme_in_both_languages_names_migrate(self):
+        readme = repo_text("README.md")
+        english, turkish = readme.split("## Türkçe", 1)
+        for part in (english, turkish):
+            self.assertIn("/devflow migrate", part)
+        self.assertRegex(english, r"(?m)^/devflow migrate +#")
+        self.assertRegex(english, r"(?i)under way|already running|existing project")
+        self.assertIn("`/devflow init`, `update`, `migrate`, `qa`, `gate`, `permissions`", english)
+        self.assertIn("`/devflow init`, `update`, `migrate`, `qa`, `gate`, `permissions`", turkish)
+
+    def test_E07_C18_the_skill_names_migrate_in_its_description_and_in_init(self):
+        skill = repo_text("docs", "skills", "devflow", "SKILL.md")
+        description = skill.split("\n---", 1)[0]
+        self.assertIn("`/devflow migrate`", description)
+        init = skill.split("## `/devflow init`", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("/devflow migrate", init)
+        self.assertRegex(" ".join(init.split()), r"(?i)plan[^.]*(stops|stop)[^.]*migrate|migrate[^.]*(already|existing) (has a )?plan")
+        self.assertIn("/devflow migrate", repo_text("AGENTS.md"))
+
+    def test_E07_C19_the_installer_ships_no_python_caches(self):
+        made = []
+        for rel in (".devflow/scripts/hooks", "docs/skills/devflow/scripts"):
+            cache = os.path.join(REPO, rel, "__pycache__")
+            if not os.path.isdir(cache):
+                os.makedirs(cache)
+                made.append(cache)
+            with open(os.path.join(cache, "x.cpython-311.pyc"), "wb") as f:
+                f.write(b"cache")
+            made.append(os.path.join(cache, "x.cpython-311.pyc"))
+        def clean():
+            for item in reversed(made):
+                if os.path.isfile(item):
+                    os.remove(item)
+                elif os.path.isdir(item) and not os.listdir(item):
+                    os.rmdir(item)
+        self.addCleanup(clean)
+        self.env["CLAUDE_SKILLS_DIR"] = self.path("skills")
+        self.run_cmd(INSTALLER, "-t", "claude", check=True)
+        found = [d for d, _, files in os.walk(self.path("skills")) if "__pycache__" in d or any(f.endswith(".pyc") for f in files)]
+        self.assertEqual(found, [])
+        self.assertTrue(os.path.exists(self.path("skills", "devflow", "kit", ".devflow", "scripts", "hooks", "claude-guard.py")))
+
+    def test_E07_C20_the_version_is_bumped_for_the_new_command(self):
+        version = tuple(int(n) for n in repo_text("VERSION").strip().split("."))
+        self.assertGreater(version, (0, 7, 0))
+        self.assertEqual(version[:2], (0, 8))
+
+
 class GrantsTest(Base):
     """.devflow/scripts/grants.py and the proof checks of the Claude guard."""
 
@@ -1841,7 +1892,7 @@ class ReviewDocsTest(Base):
     def test_E06_C13_documentation_matches_the_kit(self):
         readme = repo_text("README.md")
         self.assertNotIn("actually loading the skill have not been tried", readme)
-        self.assertIn("`/devflow init`, `update`, `qa`, `gate`, `permissions`", readme)
+        self.assertIn("`/devflow init`, `update`, `migrate`, `qa`, `gate`, `permissions`", readme)
         turkish = readme.split("## Türkçe", 1)[1]
         self.assertIn("AI-Model", turkish)
         self.assertIn("`permissions`", turkish)
