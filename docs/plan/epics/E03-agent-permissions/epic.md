@@ -1,7 +1,7 @@
 ---
 id: E03
 title: Evidence-based permissions for the agent
-status: in_progress
+status: completed
 issue: 9
 ---
 ## Goal
