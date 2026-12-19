@@ -137,9 +137,15 @@ So that the rules do not stay merely written (studies show assistants skip nearl
 
 | Layer | Where | What it does |
 |---|---|---|
-| Git hooks | `scripts/hooks/`, install: `scripts/install-hooks.sh` | No commit or push to `main`/`develop`; branch name `feature/<issue-no>/...`; commit message contains `#<issue-no>`; the secret scan (`SECRETS_CMD`) must pass. Applies to every tool and human. |
+| Git hooks | `scripts/hooks/`, install: `scripts/install-hooks.sh` | No commit or push to `main`/`develop`; branch name `feature/<issue-no>/...`; commit message contains `#<issue-no>`; the secret scan (`SECRETS_CMD`) must pass; a commit with code needs a quick-layer receipt (see below). Applies to every tool and human. |
 | Claude Code guard | `.claude/settings.json`, `scripts/hooks/claude-guard.py` | Blocks the hook-skipping flag (`--no-verify`), force push, push to main/develop, and opening a branch without an issue. Asks the user on push, PR, issue, tag, and release commands. |
 | Audit script | `scripts/verify.py audit` | Lists gaps in the plan files as flags; blocks when closing an epic. |
+
+**Proof of testing.** When `QUICK_TEST_CMD` is set in `scripts/qa.conf`, `pre-commit` accepts a commit only if `scripts/quick.sh` was green on exactly the content being committed. A green run on a clean tree saves a receipt (the fingerprint of the staged content, `git write-tree`) in the git directory, one per worktree; the hook only compares, it never runs tests. Daily order: `git add`, `scripts/quick.sh`, `git commit`. Details:
+
+- Commits that change only `.md` files need no receipt, and neither do commits made while a rebase, merge or cherry-pick is replaying already-checked content.
+- Unstaged changes or untracked files (not ignored) still let `quick.sh` run but prevent the receipt. To commit only part of your work, set the rest aside first.
+- A red or unconfigured run removes any older receipt. The receipt proves that tests ran, not that they are good.
 
 Hooks can be bypassed with `git commit --no-verify`; that is why this flag is blocked on the Claude Code side. In Codex and OpenCode only the git hooks and the audit script are active. Run `scripts/install-hooks.sh` once in a new repo.
 
