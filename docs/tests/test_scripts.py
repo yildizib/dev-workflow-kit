@@ -1159,8 +1159,8 @@ class DevflowTest(Base):
         self.assertNotIn("set -euo", self.run_cmd(INSTALLER, "-h").stdout)
 
 
-class MigrateSurveyTest(Base):
-    """E07 T01: `devflow.sh migrate` looks at a project under way and changes nothing."""
+class MigrateTest(Base):
+    """E07: `devflow.sh migrate` surveys a project under way (T01) and adds the skeleton to it (T02)."""
 
     def fake_gh(self, prs="", issues="", fail=False):
         """A directory with a `gh` that answers like GitHub; put first on PATH."""
@@ -1297,12 +1297,76 @@ class MigrateSurveyTest(Base):
         r = self.run_cmd(DEVFLOW, "init", "--project", self.path("fresh"))
         self.assertEqual(r.returncode, 0, r.stdout)  # already initialised: only missing files are added
 
-    def test_E07_C1_migrate_cannot_apply_yet(self):
+    def apply(self, name="old"):
+        return self.migrate(name, "--apply")
+
+    def test_E07_C6_apply_adds_the_skeleton_and_overwrites_nothing(self):
         self.old_project()
+        self.fake_gh(prs="")
+        mine = {f: self.read("old/" + f) for f in ("AGENTS.md", "PLAN.md", "TODO.md", "README.md", "docs/plan/old-roadmap.md")}
+        r = self.apply()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        for f, text in mine.items():
+            self.assertEqual(self.read("old/" + f), text, f)
+        self.assertIn("@AGENTS.md", self.read("old/CLAUDE.md"))
+        self.assertTrue(os.path.exists(self.path("old", ".devflow", "version")))
+        self.assertTrue(os.path.exists(self.path("old", ".devflow", "manifest.tsv")))
+        self.assertTrue(os.path.exists(self.path("old", ".devflow", "workflow", "git-workflow.md")))
+        self.assertTrue(os.path.exists(self.path("old", "docs", "project-profile.md")))
+        self.assertRegex(r.stdout, r"SKIPPED \(exists\): AGENTS\.md")
+        self.assertRegex(r.stdout, r"(?m)^OBSTACLE", r.stdout)  # the survey comes first
+        self.assertLess(r.stdout.index("OBSTACLE"), r.stdout.index("copied: CLAUDE.md"))
+        self.assertNotIn("Survey only", r.stdout)
+        update = self.run_cmd(DEVFLOW, "update", "--project", self.path("old"))
+        self.assertEqual(update.returncode, 0, update.stdout)
+        # the only difference left is the project's own AGENTS.md, which update asks to be merged by hand
+        self.assertEqual(re.findall(r"CONFLICT +(\S+)", update.stdout), ["AGENTS.md"], update.stdout)
+
+    def test_E07_C7_hooks_wait_while_a_branch_breaks_the_rule(self):
+        p = self.old_project()
+        self.fake_gh(prs="fix-login\n")
+        r = self.apply()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.run_cmd("git", "config", "core.hooksPath", cwd=p).stdout.strip(), "")
+        self.assertRegex(r.stdout, r"Hooks NOT installed.*fix-login", r.stdout)
+        self.assertIn("install-hooks.sh", r.stdout)
+
+    def test_E07_C7_hooks_are_installed_when_every_branch_follows_the_rule(self):
+        p = self.old_project()
+        self.git("branch", "-D", "fix-login", cwd=p)
+        self.fake_gh(prs="")
+        r = self.apply()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.git("config", "core.hooksPath", cwd=p), ".devflow/scripts/hooks")
+        self.assertNotIn("Hooks NOT installed", r.stdout)
+
+    def test_E07_C8_a_missing_develop_is_reported_and_not_created(self):
+        p = self.old_project()
+        self.fake_gh(prs="")
+        r = self.apply()
+        self.assertRegex(r.stdout, r"ATTENTION: no develop branch", r.stdout)
+        self.assertEqual(self.git("branch", "--list", "develop", cwd=p), "")
+        self.assertEqual(self.git("branch", "--list", "main", cwd=p).strip("* "), "main")
+
+    def test_E07_C9_a_second_run_changes_nothing(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        self.assertEqual(self.apply().returncode, 0)
         before = self.snapshot("old")
-        r = self.migrate("old", "--apply")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertEqual(self.snapshot("old"), before)
+        for args in ((), ("--apply",)):
+            r = self.migrate("old", *args)
+            self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertEqual(self.snapshot("old"), before)
+
+    def test_E07_C10_a_project_with_the_kit_is_sent_to_update(self):
+        self.write("kit/README.md", "had the kit before\n")
+        self.run_cmd(DEVFLOW, "init", "--project", self.path("kit"), check=True)
+        before = self.snapshot("kit")
+        for args in ((), ("--apply",)):
+            r = self.migrate("kit", *args)
+            self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertRegex(r.stdout, r"update", r.stdout)
+            self.assertEqual(self.snapshot("kit"), before)
 
 
 class GrantsTest(Base):

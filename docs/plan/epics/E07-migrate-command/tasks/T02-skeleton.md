@@ -2,10 +2,10 @@
 id: T02
 epic: E07
 title: Skeleton without blocking open work
-status: created
+status: completed
 issue: 22
 branch: feature/22/migrate-skeleton
-pr:
+pr: 27
 ---
 ## Goal
 `migrate --apply` adds the kit skeleton to a project under way, without blocking its open work.
