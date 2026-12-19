@@ -18,13 +18,15 @@ Details live under `docs/`; when starting a relevant task, read the relevant fil
 
 ## Steps that need user approval
 
-The following affect the remote system or are hard to undo. Do not do them unless the user explicitly asks:
+The following affect the remote system or are hard to undo. Do not do them unless the user explicitly asks or has granted the step (`python3 scripts/grants.py` shows the grants; only the user changes them):
 
 - Push to the remote repo
 - Opening and merging a PR
 - Creating tags and releases (except the epic gate's local `epic-<epic>-rc` tag, which is part of that workflow; sending it to the remote repo needs approval)
 - Opening, closing, or editing issues
 - Deleting files or branches (except deleting a merged feature branch, which is part of the workflow). Cleanup after a merge: `scripts/cleanup.sh` lists first, show the list, get approval, then `--apply`.
+
+Grants exist for opening an issue, opening a PR, merging a PR into `develop`, closing an issue, and `cleanup.sh --apply`. A grant replaces the approval only while the proof exists; when the guard still asks, the user decides. Push, tags, releases, editing issues, and merging into `main` always need the user. Details: [docs/workflow/git-workflow.md](docs/workflow/git-workflow.md), section 10
 
 ## Which guideline when
 

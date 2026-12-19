@@ -25,7 +25,11 @@
       "Bash(glab mr note:*)",
       "Bash(glab mr reopen:*)",
       "Bash(glab issue note:*)",
-      "Bash(glab issue reopen:*)"
+      "Bash(glab issue reopen:*)",
+      "Bash(scripts/cleanup.sh --apply:*)",
+      "Bash(./scripts/cleanup.sh --apply:*)",
+      "Bash(bash scripts/cleanup.sh --apply:*)",
+      "Edit(/.claude/**)"
     ]
   },
   "hooks": {

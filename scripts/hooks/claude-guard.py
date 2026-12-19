@@ -4,6 +4,8 @@
 Exit code 2 = block; stderr goes back to Claude as feedback.
 Every other `git push` is turned into a question to the user, also in forms the permissions.ask
 prefix rules in .claude/settings.json miss (e.g. `git -c key=value push`).
+Opening an issue or PR, merging and closing are turned into a question when their proof is missing, also
+when the user granted the step (scripts/grants.py). The guard only adds questions, it never approves.
 
 The command is split into shell words, so text that merely mentions git (messages, PR bodies,
 heredocs) does not trigger, while subshells, env prefixes and `bash -c` are looked into.
@@ -115,6 +117,109 @@ def check_simple(words, state):
         check_git(args, state)
     elif name == "gh" and args[:1] == ["api"]:
         check_gh_api(args[1:])
+    elif name == "gh":
+        check_gh(args, state.cwd)
+    for j, word in enumerate(words[i:-1], i):
+        if os.path.basename(word) == "grants.py" and words[j + 1] in ("grant", "revoke"):
+            block("only the user changes permissions. Show them the command to run in their own terminal.")
+
+
+def option(args, *names):
+    """Value of the last `--name value`, `--name=value` or `-n value`."""
+    value = None
+    for i, a in enumerate(args):
+        if a in names and i + 1 < len(args):
+            value = args[i + 1]
+        elif a.startswith("--") and a.split("=")[0] in names and "=" in a:
+            value = a.split("=", 1)[1]
+    return value
+
+
+def gh_json(cwd, *args):
+    try:
+        r = subprocess.run(["gh", *args], capture_output=True, text=True, cwd=cwd, timeout=20)
+        return json.loads(r.stdout) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+def has_receipt(cwd, commit):
+    """Did scripts/quick.sh last pass on exactly the content of this commit (in this worktree)?"""
+    tree = git_out(cwd, "rev-parse", "-q", "--verify", commit + "^{tree}")
+    try:
+        with open(os.path.join(git_out(cwd, "rev-parse", "--absolute-git-dir"), "devflow-quick-receipt")) as f:
+            return bool(tree) and f.read().strip() == tree
+    except OSError:
+        return False
+
+
+def check_gh(args, cwd):
+    """Asks the user when the proof for a workflow step is missing."""
+    global ask_reason
+    words = [a for a in args if not a.startswith("-")]
+    checks = {("issue", "create"): issue_create, ("issue", "close"): issue_close,
+              ("pr", "create"): pr_create, ("pr", "merge"): pr_merge}
+    for j in range(len(words) - 1):
+        proof = checks.get((words[j], words[j + 1]))
+        if proof:
+            if tuple(args[:2]) != (words[j], words[j + 1]) or any(re.match(r"-R|--repo", a) for a in args):
+                missing = "the command names another repository"
+            else:
+                missing = proof(args[2:], cwd)
+            if missing:
+                ask_reason = "gh %s %s: %s." % (words[j], words[j + 1], missing)
+            return
+
+
+def issue_create(args, cwd):
+    body = option(args, "--body", "-b") or ""
+    path = option(args, "--body-file", "-F")
+    if path:
+        try:
+            with open(os.path.join(cwd, os.path.expanduser(path)), encoding="utf-8") as f:
+                body = f.read()
+        except (OSError, ValueError):
+            return "the issue text could not be read"
+    if not re.search(r"acceptance criteria", body, re.I):
+        return "the issue text has no acceptance criteria"
+
+
+def pr_create(args, cwd):
+    if option(args, "--base", "-B") != "develop":
+        return "the base branch is not explicitly develop"
+    if option(args, "--head", "-H"):
+        return "the PR is for another branch than the current one"
+    if git_out(cwd, "status", "--porcelain") or not git_out(cwd, "rev-parse", "HEAD"):
+        return "there are uncommitted changes"
+    if git_out(cwd, "rev-parse", "-q", "--verify", "@{u}") != git_out(cwd, "rev-parse", "HEAD"):
+        return "the last commit is not pushed"
+    if not has_receipt(cwd, "HEAD"):
+        return "scripts/quick.sh has not passed on the last commit"
+
+
+def pr_merge(args, cwd):
+    if any(a.startswith(("--admin", "--auto")) for a in args):
+        return "--admin and --auto skip the checks"
+    target = args[:1] if args and not args[0].startswith("-") else []
+    if not target and any(not a.startswith("-") for a in args):
+        return "the PR number must come first, so that the right PR is checked"
+    pr = gh_json(cwd, "pr", "view", *target, "--json", "headRefOid,baseRefName,state,statusCheckRollup")
+    if not isinstance(pr, dict):
+        return "the PR could not be read"
+    if pr.get("baseRefName") != "develop":
+        return "the PR does not target develop"
+    for c in pr.get("statusCheckRollup") or []:
+        if (c.get("conclusion") or c.get("state")) not in ("SUCCESS", "NEUTRAL", "SKIPPED"):
+            return "not every check is green"
+    if not has_receipt(cwd, pr.get("headRefOid") or "-"):
+        return "scripts/quick.sh has not passed on the last commit of the PR"
+
+
+def issue_close(args, cwd):
+    number = args[0].lstrip("#") if args else ""
+    merged = gh_json(cwd, "pr", "list", "--state", "merged", "--limit", "200", "--json", "headRefName")
+    if not number.isdigit() or not any(re.match(r"(feature|hotfix)/%s/" % number, p.get("headRefName", "")) for p in merged or []):
+        return "no merged PR was found for this issue"
 
 
 def check_gh_api(args):

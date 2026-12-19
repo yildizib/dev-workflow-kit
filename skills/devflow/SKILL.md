@@ -1,6 +1,6 @@
 ---
 name: devflow
-description: Set up and maintain the dev-workflow-kit in a project, and run its QA gates. `/devflow init` adds the workflow skeleton (AGENTS.md, docs, scripts, plan, git hooks) to the current project; `/devflow update` brings an existing project up to the installed kit version; `/devflow gate` runs the layered QA and epic closing gate. Also use when planning epics or sub-tasks, finishing a sub-task or an epic, or when told "run QA" or "close the epic".
+description: Set up and maintain the dev-workflow-kit in a project, and run its QA gates. `/devflow init` adds the workflow skeleton (AGENTS.md, docs, scripts, plan, git hooks) to the current project; `/devflow update` brings an existing project up to the installed kit version; `/devflow gate` runs the layered QA and epic closing gate; `/devflow permissions` shows which steps the agent may do without asking. Also use when planning epics or sub-tasks, finishing a sub-task or an epic, or when told "run QA" or "close the epic".
 ---
 
 # devflow
@@ -36,6 +36,14 @@ On `/devflow update`, `qa.conf` is not overwritten. If the project gained a tool
 4. Commit the updated `.devflow/` files with the rest, following the project's git workflow.
 
 The script never overwrites project-owned files: `scripts/qa.conf`, `docs/project-profile.md`, `plan/epics/`, `plan/STATUS.md` and `logs/`. The plan README and templates under `plan/` are kit files and are updated. Change `qa.conf` only together with the user (see above).
+
+## `/devflow permissions`
+
+1. Run `python3 scripts/grants.py` in the project and show the result.
+2. Ask which permissions the user wants to grant or revoke, if they did not say. They can choose single names or `all`.
+3. Give them the command to run in their own terminal, e.g. `python3 scripts/grants.py grant pr-open pr-merge`. Never run `grant` or `revoke` yourself and never edit `.claude/settings.json` for this: the agent does not give itself permissions.
+
+A granted step still needs its proof (`docs/workflow/git-workflow.md`, section 10). If the guard asks, the proof is missing: say which one.
 
 ## `/devflow gate`
 
