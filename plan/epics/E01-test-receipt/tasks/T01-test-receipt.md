@@ -2,10 +2,10 @@
 id: T01
 epic: E01
 title: Block commits whose content has not passed the quick layer
-status: in_progress
+status: completed
 issue: 5
 branch: feature/5/test-receipt
-pr:
+pr: 6
 ---
 ## Goal
 `pre-commit` accepts a commit only if `scripts/quick.sh` was green on exactly the content being committed, so "I ran the tests" rests on evidence instead of a claim.

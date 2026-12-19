@@ -20,7 +20,7 @@ ITEMS="AGENTS.md CLAUDE.md docs scripts plan logs .github .claude .gitignore"
 # Project-owned: never compared or overwritten after init.
 is_project_owned() {
   case "$1" in
-    scripts/qa.conf|plan/STATUS.md|plan/epics/*|logs/*) return 0 ;;
+    scripts/qa.conf|docs/project-profile.md|plan/STATUS.md|plan/epics/*|logs/*) return 0 ;;
   esac
   return 1
 }
@@ -59,6 +59,10 @@ check_active() {
   for h in claude-guard.py single-agent-guard.py; do
     grep -q "/$h" "$PROJECT/.claude/settings.json" || echo "ATTENTION: .claude/settings.json does not run $h; this guard is off (merge $KIT/.claude/settings.json)."
   done
+  if git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    git -C "$PROJECT" show-ref --verify --quiet refs/heads/develop || git -C "$PROJECT" show-ref --verify --quiet refs/remotes/origin/develop \
+      || echo "ATTENTION: no develop branch; the workflow requires it. Create it from main and make it the default branch (docs/workflow/git-workflow.md, section 4)."
+  fi
   (cd "$PROJECT" && git check-ignore -q logs/qa/x.md 2>/dev/null) || grep -q '^/*logs/' "$PROJECT/.gitignore" || echo "ATTENTION: .gitignore does not cover logs/qa/; QA reports would be committed (see $KIT/.gitignore)."
 }
 
@@ -89,7 +93,7 @@ case "$CMD" in
     mv "$MANIFEST.tmp" "$MANIFEST"
     if git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ] && [ -x "$PROJECT/scripts/install-hooks.sh" ]; then (cd "$PROJECT" && scripts/install-hooks.sh) || echo "Warning: hook installation failed"; else echo "Not a git repository or no install-hooks.sh: hooks not installed."; fi
     check_active
-    echo "Done (devflow $KIT_VERSION). Next: fill scripts/qa.conf and the Project profile in AGENTS.md."
+    echo "Done (devflow $KIT_VERSION). Next: fill scripts/qa.conf and docs/project-profile.md."
     ;;
   update)
     [ -f "$MANIFEST" ] || die "not initialised (no .devflow/manifest.tsv); run init first"
@@ -97,7 +101,14 @@ case "$CMD" in
     n_new=0; n_upd=0; n_conf=0; n_rem=0
     NEWMAN="$MANIFEST.tmp"; : > "$NEWMAN"
     while read -r f; do
-      is_project_owned "$f" && continue
+      if is_project_owned "$f"; then  # never compared or overwritten, but added when the project lacks it
+        case "$f" in */.gitkeep) continue ;; esac
+        if [ ! -e "$PROJECT/$f" ]; then
+          echo "ADD       $f"; n_new=$((n_new+1))
+          [ $APPLY = 1 ] && { mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$KIT/$f" "$PROJECT/$f"; }
+        fi
+        continue
+      fi
       kh="$(sha "$KIT/$f")"; mh="$(manifest_hash "$f")"; dest="$PROJECT/$f"
       if [ ! -e "$dest" ]; then
         echo "ADD       $f"; n_new=$((n_new+1))

@@ -1,8 +1,8 @@
 ---
 id: E01
 title: Proof of testing before commit
-status: created
-issue:
+status: in_progress
+issue: 5
 ---
 ## Goal
 Code cannot be committed until the quick layer has passed on exactly that content.

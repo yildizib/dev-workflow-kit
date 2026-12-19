@@ -58,19 +58,7 @@ Code that is most expensive when wrong (encryption, payment calculation, authori
 
 ## 7. Adapting to a project
 
-This standard is the same in every project; only the commands change per project. Fill in the following for each new project:
-
-```
-Static check command:
-Format command:
-Method to find affected modules (dependency graph):
-Build command for affected modules:
-Targeted test command:
-Contract test command:
-Full QA command (epic gate, scripts/full_qa.sh --freeze <epic>):
-Secret scan command:
-Dependency scan command:
-```
+This standard is the same in every project; only the commands change. They are written once, in `docs/project-profile.md` (for people and the assistant) and in `scripts/qa.conf` (for the scripts).
 
 ## 8. Instructions for Claude
 

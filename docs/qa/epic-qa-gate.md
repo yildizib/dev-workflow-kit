@@ -53,18 +53,18 @@ Heavy tests run only here:
 Two more steps enter the epic gate in mobile apps. This section has not yet been verified in a trial project; it should be updated with the results in the first mobile project.
 
 - **Screen test (`SCREEN_CMD`):** All screens are opened with automated UI tests on an emulator or a real device and the main flows are run (example tools: Flutter `integration_test`, Espresso, XCUITest, Maestro). Data entered on screen is verified in the server database with `DB_CHECK_CMD`.
-- **Real push (`PUSH_CMD`):** A notification is sent from the server to a test device through the real notification service (FCM, APNs) and receipt by the device is verified. The size limit, receipt while the app is in the background and while it is closed, and key accessibility in the background are tried separately. If it cannot be fully automated, a short manual checklist is recorded in the verification file (which device, which OS version, result, date).
+- **Real push (`PUSH_CMD`):** A notification is sent from the server to a test device through the real notification service (FCM, APNs) and receipt by the device is verified. The size limit, receipt while the app is in the background and while it is closed, and key accessibility in the background are tried separately. If it cannot be fully automated, a short manual checklist is recorded as a `[manual]` criterion, answered with `verify.py approve <criterion> yes|no --note "device, OS version, result"`; the verification table then shows the answer and its date.
 - Everything that cannot be verified with mocks (notification arrival, background behavior, device-specific permissions) is tested at this gate; only tests with mocks run in the quick layer.
 
 ## How to run full QA (no CI/CD, the laptop is the CI server)
 
 0. Each acceptance criterion's ID (`E01-C1`) and the name/comment of the test that proves it must carry the same ID; tests must produce JUnit XML (`JUNIT_GLOB`, `scripts/qa.conf`). The script fills the evidence table from this output.
-1. The project has a single command: `scripts/full_qa.sh`. Commands are defined per project in `scripts/qa.conf`. Order: code check -> format -> import cleanup -> build -> unit -> contract -> integration -> regression -> screen tests -> DB verification -> smoke test -> secret scan -> dependency scan.
+1. The project has a single command: `scripts/full_qa.sh`. Commands are defined per project in `scripts/qa.conf`. Order: setup (`SETUP_CMD` installs the dependencies; the frozen copy is a fresh checkout without them) -> code check -> format -> import cleanup -> build -> unit -> contract -> integration -> regression -> screen tests -> DB verification -> smoke test -> secret scan -> dependency scan.
 2. When an epic finishes, freeze the code: `scripts/full_qa.sh --freeze <epic>` creates the `epic-<epic>-rc` tag locally (`-rc2`, `-rc3` if run again), opens a separate worktree and starts full QA in that frozen copy. New changes in the main working directory do not disturb the test. Working tree changes must be committed.
 3. Full QA runs in the background and writes its report to `logs/qa/<epic>.md` (step, duration, failure summary, result: GREEN or RED). Detailed outputs are in the `.log` files in the same folder.
 4. While QA runs, the user can move on to the next epic. The next epic's code changes only in the main directory.
 5. When the report is done:
-   - GREEN: run `python3 scripts/verify.py close <epic>`. The script asks you the manual criteria, audits the evidence and the report; if it passes, the epic becomes `completed` in its file, and the evidence files (`evidence.json`, `verification.md`) are committed with the closing PR. Do not close the epic before the gate passes. Then delete the worktree (`git worktree remove --force ../.qa-worktrees/<tag>`), keep the tag. Pushing the tag to the remote repository needs user approval. After the epic is merged and closed, clean up temporary branches, worktrees and images with `scripts/cleanup.sh` (list, get approval, apply).
+   - GREEN: run `python3 scripts/verify.py close <epic>`. The script asks you the manual criteria, audits the evidence and the report; if it passes, the epic becomes `completed` in its file, and the evidence files (`evidence.json`, `verification.md`) are committed with the closing PR. Do not close the epic before the gate passes. Then delete the worktree (`git worktree remove --force ../.qa-worktrees/<project>-<tag>`), keep the tag. Pushing the tag to the remote repository needs user approval. After the epic is merged and closed, clean up temporary branches, worktrees and images with `scripts/cleanup.sh` (list, get approval, apply).
    - RED: reopen the epic, add the failures as sub-tasks, make the fixes, run full QA again.
 
 ## Smoke test (skeleton)
@@ -78,17 +78,7 @@ Write it at the start of every project: "If these N scenarios work, the first re
 
 ## Profile to fill in for a new project
 
-```
-Project:
-Risk level (low/medium/high):
-Epic max duration:
-Critical core (tested on every change):
-Quick layer command:
-Contract test command:
-Full QA command (scripts/full_qa.sh --freeze <epic>):
-Smoke test scenario:
-Definition of done for first release (N scenarios):
-```
+Fill in `docs/project-profile.md` (project-owned): risk level, maximum epic duration, critical core, the quick layer, contract test and full QA commands, the smoke test scenario and the definition of done for the first release.
 
 ## Working instructions (for Claude)
 - When finishing a sub-task, run Layers 1 and 2; if not green, do not say done.

@@ -27,9 +27,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 ID_RE = re.compile(r"^E\d+-C\d+$")
 CRITERION_RE = re.compile(
     r"^\s*[-*]\s*(?:\[[ xX]\]\s*)?(E\d+-C\d+)\s*(?:\[(manual|automatic)\])?\s*:\s*(.+?)\s*$", re.I)
-BRANCH_RE = re.compile(r"^feature/(\d+)/[a-z0-9][a-z0-9-]*$")
+BRANCH_RE = re.compile(r"^(?:feature|hotfix)/(\d+)/[a-z0-9][a-z0-9-]*$")
 BRANCH_ALLOWED = re.compile(
-    r"^(main|develop|release/[0-9][\w.]*|hotfix/\d+/[a-z0-9][a-z0-9-]*|feature/\d+/[a-z0-9][a-z0-9-]*)$")
+    r"^(main|develop|release/[0-9][A-Za-z0-9._-]*|hotfix/\d+/[a-z0-9][a-z0-9-]*|feature/\d+/[a-z0-9][a-z0-9-]*)$")
 
 
 def now():
@@ -321,7 +321,7 @@ def audit_epic(root, epic, b, closing=False):
         if branch:
             m = BRANCH_RE.match(branch)
             if not m:
-                b.add("ERROR", where, "branch name violates the rule: %s (feature/<issue-no>/<short-description>)" % branch)
+                b.add("ERROR", where, "branch name violates the rule: %s (feature|hotfix/<issue-no>/<short-description>)" % branch)
             elif issue and m.group(1) != issue.lstrip("#"):
                 b.add("ERROR", where, "issue no in the branch name (%s) differs from the issue field (%s)" % (m.group(1), issue))
         elif status in ("in_progress", "completed"):

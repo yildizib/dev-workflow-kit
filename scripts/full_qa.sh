@@ -14,8 +14,8 @@ if [ "${1:-}" = "--freeze" ]; then
     echo "There are uncommitted changes. Commit first." >&2; exit 1
   fi
   git -C "$ROOT" tag "$TAG" || exit 1
-  WT="$ROOT/../.qa-worktrees/$TAG"
-  git -C "$ROOT" worktree add --detach "$WT" "$TAG" || exit 1
+  WT="$ROOT/../.qa-worktrees/$(basename "$ROOT")-$TAG"   # the folder is shared by projects next to each other
+  git -C "$ROOT" worktree add --detach "$WT" "$TAG" || { git -C "$ROOT" tag -d "$TAG" >/dev/null; exit 1; }
   mkdir -p "$ROOT/logs/qa"
   export FULL_QA_SRC="$ROOT" FULL_QA_TAG="$TAG"
   nohup bash "$WT/scripts/full_qa.sh" "$EPIC" "$ROOT/logs/qa" > "$ROOT/logs/qa/$EPIC.out" 2>&1 &
@@ -59,6 +59,8 @@ step() {
 if [ -z "${QUICK_TEST_CMD:-}${CONTRACT_CMD:-}${INTEGRATION_CMD:-}${REGRESSION_CMD:-}${COVERAGE_CMD:-}${SCREEN_CMD:-}${SMOKE_CMD:-}" ]; then
   echo "- configuration: FAIL (no test command in scripts/qa.conf)" >> "$REPORT"; STATUS=RED
 fi
+# The frozen copy is a fresh checkout without installed dependencies (node_modules, .venv): install them first.
+step setup "${SETUP_CMD:-}"
 step static-check "${STATIC_CMD:-}"
 step format "${FORMAT_CMD:-}"
 step unused-imports "${UNUSED_CMD:-}"

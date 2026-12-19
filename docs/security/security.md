@@ -19,7 +19,7 @@ Scope: for now only my own code. No customer data is held. Customer data rules w
 
 - Dependency versions are pinned (the lock file is in the repository).
 - A known-vulnerability scan runs **at the end of every epic as a step of full QA.** Example tools: `osv-scanner`, `pip-audit`, `npm audit`, `mvn dependency-check`.
-- If there is a high or critical vulnerability the epic does not close; it is either updated or accepted with a justification recorded in the verification file.
+- If there is a high or critical vulnerability the epic does not close; it is either updated or accepted with a justification written in the sub-task's Notes and in the closing PR description.
 - When adding a new dependency, check its maintenance status and license.
 
 ## 3. What is given to the AI assistant

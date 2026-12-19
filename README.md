@@ -39,22 +39,24 @@ Install the `devflow` skill once (it bundles the kit), then use it in any projec
 ```
 ./install-skill.sh                 # once, from this repository
 # then, in your AI tool, inside a project:
-/devflow init                      # add the skeleton, install git hooks, fill qa.conf and the Project profile
+/devflow init                      # add the skeleton, install git hooks, fill qa.conf and docs/project-profile.md
 /devflow update                    # later: bring the project up to the installed kit version (dry run first)
 /devflow gate                      # run the layered QA / epic closing gate
 ```
 
-Without an AI tool: `./install-skill.sh --init ~/my-project`, then fill `scripts/qa.conf` and the "Project profile" in `AGENTS.md`. Check the plan with `python3 scripts/verify.py audit`.
+Without an AI tool: `./install-skill.sh --init ~/my-project`, then fill `scripts/qa.conf` and `docs/project-profile.md`. Check the plan with `python3 scripts/verify.py audit`.
 
 `init` scans the project (CI, build files, linter and test configuration) and fills `scripts/qa.conf` with the commands it finds, tries them and shows you the result. Steps the project has no tool for stay empty; a configuration without any test command never counts as green.
 
-`update` replaces kit files you have not changed, adds new ones, removes unchanged ones the kit dropped, and writes `<file>.new` for files you changed. It never touches `scripts/qa.conf`, `plan/` or `logs/`. The state is kept in `.devflow/` (commit it).
+`update` replaces kit files you have not changed, adds new ones, removes unchanged ones the kit dropped, and writes `<file>.new` for files you changed. It never touches the files that belong to your project: `scripts/qa.conf`, `docs/project-profile.md`, `plan/epics/`, `plan/STATUS.md` and `logs/` (the plan README and the templates under `plan/` are kit files and are updated). The state is kept in `.devflow/` (commit it).
 
 See the sections below for install options and commands.
 
 ## Status (honest note)
 
 The mechanical parts (scripts, evidence generation, hooks) were tested on small throw-away projects. In a 20-iteration trial on a toy project, 11 of 11 seeded bugs were caught; that is not proof for a real project. The `gh`/`glab` commands were written from documentation, and the mobile section and the tools actually loading the skill have not been tried. The real test is running a few epics on a real project.
+
+This repository does not run its own gate yet: its `scripts/qa.conf` is empty on purpose, because the file is copied into projects. The receipt check and the full QA are therefore exercised only in temporary test projects (`tests/`).
 
 The audit gate looks only at traces in files. It answers "were our rules applied", not "is the software correct".
 
@@ -87,7 +89,7 @@ Override with `CLAUDE_SKILLS_DIR`, `CODEX_SKILLS_DIR`, `OPENCODE_SKILLS_DIR` if 
 ```
 python3 scripts/verify.py audit           # audit plan files (session start)
 python3 scripts/verify.py close E01         # epic closing gate
-python3 scripts/verify.py approve E01-C3 evet  # record your manual yes/no answer
+python3 scripts/verify.py approve E01-C3 yes   # record your manual yes/no answer
 scripts/quick.sh                             # quick layer, every change; a green run leaves the receipt that pre-commit checks
 scripts/full_qa.sh --freeze E01              # full QA on a frozen copy; result in logs/qa/E01.md
 ```
@@ -99,6 +101,8 @@ Criteria carry IDs (`E01-C1`) and the proving test carries the ID in its name (`
 ```
 python3 -m unittest discover -s tests   # tests of the kit's own scripts, in temporary directories
 ```
+
+Bump `VERSION` in every PR that changes a file the kit ships to projects: MINOR for new behavior, PATCH for fixes. `/devflow update` shows the installed and the kit version, so the number is how projects notice a change.
 
 ## Language rule
 
