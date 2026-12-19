@@ -2,10 +2,10 @@
 id: T03
 epic: E07
 title: Convert the old plan with approval
-status: created
+status: completed
 issue: 23
 branch: feature/23/migrate-plan-conversion
-pr:
+pr: 28
 ---
 ## Goal
 The skill converts an existing plan into the kit's format, proposes first and writes only after the user approved.
