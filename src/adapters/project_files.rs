@@ -27,6 +27,10 @@ pub enum FileError {
         file: String,
         error: io::Error,
     },
+    NotDeleted {
+        file: String,
+        error: io::Error,
+    },
     Refused(ReadError),
 }
 
@@ -35,6 +39,7 @@ impl fmt::Display for FileError {
         match self {
             Self::Unreadable { file, error } => write!(f, "{file} could not be read: {error}"),
             Self::NotWritten { file, error } => write!(f, "{file} could not be written: {error}"),
+            Self::NotDeleted { file, error } => write!(f, "{file} could not be deleted: {error}"),
             Self::Refused(error) => error.fmt(f),
         }
     }

@@ -2,17 +2,15 @@
 
 use std::path::Path;
 
-use super::Own;
+use super::clean::leftovers;
+use super::{OnEpic, Own};
 use crate::adapters::git::Repository;
-use crate::adapters::project_files::{self, FileError};
+use crate::adapters::project_files;
 use crate::cli::documents::Answer;
-use crate::cli::epic::newest;
-use crate::core::kit::PLAN;
-use crate::core::{cycle, epic, tasks as rules};
+use crate::core::{cycle, tasks as rules};
 use crate::formats::status_line::with_value;
 use crate::formats::tasks::{self, TaskId};
 use crate::formats::terms::{EpicId, Status};
-use crate::formats::{approval, plan};
 
 /// Makes the branch of the task from the one of its epic.
 pub fn start(dir: &Path, epic_id: EpicId, id: TaskId) -> Answer {
@@ -32,36 +30,30 @@ pub fn start(dir: &Path, epic_id: EpicId, id: TaskId) -> Answer {
             "epic {epic_id} has no branch. `devflow epic start {epic_id}` opens it."
         )));
     };
-    let base = match newest(&repository, branch)? {
-        Ok(base) => base,
+    let on = match OnEpic::find(&repository, branch)? {
+        Ok(on) => on,
         Err(reason) => return Ok(Err(reason)),
     };
-    let text = repository.file_in(&base, PLAN)?.unwrap_or_default();
-    let plan = plan::read(PLAN, &text).map_err(FileError::Refused)?;
-    let Some(epic) = epic::open(&plan).find(|epic| epic::branch(epic) == *branch) else {
-        return Ok(Err(format!("epic {epic_id} is not open on {branch}.")));
-    };
-    let folder = project_files::epic_folder(epic);
-    let of_epic = repository.file_in(&base, &format!("{folder}/epic.md"))?;
-    let approved = of_epic.is_some_and(|text| matches!(approval::read(&text), Ok(Some(_))));
-    if !approved {
-        return Ok(Err(format!(
-            "the tasks of {epic_id} are not approved on {branch}. Show them to the developer, and \
-             record the approval with `devflow epic start --approved`."
-        )));
-    }
-    let file = project_files::tasks_file(epic);
-    let text = repository.file_in(&base, &file)?.unwrap_or_default();
-    if let Some((line, mistake)) = rules::mistakes(epic_id, &text).first() {
-        return Ok(Err(format!(
-            "the tasks have a mistake: {file}:{line}: {mistake}. `devflow epic check` shows all."
-        )));
-    }
-    let tasks = tasks::read(&file, epic_id, &text).map_err(FileError::Refused)?;
     let branches = repository.branches("feature/")?;
-    if let Err(reason) = rules::can_start(epic_id, &tasks, id, &branches) {
+    if let Err(reason) = rules::can_start(epic_id, &on.tasks, id, &branches) {
         return Ok(Err(reason));
     }
+    let left = leftovers(&repository, &on)?.items;
+    if !left.is_empty() {
+        let left: Vec<_> = left.iter().map(ToString::to_string).collect();
+        return Ok(Err(format!(
+            "the finished tasks left something: {}. `devflow task clean` removes it, then start \
+             the task again.",
+            left.join(", ")
+        )));
+    }
+    let OnEpic {
+        base,
+        file,
+        text,
+        tasks,
+        ..
+    } = on;
     let Some(task) = tasks.iter().find(|task| task.id == id) else {
         return Ok(Err(format!("task {id} is not in epic {epic_id}.")));
     };

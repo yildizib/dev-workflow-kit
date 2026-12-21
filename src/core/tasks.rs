@@ -51,8 +51,52 @@ pub fn read_id(text: &str) -> Result<(EpicId, TaskId), String> {
     parts.map_err(|()| format!("'{text}' is not the ID of a task such as E03-T02"))
 }
 
-const fn is_closed(status: Status) -> bool {
+/// Whether nothing more happens in a task.
+pub const fn is_closed(status: Status) -> bool {
     matches!(status, Status::Completed | Status::Cancelled)
+}
+
+/// The branch of the task that is open. `tasks` and `branches` are those of `can_start`.
+pub fn open_branch(epic: EpicId, tasks: &[Task], branches: &[String]) -> Option<String> {
+    let find = |id: TaskId| tasks.iter().find(|task| task.id == id);
+    let of_tasks = branches.iter().filter(|name| {
+        of_branch(name).is_some_and(|(of, id)| {
+            of == epic && find(id).is_none_or(|task| !is_closed(task.status))
+        })
+    });
+    let by_status = tasks
+        .iter()
+        .filter(|task| !matches!(task.status, Status::Planned) && !is_closed(task.status));
+    let mut open = of_tasks
+        .cloned()
+        .chain(by_status.map(|task| branch(epic, task)));
+    open.next()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next<'a> {
+    /// A task is open on this branch.
+    GoOn(String),
+    Start(&'a Task),
+    /// Every task is closed, and so the epic can be.
+    Close,
+    /// Tasks are left and none can start; the text says why.
+    Stuck(String),
+}
+
+/// What comes next in the epic. `tasks` and `branches` are those of `can_start`.
+pub fn next<'a>(epic: EpicId, tasks: &'a [Task], branches: &[String]) -> Next<'a> {
+    if let Some(branch) = open_branch(epic, tasks, branches) {
+        return Next::GoOn(branch);
+    }
+    let mut reason = None;
+    for task in tasks.iter().filter(|task| !is_closed(task.status)) {
+        match can_start(epic, tasks, task.id, branches) {
+            Ok(()) => return Next::Start(task),
+            Err(why) => reason = reason.or(Some(why)),
+        }
+    }
+    reason.map_or(Next::Close, Next::Stuck)
 }
 
 /// Why the task `id` cannot start. `tasks` are those on the branch of the epic: there a task is
@@ -80,18 +124,7 @@ pub fn can_start(
             "task {epic}-{id} has a branch already. Go on there: `git switch {own}`."
         ));
     }
-    let of_tasks = branches.iter().filter(|name| {
-        of_branch(name).is_some_and(|(of, id)| {
-            of == epic && find(id).is_none_or(|task| !is_closed(task.status))
-        })
-    });
-    let by_status = tasks
-        .iter()
-        .filter(|task| !matches!(task.status, Status::Planned) && !is_closed(task.status));
-    let mut open = of_tasks
-        .cloned()
-        .chain(by_status.map(|task| branch(epic, task)));
-    if let Some(open) = open.next() {
+    if let Some(open) = open_branch(epic, tasks, branches) {
         return Err(format!(
             "only one task is open at a time, and {open} is not finished. Go on there: \
              `git switch {open}`."
@@ -345,6 +378,33 @@ what is this
         for text in ["E03", "T02", "E3-T02", "E03-T02-C1", ""] {
             assert!(read_id(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn e05_t09_c3_the_next_task_is_the_first_without_an_open_dependency() {
+        let text = [
+            task("T01", "completed", "none", ""),
+            task("T02", "planned", "T03", ""),
+            task("T03", "planned", "T01", ""),
+            task("T04", "planned", "none", ""),
+        ]
+        .concat();
+        let next = |text: &str, branches: &[&str]| {
+            let branches: Vec<_> = branches.iter().map(ToString::to_string).collect();
+            match super::next("E03".parse().unwrap(), &read(text), &branches) {
+                Next::GoOn(branch) => branch,
+                Next::Start(task) => task.id.to_string(),
+                Next::Close => "close".to_owned(),
+                Next::Stuck(reason) => reason,
+            }
+        };
+        assert_eq!(next(&text, &["feature/E03-T01-a"]), "T03");
+        let open = "feature/E03-T04-a";
+        assert_eq!(next(&text, &[open]), open);
+        assert_eq!(next(&text.replace("planned", "completed"), &[]), "close");
+        assert_eq!(next(&text.replace("planned", "cancelled"), &[]), "close");
+        let stuck = task("T01", "cancelled", "none", "") + &task("T02", "planned", "T01", "");
+        assert!(next(&stuck, &[]).contains("E03-T02 depends on"));
     }
 
     #[test]

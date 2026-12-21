@@ -251,11 +251,11 @@ fn merge(repository: &Repository, ready: &Ready, proof: &str) -> Answer {
     }
     seal::set(repository, &name, &ready.file)?;
     let push = match repository.remote()? {
-        Some(remote) => format!("`git push {remote} {}`", ready.branch),
-        None => "go on with the epic; there is no remote to push to".to_owned(),
+        Some(remote) => format!("`git push {remote} {}`, then ", ready.branch),
+        None => String::new(),
     };
     Ok(Ok(format!(
-        "Task {name} is completed: {merged:.7} on {}.\n\nNext step: {push}.\n",
+        "Task {name} is completed: {merged:.7} on {}.\n\nNext step: {push}`devflow task clean`.\n",
         ready.branch
     )))
 }

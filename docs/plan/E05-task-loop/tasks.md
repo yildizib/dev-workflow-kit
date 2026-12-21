@@ -71,11 +71,11 @@ Out of scope: the pull request and the issue (E06)
 Documents: README (task)
 
 ## T09 task-clean-next
-status: planned | issue: github#166 | branch: | pr: | depends: T08
+status: verified | issue: github#166 | branch: feature/E05-T09-task-clean-next | pr: | depends: T08
 Goal: `devflow task clean` removes what a finished task left, and `devflow task next` names what comes next.
-- [ ] E05-T09-C1: `clean` first lists and then deletes only what devflow created for this task or the configuration names; a branch with commits that are not merged is kept and named.
-- [ ] E05-T09-C2: `task start` is refused while the cleanup list of a finished task is not empty.
-- [ ] E05-T09-C3: `next` names the first task without an open dependency, or that the epic is ready to close; `devflow status` shows the same.
+- [x] E05-T09-C1: `clean` first lists and then deletes only what devflow created for this task or the configuration names; a branch with commits that are not merged is kept and named.
+- [x] E05-T09-C2: `task start` is refused while the cleanup list of a finished task is not empty.
+- [x] E05-T09-C3: `next` names the first task without an open dependency, or that the epic is ready to close; `devflow status` shows the same.
 Out of scope: worktrees and parallel tasks
 Documents: README (task, status)
 

@@ -69,6 +69,9 @@ Commands:
   task review finding open|fixed|debt <what>
                 Write the review into the proof
   task finish   Check the task once more and merge it into the branch of its epic
+  task clean    List and delete what the finished tasks left: their branches and the
+                temporary files
+  task next     Name the task that comes next
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -135,7 +138,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let seconds = match command.as_str() {
         "setup" => "check",
         "epic" => "start or check",
-        "task" => "start, block, unblock, verify, review or finish",
+        "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
@@ -176,6 +179,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "task verify"
             | "task review"
             | "task finish"
+            | "task clean"
+            | "task next"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -279,7 +284,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
-        "task start" | "task block" | "task unblock" | "task finish" => {
+        "task start" | "task block" | "task unblock" | "task finish" | "task clean"
+        | "task next" => {
             let dir = std::env::current_dir()?;
             let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
             // One line, also when the reason has more.
@@ -295,6 +301,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 }
                 "task block" => task::block(&dir, &words),
                 "task finish" => task::finish(&dir),
+                "task clean" => task::clean(&dir, out),
+                "task next" => task::next(&dir),
                 _ => task::unblock(&dir),
             };
             match result {

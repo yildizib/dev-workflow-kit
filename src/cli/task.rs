@@ -1,6 +1,9 @@
 //! `devflow task`: the steps of one task.
 
+mod clean;
 mod finish;
+mod next;
+mod on_epic;
 mod review;
 mod seal;
 mod start;
@@ -14,7 +17,11 @@ use crate::core::{epic, tasks as rules};
 use crate::formats::plan::Epic;
 use crate::formats::tasks::{self, Task};
 
+use on_epic::OnEpic;
+
+pub use clean::clean;
 pub use finish::finish;
+pub use next::{next, next_step};
 pub use review::{Reading, record as record_review, show as show_review};
 pub use start::{block, start, unblock};
 pub use verify::verify;
