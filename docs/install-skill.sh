@@ -20,7 +20,7 @@ set -euo pipefail
 
 SKILL="devflow"
 OLD_SKILL="epic-qa-gate"
-KIT_ITEMS="AGENTS.md CLAUDE.md .devflow .github .claude .gitignore VERSION"
+KIT_ITEMS="AGENTS.md CLAUDE.md .devflow .github .claude .gitignore VERSION"   # of .claude only settings.json
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/docs/skills/$SKILL"
 TARGETS="all"; SCOPE="user"; PROJECT_DIR="$PWD"; MODE="copy"; DRY=0; UNINSTALL=0; INIT_DIR=""
@@ -58,6 +58,13 @@ dest_for() {
   esac
 }
 
+# Of .claude/ only settings.json ships, as git has it: grants.py rewrites the working copy, and those grants are the
+# developer's own (E17-C1). Outside a git checkout the file itself is copied.
+copy_settings() {
+  mkdir -p "$1"
+  git -C "$ROOT" show :./.claude/settings.json > "$1/settings.json" 2>/dev/null || cp "$ROOT/.claude/settings.json" "$1/settings.json"
+}
+
 # --- skeleton copy (no AI tool needed) ---
 if [ -n "$INIT_DIR" ]; then
   [ -d "$INIT_DIR" ] || die "directory not found: $INIT_DIR"
@@ -86,9 +93,10 @@ for t in "${LIST[@]}"; do
   else
     do_cmd cp -R "$SRC" "$target"
     do_cmd mkdir -p "$target/kit"
-    for item in $KIT_ITEMS; do do_cmd cp -R "$ROOT/$item" "$target/kit/$item"; done
+    for item in $KIT_ITEMS; do
+      if [ "$item" = .claude ]; then do_cmd copy_settings "$target/kit/.claude"; else do_cmd cp -R "$ROOT/$item" "$target/kit/$item"; fi
+    done
     # Local noise stays out; of the kit repository's docs/ only the starters and placeholders ship (DOCS in devflow.sh).
-    do_cmd rm -rf "$target/kit/.claude/worktrees" "$target/kit/.claude/settings.local.json"
     do_cmd mkdir -p "$target/kit/docs/logs/qa" "$target/kit/docs/plan/epics"
     for item in coding-standards.md project-profile.md; do do_cmd cp "$ROOT/docs/$item" "$target/kit/docs/$item"; done
     do_cmd touch "$target/kit/docs/logs/.gitkeep" "$target/kit/docs/logs/qa/.gitkeep" "$target/kit/docs/plan/epics/.gitkeep"
