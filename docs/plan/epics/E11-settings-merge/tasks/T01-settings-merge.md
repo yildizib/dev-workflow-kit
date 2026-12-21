@@ -2,10 +2,10 @@
 id: T01
 epic: E11
 title: merge settings.json in migrate
-status: in_progress
+status: completed
 issue: 39
 branch: feature/39/settings-merge
-pr:
+pr: 44
 ---
 ## Goal
 Make `devflow.sh migrate` add the kit entries to an existing `.claude/settings.json` instead of leaving it for a manual merge.
