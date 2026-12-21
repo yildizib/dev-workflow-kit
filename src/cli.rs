@@ -13,6 +13,9 @@ use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::core::secrets::review::Reading;
+use secrets::SecretsError;
+
 const HELP: &str = "\
 devflow: a workflow tool for solo developers who build with an AI agent
 
@@ -24,6 +27,10 @@ Commands:
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
+  secrets review
+                Show the staged changes to read them, and record the result
+  secrets allow <finding> <reason>
+                Release a false alarm; only the developer can
   hook <name>   Check a commit; the git hooks of the project call it
   --version     Show the version
 ";
@@ -82,7 +89,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut rest = rest;
     let seconds = match command.as_str() {
         "setup" => "check",
-        "secrets" => "scan",
+        "secrets" => "scan, review or allow",
         "hook" => "pre-commit or commit-msg",
         _ => "",
     };
@@ -104,14 +111,21 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "setup check"
             | "status"
             | "secrets scan"
+            | "secrets review"
+            | "secrets allow"
             | "hook pre-commit"
             | "hook commit-msg"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
     }
-    // git names the file with the message.
-    let takes = usize::from(command == "hook commit-msg");
+    let takes = match command.as_str() {
+        // git names the file with the message.
+        "hook commit-msg" => 1,
+        "secrets review" => 3,
+        "secrets allow" => 2,
+        _ => 0,
+    };
     if let Some(extra) = rest.get(takes) {
         let extra = extra.to_string_lossy();
         return wrong_use(
@@ -124,10 +138,20 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },
-        "secrets scan" => match secrets::scan(&std::env::current_dir()?) {
-            Ok(reasons) if reasons.is_empty() => "No secret found in what is staged.\n".to_owned(),
-            result => return hooked(result, err),
-        },
+        _ if command.starts_with("secrets ") => {
+            let Some(result) = about_secrets(&command, rest)? else {
+                return wrong_use(
+                    err,
+                    "it is `devflow secrets review`, then `devflow secrets review <id> clean` or \
+                     `... <id> finding <what>`, and `devflow secrets allow <finding> <reason>`",
+                );
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<SecretsError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
         "hook commit-msg" => {
             let Some(file) = rest.first() else {
@@ -150,6 +174,23 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     out.write_all(text.as_bytes())?;
     out.flush()?;
     Ok(Exit::Passed)
+}
+
+/// `None` when the words after the command do not fit.
+fn about_secrets(command: &str, rest: &[OsString]) -> io::Result<Option<secrets::Answer>> {
+    let dir = std::env::current_dir()?;
+    let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+    let words: Vec<&str> = words.iter().map(|word| &**word).collect();
+    Ok(Some(match (command, &words[..]) {
+        ("secrets scan", []) => secrets::scan(&dir),
+        ("secrets review", []) => secrets::show(&dir),
+        ("secrets review", [id, "clean"]) => secrets::review(&dir, id, Reading::Clean),
+        ("secrets review", [id, "finding", what]) if !what.trim().is_empty() => {
+            secrets::review(&dir, id, Reading::Finding((*what).to_owned()))
+        }
+        ("secrets allow", [finding, reason]) => secrets::allow(&dir, finding, reason),
+        _ => return Ok(None),
+    }))
 }
 
 /// Shows why a gate stops the step.

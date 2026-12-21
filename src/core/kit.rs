@@ -8,6 +8,9 @@ pub const HOOKS: &str = ".devflow/hooks";
 /// From the root of the repository.
 pub const CONFIG: &str = ".devflow/config.yml";
 
+/// The secret findings that the developer has released. It is there after the first one.
+pub const ALLOWED: &str = ".devflow/allowed-secrets";
+
 /// Names the version of devflow that the project runs.
 pub const VERSION: &str = ".devflow/version";
 

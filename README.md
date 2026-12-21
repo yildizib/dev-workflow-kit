@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check` and `devflow secrets scan` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -123,7 +123,7 @@ And a commit whose code does not pass the quick checks: `format`, `lint`, `unuse
 - **They see what is staged.** When there are other changes or new files that are not staged, the staged files are checked in a copy, `.git/devflow/staged`, and your files stay as they are. The `setup` command prepares the copy when it is new, and once more when a check fails there. git lists the copy as a worktree.
 - **They get the names of the staged files** as `"$@"`, for example `lint: npx eslint "$@"`. There is no name when `devflow setup check` runs them, or when there are too many files; the command must check the whole project then.
 
-And on every branch a commit in which `devflow secrets scan` finds something.
+And on every branch a commit in which `devflow secrets scan` finds something, or which the AI agent has not read itself (below).
 
 ### Secrets
 
@@ -135,15 +135,33 @@ And on every branch a commit in which `devflow secrets scan` finds something.
 - text of 24 characters or more that looks random
 - card numbers, bank account numbers (IBAN) and private email addresses
 
-A finding names the file, the line, the kind and at most the first four characters. The secret itself is never shown:
+A finding names the file, the line, the column, the kind and at most the first four characters. The secret itself is never shown:
 
 ```
-docs/setup.md:12: GitHub token (ghp_...)
+docs/setup.md:12:8: GitHub token (ghp_...)
 ```
 
 Take the secret out and stage the file again. One that was pushed or shared before must be replaced at its service. References such as `${DB_PASSWORD}` and examples such as `changeme` are no findings.
 
 The scan finds what looks like a secret. It misses a password made of plain words, a key of only small letters and digits without a telling name (it looks like a hash), and some random keys: about one of five with 24 characters, one of thirty with 40.
+
+**The agent reads too.** Before a commit of the AI agent is made, it reads the staged changes for what a pattern misses, such as a password in a sentence:
+
+```
+devflow secrets review                       # shows the changes and their ID
+devflow secrets review <id> clean            # or: finding "docs/setup.md:12 a password"
+```
+
+The record holds for exactly this staged content. Without it, or with a finding in it, the commit is stopped. A commit you make by hand needs no reading.
+
+**Only you release a false alarm**, in a terminal of your own; a call by the agent is refused:
+
+```
+devflow secrets allow docs/setup.md:12:8 "the example of the manual"
+devflow secrets allow review "it is only a story"    # a finding of the agent
+```
+
+The first one is written with your reason to `.devflow/allowed-secrets` and staged, so it belongs to the commit and holds for everybody. It covers this text in this file, on whatever line; the list holds no secret. The second one holds only for what is staged now.
 
 Exit codes of every command: 0 passed, 1 something is not in order, 2 wrong use or an error of devflow itself.
 

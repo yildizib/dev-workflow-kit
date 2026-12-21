@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::secrets;
+use super::secrets::{self, SecretsError};
 use crate::adapters::agent;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::FileError;
@@ -30,6 +30,9 @@ pub fn pre_commit(dir: &Path, out: &mut dyn Write) -> Result<Vec<String>, HookEr
         reasons.push(text);
     }
     reasons.extend(secrets::staged(&repository)?);
+    if reasons.is_empty() && agent::is_running() && !staged.is_empty() {
+        reasons.extend(secrets::not_reviewed(&repository)?);
+    }
     // What is refused anyway needs no slow check.
     if reasons.is_empty() {
         reasons = commit_checks::run(&repository, &staged, out)?;
@@ -80,6 +83,7 @@ fn place(repository: &Repository, staged: &[PathBuf]) -> Result<Vec<String>, Hoo
 pub enum HookError {
     Git(GitError),
     File(FileError),
+    Secrets(SecretsError),
     NoConfiguration,
     /// A command of the configuration.
     NotRun {
@@ -100,6 +104,7 @@ impl fmt::Display for HookError {
         match self {
             Self::Git(error) => error.fmt(f),
             Self::File(error) => error.fmt(f),
+            Self::Secrets(error) => error.fmt(f),
             Self::NoConfiguration => write!(
                 f,
                 "{CONFIG} is not among the staged files of this branch, so nobody knows how to \
@@ -119,6 +124,12 @@ impl fmt::Display for HookError {
 impl From<GitError> for HookError {
     fn from(error: GitError) -> Self {
         Self::Git(error)
+    }
+}
+
+impl From<SecretsError> for HookError {
+    fn from(error: SecretsError) -> Self {
+        Self::Secrets(error)
     }
 }
 
