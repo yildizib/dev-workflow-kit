@@ -18,7 +18,7 @@ Out of scope: comparing the tag with the model that is running (E07)
 Documents: README (hook)
 
 ## T03 commit-checks
-status: in_progress | issue: github#120 | branch: feature/E03-T03-commit-checks | pr: | depends: T01
+status: completed | issue: github#120 | branch: feature/E03-T03-commit-checks | pr: #128 (47c0ba0) | depends: T01
 Goal: A commit runs the quick checks on what is staged.
 - [ ] E03-T03-C1: Format, lint, unused imports and compile run before a commit with staged code, and a failed one stops it with its output; no test runs.
 - [ ] E03-T03-C2: The checks see the staged content, also when the working copy differs from it.
