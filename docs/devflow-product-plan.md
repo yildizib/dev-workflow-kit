@@ -178,7 +178,7 @@ Order: **start, commit, verify, push, review, pull request (open and merge), cle
 - The second pass is a second look, not proof: the scanner is the gate; the agent's reading adds to it and never replaces it.
 
 **Verify**
-5. `devflow task verify` runs, for all commits of the task together: the commit checks, the build, the tests of the task and of the code it affects, and the measurable architecture rules.
+5. `devflow task verify` runs, for all commits of the task together: the commit checks, the build, the tests of the task and of the code it affects, and the measurable architecture rules. It refuses to start while a file that counts for the fingerprint has uncommitted changes.
 6. It writes `proofs/T02.md`: one row per criterion with the test, what it shows, the result and the fingerprint. `[epic]` and `[manual]` criteria are listed as open.
 7. It ticks the proven criteria in `tasks.md`. The agent never ticks them.
 
@@ -328,8 +328,8 @@ Which QA guards which merge: a task enters the epic branch after the task-level 
 
 ## 8. How proof works
 
-1. A criterion has an ID; the test that proves it carries the ID in its name (`test_E03_T02_C1_...`). An ID in a comment proves nothing.
-2. The script reads the test results (JUnit XML) and links them to the criteria: green when the test passed, red when it failed, empty when no test ran.
+1. A criterion has an ID; the test that proves it carries the ID in its name (`test_E03_T02_C1_...`; upper and lower case count as the same). An ID in a comment proves nothing.
+2. The script reads the test results (JUnit XML, or the text output of `cargo test`) and links them to the criteria: green when the test passed, red when it failed, empty when no test ran.
 3. Every proof records the fingerprint of the code it ran on. A code change makes the proof invalid; a change under `docs/`, in `AGENTS.md` or in `CLAUDE.md` does not. The proof of a task is valid for the code the task was merged with; later merges do not reopen it, because the medium QA runs the tests of every criterion again on the final code of the epic (6.8).
 4. Proof files are written only by the script. Review notes and the developer's answers also enter them through a command (`devflow task review`, `devflow task finish` for the answers of a spike, `devflow epic review`, `devflow epic accept`). A hook refuses a hand edit, and the finishing commands compare the proof with the code again instead of believing the file.
 5. An epic does not close with an empty or red row, an open manual criterion, or a proof for another fingerprint.
@@ -389,7 +389,10 @@ Git hooks can only pass or stop; asking is the job of the agent's hooks. An adap
 .gitignore                   default block written by devflow (11.1)
 AGENTS.md                    entry page for every agent (11.2)
 CLAUDE.md                    one line that imports AGENTS.md, for Claude Code
-.devflow/                    the kit: scripts and hooks; never edited by hand
+.devflow/                    the kit; never edited by hand
+  bin/devflow                the program, built for this machine; ignored by git (section 14)
+  version                    the devflow version this project runs
+  hooks/                     the git hooks; they only call the program
   config.yml                 the project's configuration (section 13); owned by the project
 docs/
   session.md                 where the work stopped; ignored by git (6.12)
@@ -433,6 +436,16 @@ Out of scope: deleting a card
 Documents: README (payment section)
 ```
 
+An epic in `plan.md`, under the heading of its release (`## Release 0.1.0: ...`, followed by its must-have list):
+
+```
+### E03 payment
+status: planned | depends: E01, E02
+Goal: The user can pay with a saved card.
+Out of scope: refunds
+Notes: optional
+```
+
 What git already knows (commits, merge state) is read from git and shown by `devflow status`; it is not typed into files by hand.
 
 **Status cycle.** A status is written only by a devflow command, never typed by hand; a hook refuses the edit.
@@ -460,7 +473,7 @@ Allowed moves:
 
 | Group | Ignored by default |
 |---|---|
-| devflow | `docs/session.md`, `docs/logs/` (raw outputs of checks and QA), the temporary paths of the configuration, the worktrees devflow creates |
+| devflow | `.devflow/bin/`, `docs/session.md`, `docs/logs/` (raw outputs of checks and QA), the temporary paths of the configuration, the worktrees devflow creates |
 | Agent tools | the per-machine files of Claude Code, Codex and OpenCode: local settings, session data, caches, worktrees. The shared settings that carry the hooks are committed. |
 | Node.js | `node_modules/`, package manager caches and debug logs |
 | Build output | `dist/`, `build/`, `out/`, `target/` and what the build command of the project writes |
@@ -500,19 +513,27 @@ Rules:
 
 ## 13. Configuration
 
-One project file, `.devflow/config.yml`, names the command for every check: setup, format, lint, unused imports, compile, build, tests, architecture rules, functional tests, screen tests, full end-to-end set, secret scan, dependency scan, where the test results are written, the temporary paths, the directories of generated code, the connected trackers and the limit of parallel tasks. The commands receive the list of changed files so that they can limit themselves. It also holds the values a project may change: the coverage threshold (default 80%, not lower), whether the task review is required (default optional; the epic review is always required), the longest epic (default two weeks, not longer) and the limit of parallel tasks (default one).
+One project file, `.devflow/config.yml`, written in a small subset of YAML (keys, one level of nesting, plain values and lists; anything else is refused with its line number), names the command for every check: setup, format, lint, unused imports, compile, build, tests, architecture rules, functional tests, screen tests, full end-to-end set, secret scan, dependency scan, where the test results and the coverage report (LCOV) are written, the temporary paths, the directories of generated code, the connected trackers and the limit of parallel tasks. The commands receive the list of changed files so that they can limit themselves. It also holds the values a project may change: the coverage threshold (default 80%, not lower), whether the task review is required (default optional; the epic review is always required), the longest epic (default two weeks, not longer) and the limit of parallel tasks (default one).
 
 The file is part of the fingerprint. The agent may fill in a command for a step that has none; changing or removing an existing command, marking a check as not applicable, or changing one of these values, is asked by a hook and decided by the developer, so a check cannot be emptied to get green.
 
 ## 14. Installation and updates
 
-devflow is configured per project: every project carries its own kit copy (scripts, hooks, the agent skill's project part) and its own configuration, so two projects can differ in commands, rights, trackers and limits. The kit copy in the project is the one that runs: the hooks call it, and the installed `devflow` command only finds the project and hands over to it. So every layer of a project runs the same version.
+devflow is configured per project: every project carries its own kit (the program, hooks, the agent skill's project part) and its own configuration, so two projects can differ in commands, rights, trackers and limits.
+
+devflow is one program, written in Rust with the standard library only. It needs `git` on the machine, and `gh` when GitHub is connected. It runs on macOS and Linux; Windows is not supported.
+
+- **The project's copy runs.** It lies in `.devflow/bin/devflow`. The git hooks call it, and the installed `devflow` command only finds the project and hands over to it. So every layer of a project runs the same version.
+- **Git ignores the copy**, because it is built for one platform. The tracked file `.devflow/version` names the version the project runs.
+- **A fresh clone has no copy and no active git hooks.** The first `devflow` command there (normally `session start`, which the agent's hook calls through the installed command) puts both in place: it copies itself when it has the named version and fetches that version otherwise.
+- **A git hook without the copy stops** and names the command that restores it. It never lets a step through unchecked.
+- **A worktree uses the copy of the main working copy**, because ignored files do not travel into a worktree.
 
 | Command | When | What it does |
 |---|---|---|
 | `devflow init` | a new project, or one with code but without a plan | new install: the first commit if the repository has none, the permanent branches `main`, `develop` and `gh-pages` (created if missing), the kit, the document skeleton (`docs/`), `AGENTS.md` and `CLAUDE.md` (11.2), the configuration, the default `.gitignore` block (11.1), the git hooks and the agent hooks. Existing agent settings of the project are kept and merged. In a repository that already has commits it works on a `kit/devflow-install` branch, and the result enters `develop` by a pull request that the developer merges. The skeleton epic follows (6.4). |
 | `devflow update` | devflow itself is outdated | brings the installed devflow (the command and the skill on this machine) to the newest version. It changes no project. |
-| `devflow migrate kit` | a project that already has devflow | renews only the kit in the project: skill, scripts, hooks and devflow's part of `AGENTS.md`, on a `kit/<topic>` branch whose pull request the developer merges. The project's documents, plan, configuration and rights are not touched. |
+| `devflow migrate kit` | a project that already has devflow | renews only the kit in the project: the program copy, `.devflow/version`, skill, hooks and devflow's part of `AGENTS.md`, on a `kit/<topic>` branch whose pull request the developer merges. The project's documents, plan, configuration and rights are not touched. |
 | `devflow migrate all` | a project with an older layout, or one that already has a plan, issues or open branches but no devflow | the kit as above, and the project's files are brought to the current layout (plan folders, `tasks.md`, proofs, configuration). It first shows what it would change; the plan is converted only with the developer's approval. If the project has no coding standards, the agent writes them from its code and decision records (6.3), and fills in the project part of `AGENTS.md`; the developer approves both. The kit part goes through a `kit/` branch, the plan and the documents through a `docs/` branch. |
 
 Rules:
@@ -540,6 +561,7 @@ devflow fix         start | verify | ship | finish
 devflow secrets     scan | review | allow
 devflow rights      show | grant | revoke
 devflow sync        status | push
+devflow hook        <event>            (called by the hooks only)
 ```
 
 The developer does not type these commands through the day. They run in three ways:
@@ -589,6 +611,10 @@ Everywhere: `check` inspects files and rules and is fast; `verify` runs checks a
 23. An epic is set to `completed` on its own branch just before the merge, and the status counts only with the merge that git shows (6.8, 6.11).
 24. A check that a project does not have is marked "not applicable" with a reason, by the developer only (6.4, section 13).
 25. Commands are run by hooks and by the agent; the developer runs only the commands of a decision (section 15).
+26. devflow is one program in Rust with the standard library only, no crates. Git and GitHub are reached through the `git` and `gh` commands. It runs on macOS and Linux; Windows is not supported (section 14).
+27. The program copy of a project lies in `.devflow/bin/` and is ignored by git; the tracked `.devflow/version` names its version (section 14).
+28. The configuration is a small subset of YAML; coverage is read as LCOV; test results as JUnit XML or the output of `cargo test` (section 8, section 13).
+29. GitHub belongs to the first release, 0.1, and is built right after the task loop (section 12).
 
 **Still open**
 - none
