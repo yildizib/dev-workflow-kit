@@ -2,10 +2,10 @@
 id: T01
 epic: E14
 title: changed files for the quick commands
-status: in_progress
+status: completed
 issue: 50
 branch: feature/50/quick-changed-files
-pr:
+pr: 54
 ---
 ## Goal
 changed files for the quick commands.
