@@ -89,10 +89,10 @@ Out of scope: cancelling an epic (E08)
 Documents: README (epic)
 
 ## T11 push-proof
-status: in_progress | issue: github#168 | branch: feature/E05-T11-push-proof | pr: | depends: T06
+status: verified | issue: github#168 | branch: feature/E05-T11-push-proof | pr: | depends: T06
 Goal: A push of a task branch does not repeat what is already proven.
-- [ ] E05-T11-C1: With a green proof for exactly the pushed code the checks do not run again, and the output says so.
-- [ ] E05-T11-C2: Without one, or with one for other code or changed by hand, the checks of the task level run as before.
+- [x] E05-T11-C1: With a green proof for exactly the pushed code the checks do not run again, and the output says so.
+- [x] E05-T11-C2: Without one, or with one for other code or changed by hand, the checks of the task level run as before.
 Out of scope: the proof of an epic (E08)
 Documents: README (hook)
 
