@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow plan check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -88,6 +88,14 @@ Tasks of E02 payment
   T01 card-storage  completed
   T02 card-form     in_progress
 ```
+
+`devflow plan check` looks for mistakes in the plan, `docs/plan/plan.md`, and names all of them with file and line in one run:
+
+- a line it does not understand, a wrong ID, name or status, and an ID that is used twice
+- an epic without its goal (`Goal:`) or its limits (`Out of scope:`), and a release without its list `Must have:`
+- a dependency on an epic that is not in the plan, or epics that wait for each other: `E02 -> E04 -> E03 -> E02`
+
+A plan that is not written yet is no mistake; the command says so and passes.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 

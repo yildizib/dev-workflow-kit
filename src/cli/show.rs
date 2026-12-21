@@ -10,6 +10,21 @@ pub fn start(out: &mut dyn Write, name: &str) -> io::Result<()> {
     out.flush()
 }
 
+/// Shows a check with what it found. Gives whether there is no problem.
+pub fn report(out: &mut dyn Write, name: &str, problems: &[String]) -> io::Result<bool> {
+    start(out, name)?;
+    let result = if problems.is_empty() {
+        "passed"
+    } else {
+        "failed"
+    };
+    writeln!(out, "{result}")?;
+    for problem in problems {
+        writeln!(out, "    {problem}")?;
+    }
+    Ok(problems.is_empty())
+}
+
 /// Shows how `command` ended, with its output when it failed. Gives whether it passed.
 pub fn result(out: &mut dyn Write, command: &str, finished: &Finished) -> io::Result<bool> {
     if finished.status.success() {

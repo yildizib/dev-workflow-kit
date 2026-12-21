@@ -1,7 +1,7 @@
 # E04 plan: tasks
 
 ## T01 plan-check
-status: planned | issue: github#138 | branch: | pr: | depends: none
+status: in_progress | issue: github#138 | branch: feature/E04-T01-plan-check | pr: | depends: none
 Goal: `devflow plan check` finds what is wrong in `docs/plan/plan.md`.
 - [ ] E04-T01-C1: A wrong or repeated ID, a wrong name, an epic without goal or out of scope, and a release without its must-have list are each named with their line.
 - [ ] E04-T01-C2: A dependency on an epic that does not exist, or one that forms a cycle, is refused, and the message shows the cycle.
