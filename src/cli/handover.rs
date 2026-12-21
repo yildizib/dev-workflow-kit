@@ -5,6 +5,7 @@ use std::fmt;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use super::hooks;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::program::{Copy, VERSION};
 use crate::adapters::project_files::{self, FileError};
@@ -89,6 +90,9 @@ pub fn run(dir: &Path, args: &[OsString], err: &mut dyn Write) -> Result<(), Han
         error,
     };
     if copy.is_running().map_err(unusable)? {
+        if let Some(problem) = hooks::keep_on(&repository)? {
+            let _ = writeln!(err, "devflow: git hooks: {problem}");
+        }
         return Ok(());
     }
     if copy.version().map_err(unusable)?.as_deref() == Some(wanted) {
@@ -102,8 +106,9 @@ pub fn run(dir: &Path, args: &[OsString], err: &mut dyn Write) -> Result<(), Han
     // A note that cannot be written is no reason to stop.
     let _ = writeln!(
         err,
-        "devflow: put devflow {VERSION} back into this project ({})",
-        copy.path().display()
+        "devflow: put devflow {VERSION} back into this project ({})\ndevflow: git hooks: {}",
+        copy.path().display(),
+        hooks::switch_on(&repository)?
     );
     Ok(())
 }

@@ -18,6 +18,6 @@ fn e02_t07_c1_the_kit_of_this_repository_is_the_one_that_init_writes() {
             None => assert_eq!(text, file.text, "{path}"),
         }
         let mode = fs::metadata(root.join(path)).unwrap().permissions().mode();
-        assert_eq!(mode & 0o111 != 0, file.executable, "{path}");
+        assert_eq!(mode & 0o111, 0, "{path}");
     }
 }

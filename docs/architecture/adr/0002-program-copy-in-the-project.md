@@ -17,6 +17,6 @@ A repository can bring a file of its own as `.devflow/bin/devflow`. So devflow n
 - After a fresh clone the copy and the git hooks are missing until the first `devflow` command runs.
 - A git hook that finds no copy stops the step and names the command that restores it.
 - Worktrees and frozen copies use the program of the main working copy, found through the common git directory.
-- An upgrade changes one tracked line, `.devflow/version`, plus the hooks and texts that changed.
-- The note protects the copy only. The hook files and the commands in `.devflow/config.yml` are code of the project, and a pull can change them like any other code.
+- An upgrade changes one tracked line, `.devflow/version`, plus the texts that changed.
+- The note protects the copy only. The commands in `.devflow/config.yml` are code of the project, and a pull can change them like any other code. The hooks lie in the git folder (0008).
 - Whatever replaces the copy, an upgrade too, has to renew the note.

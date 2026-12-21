@@ -6,6 +6,7 @@ mod hook_checks;
 mod hook_message;
 mod hook_push;
 mod hook_secrets;
+mod hooks;
 mod init;
 mod init_existing;
 mod own_kit;

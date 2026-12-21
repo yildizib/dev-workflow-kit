@@ -5,12 +5,13 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::Exit;
+use super::hooks;
 use super::show::{self, start};
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
 use crate::core::checks::{self, Setting};
-use crate::core::kit::{self, CONFIG, GUIDE, HOOKS, SESSION};
+use crate::core::kit::{self, CONFIG, GUIDE, SESSION};
 use crate::formats::guide;
 
 #[derive(Debug)]
@@ -67,18 +68,8 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     in_order &= report(out, "ignored files", &ignored_files(&repository)?)?;
     in_order &= report(out, "references", &broken_references(root)?)?;
     start(out, "git hooks")?;
-    let hooks = repository.hooks()?;
-    if hooks == root.join(HOOKS) {
-        writeln!(out, "switched on")?;
-    } else {
-        // Not a refusal: no version of devflow switches them on yet (E03).
-        let hooks = hooks.strip_prefix(root).unwrap_or(&hooks);
-        writeln!(
-            out,
-            "switched off: git looks in {}, not in {HOOKS}",
-            hooks.display()
-        )?;
-    }
+    // Not a refusal: a hook manager can call devflow in a way that is not seen here.
+    writeln!(out, "{}", hooks::state(&repository)?)?;
 
     writeln!(out, "\nCommands of {CONFIG}")?;
     let mut without_command = false;

@@ -121,11 +121,14 @@ fn e02_t06_c4_a_worktree_uses_the_copy_of_the_main_working_copy() {
     assert_eq!(output.stdout, b"copy: status\n", "{output:?}");
     // The git hook finds the same one.
     let output = dir
-        .command(".devflow/hooks/pre-push", &tree)
+        .command("git", &tree)
+        .args(["hook", "run", "pre-push", "--"])
         .arg("origin")
         .output()
         .unwrap();
-    assert_eq!(output.stdout, b"copy: hook pre-push origin\n", "{output:?}");
+    // git shows what a hook writes as messages.
+    let expected = b"copy: hook pre-push origin\n";
+    assert!(output.stderr.starts_with(expected), "{output:?}");
 
     fs::remove_dir_all(dir.path().join(".devflow/bin")).unwrap();
     let output = dir.devflow(&tree, &["status"]).unwrap();

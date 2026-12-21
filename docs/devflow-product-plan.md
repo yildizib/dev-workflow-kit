@@ -392,7 +392,6 @@ CLAUDE.md                    one line that imports AGENTS.md, for Claude Code
 .devflow/                    the kit; never edited by hand
   bin/devflow                the program, built for this machine; ignored by git (section 14)
   version                    the devflow version this project runs
-  hooks/                     the git hooks; they only call the program
   config.yml                 the project's configuration (section 13); owned by the project
 docs/
   session.md                 where the work stopped; ignored by git (6.12)
@@ -527,6 +526,7 @@ devflow is one program, written in Rust with the standard library only. It needs
 - **Git ignores the copy**, because it is built for one platform. The tracked file `.devflow/version` names the version the project runs.
 - **Only a copy that devflow made itself runs.** devflow notes its hash in the git folder, where a clone or a pull brings nothing. The installed command and the git hooks compare it, and a program that came with the repository counts as missing (decision record 0002).
 - **A fresh clone has no copy and no active git hooks.** The first `devflow` command there (normally `session start`, which the agent's hook calls through the installed command) puts both in place: it copies itself when it has the named version and fetches that version otherwise.
+- **The git hooks lie in the git folder**, `.git/hooks`, which all branches and worktrees share, so they also work on a branch without the kit. They only call the program. A hook of the project is never changed: devflow names it and shows the lines that call devflow (decision record 0008).
 - **A git hook without the copy stops** and names the command that restores it. It never lets a step through unchecked.
 - **A worktree uses the copy of the main working copy**, because ignored files do not travel into a worktree.
 
@@ -534,7 +534,7 @@ devflow is one program, written in Rust with the standard library only. It needs
 |---|---|---|
 | `devflow init` | a new project, or one with code but without a plan | new install: the first commit if the repository has none, the permanent branches `main`, `develop` and `gh-pages` (created if missing), the kit, the document skeleton (`docs/`), `AGENTS.md` and `CLAUDE.md` (11.2), the configuration, the default `.gitignore` block (11.1), the git hooks and the agent hooks. Existing agent settings of the project are kept and merged. In a repository that already has commits it works on a `kit/devflow-install` branch, and the result enters `develop` by a pull request that the developer merges. The skeleton epic follows (6.4). |
 | `devflow update` | devflow itself is outdated | brings the installed devflow (the command and the skill on this machine) to the newest version. It changes no project. |
-| `devflow migrate kit` | a project that already has devflow | renews only the kit in the project: the program copy, `.devflow/version`, skill, hooks and devflow's part of `AGENTS.md`, on a `kit/<topic>` branch whose pull request the developer merges. The project's documents, plan, configuration and rights are not touched. |
+| `devflow migrate kit` | a project that already has devflow | renews only the kit in the project: the program copy, the git hooks, `.devflow/version`, skill, the agent hooks and devflow's part of `AGENTS.md`, on a `kit/<topic>` branch whose pull request the developer merges. The project's documents, plan, configuration and rights are not touched. |
 | `devflow migrate all` | a project with an older layout, or one that already has a plan, issues or open branches but no devflow | the kit as above, and the project's files are brought to the current layout (plan folders, `tasks.md`, proofs, configuration). It first shows what it would change; the plan is converted only with the developer's approval. If the project has no coding standards, the agent writes them from its code and decision records (6.3), and fills in the project part of `AGENTS.md`; the developer approves both. The kit part goes through a `kit/` branch, the plan and the documents through a `docs/` branch. |
 
 Rules:

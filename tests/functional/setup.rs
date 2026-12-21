@@ -19,15 +19,7 @@ const CHECKS: [&str; 12] = [
     "dependency_scan",
 ];
 
-const KIT: [&str; 7] = [
-    ".devflow/version",
-    ".devflow/hooks/pre-commit",
-    ".devflow/hooks/commit-msg",
-    ".devflow/hooks/pre-push",
-    ".gitignore",
-    "AGENTS.md",
-    "CLAUDE.md",
-];
+const KIT: [&str; 4] = [".devflow/version", ".gitignore", "AGENTS.md", "CLAUDE.md"];
 
 /// Only the version has to be a real one: it decides which program runs.
 fn content_of(file: &str) -> &'static str {
@@ -50,7 +42,7 @@ fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Resu
     }
     let dir = TempDir::new(name)?;
     dir.git(&["init", "--quiet"])?;
-    fs::create_dir_all(dir.path().join(".devflow/hooks"))?;
+    fs::create_dir_all(dir.path().join(".devflow"))?;
     for file in KIT {
         fs::write(dir.path().join(file), content_of(file))?;
     }
@@ -236,11 +228,12 @@ fn e02_t03_c3_hooks_that_are_switched_off_are_named() {
     let dir = project("setup-hooks", &[], "").unwrap();
     let (output, text) = setup_check(&dir).unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    let expected = "switched off: git looks in .git/hooks, not in .devflow/hooks";
-    assert_eq!(result(&text, "git hooks"), Some(expected));
-
-    dir.git(&["config", "core.hooksPath", ".devflow/hooks"])
-        .unwrap();
-    let (_, text) = setup_check(&dir).unwrap();
     assert_eq!(result(&text, "git hooks"), Some("switched on"));
+
+    dir.git(&["config", "core.hooksPath", "elsewhere"]).unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let found = result(&text, "git hooks").unwrap();
+    let expected = "switched off for pre-commit, commit-msg, pre-push. The setting core.hooksPath sends git to elsewhere,";
+    assert!(found.starts_with(expected), "{found}");
 }

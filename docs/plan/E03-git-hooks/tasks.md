@@ -52,7 +52,7 @@ Out of scope: looking up a proof (E05), the plan check (E04)
 Documents: README (hook)
 
 ## T07 switch-on
-status: planned | issue: github#124 | branch: | pr: | depends: T02, T05, T06
+status: in_progress | issue: github#124 | branch: feature/E03-T07-switch-on | pr: | depends: T02, T05, T06
 Goal: The hooks work in every working copy and on every branch.
 - [ ] E03-T07-C1: After `init`, and after the first devflow command in a fresh clone, git calls the hooks of devflow.
 - [ ] E03-T07-C2: They also stop a commit on a branch without the kit, such as `gh-pages`, and in a worktree.

@@ -61,7 +61,7 @@ cargo build --release
 
 ## Commands
 
-`devflow init` sets devflow up in a project. It writes the configuration, the git hooks, a `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the folders for documents, and it names the next steps.
+`devflow init` sets devflow up in a project. It writes the configuration, a `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the folders for documents, switches the git hooks on, and names the next steps.
 
 - **A new project** (no repository yet, or no commits): it makes the first commit, with exactly these files, and the branches `main` and `develop` from it. `gh-pages` is empty and has a history of its own, because it holds only published pages. You are on `develop` afterwards. A file of devflow that exists already stops it.
 - **A project with commits**: it needs a working copy without changes. It makes one commit on the branch `kit/devflow-install`, which you merge into `develop` with a pull request, and adds the permanent branches that are missing, `gh-pages` as an empty one. Your `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line; devflow only adds its own part.
@@ -70,7 +70,9 @@ Every project runs its own devflow. `init` puts a copy of the program into `.dev
 
 Only a copy that devflow made itself runs. devflow notes its hash in the git folder (`.git/devflow/program`), where a clone or a pull brings nothing. The commands and the git hooks compare it, and a program that came with the repository counts as missing.
 
-A project that has devflow or a plan in `docs/plan/plan.md` already is refused. `init` never pushes. When it cannot finish, it takes everything back. The git hooks are not switched on yet.
+A project that has devflow or a plan in `docs/plan/plan.md` already is refused. `init` never pushes. When it cannot finish, it takes everything back.
+
+The git hooks lie in `.git/hooks`, so they work on every branch and in every worktree. git brings no hooks with a clone: the first devflow command there, such as `devflow status`, switches them on, and until then nothing is checked. A hook that your project has already stays as it is, and so does a folder that `core.hooksPath` names. devflow tells you about them and shows the lines to add, with which your hook calls devflow first and then goes on. To give an install up, delete its branch and the hooks `pre-commit`, `commit-msg` and `pre-push` in `.git/hooks`.
 
 `devflow status` shows where the project stands: the branch, the releases with their epics, and the tasks of the open epic. It works from any folder of the repository and changes nothing. It reads the plan from `docs/plan/plan.md` and the tasks from `docs/plan/<epic>/tasks.md`; a line it does not understand is reported with file and line.
 
@@ -92,7 +94,7 @@ Tasks of E02 payment
 - a file of devflow that is missing, with the command that restores it
 - a file in git that `.gitignore` names
 - a file or folder that `AGENTS.md` refers to and that does not exist; it looks at links and at paths in `code`
-- git hooks that are switched off; this is only shown and refuses nothing
+- git hooks that do not call devflow, with the lines that change it; this is only shown and refuses nothing
 
 Then it runs every check command of `.devflow/config.yml` once, from the root of the repository, and shows which ones pass. A command that fails shows its output; the others still run. Every check needs a command, or a reason why the project does not have it:
 
@@ -107,7 +109,7 @@ not_applicable:
 
 `setup` is optional and runs first. The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage` and `dependency_scan`. The file takes plain values only; a command that needs quotes goes into a script.
 
-`devflow hook <name>` is what the git hooks of a project call. `init` does not switch them on yet; they come step by step. So far they stop a commit in the wrong place:
+`devflow hook <name>` is what the git hooks of a project call. They stop a commit in the wrong place:
 
 - **On `main`, `develop` and `gh-pages`** every commit and every merge is stopped. They change only by a merged pull request; the message names the branch to use, for `gh-pages` a `pages/<topic>` branch that starts from it.
 - **On an epic branch** only changes in `docs/plan/` and a merge of `develop` pass.

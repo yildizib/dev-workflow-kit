@@ -21,6 +21,7 @@ pub struct Update {
 pub fn read(text: &str) -> Result<Vec<Update>, String> {
     let commit = |id: &str| id.contains(|digit| digit != '0').then(|| id.to_owned());
     text.lines()
+        .filter(|line| !line.is_empty())
         .map(|line| {
             // `<local name> <local ID> <remote name> <remote ID>`; the first can be anything.
             let mut parts = line.rsplitn(4, ' ');
