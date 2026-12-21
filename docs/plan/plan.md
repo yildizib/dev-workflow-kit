@@ -32,7 +32,7 @@ Out of scope: the agent's hooks
 Notes: Commands: `secrets`, `hook` for `pre-commit`, `commit-msg` and `pre-push`. The proof lookup of `pre-push` comes with E05. The mark of an agent's commit is read here as the spike of E01 decides; the hook that sets it comes with E07. The hooks must also work on a branch without the kit, such as `gh-pages`: git skips a missing hook without a word.
 
 ### E04 plan
-status: planned | depends: E02
+status: in_progress | depends: E02
 Goal: The plan and the documents are created and checked by commands.
 Out of scope: starting an epic
 Notes: Commands: `product`, `brainstorm`, `plan`, `epic check`.
