@@ -1,7 +1,7 @@
 # E05 task-loop: tasks
 
 ## T01 fingerprint
-status: planned | issue: github#158 | branch: | pr: | depends: none
+status: in_progress | issue: github#158 | branch: feature/E05-T01-fingerprint | pr: | depends: none
 Goal: The code of a commit has one identity that a proof can be bound to.
 - [ ] E05-T01-C1: The same code gives the same fingerprint on every branch; a change under `docs/`, in `AGENTS.md` or in `CLAUDE.md` does not change it, any other change does, a changed file mode included.
 - [ ] E05-T01-C2: Uncommitted changes to a file that counts are named, a file git does not track included; changes to files that do not count are not.

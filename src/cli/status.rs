@@ -9,6 +9,9 @@ use crate::adapters::project_files::{self, FileError};
 use crate::core::epic;
 use crate::core::kit::{PLAN, PRODUCT};
 
+/// How many uncommitted files are named.
+const SHOWN: usize = 5;
+
 #[derive(Debug)]
 pub enum StatusError {
     Git(GitError),
@@ -46,12 +49,14 @@ impl From<fmt::Error> for StatusError {
 
 /// The text for the project that `dir` belongs to.
 pub fn text(dir: &Path) -> Result<String, StatusError> {
-    let Repository { root, branch } = Repository::find(dir)?;
+    let repository = Repository::find(dir)?;
+    let Repository { root, branch } = &repository;
     let branch = branch.as_deref().unwrap_or("none (detached HEAD)");
     let mut out = format!("Repository: {}\nBranch: {branch}\n", root.display());
+    out += &code(&repository)?;
 
-    let Some(plan) = project_files::plan(&root)? else {
-        let next = match project_files::exists(&root, PRODUCT)? {
+    let Some(plan) = project_files::plan(root)? else {
+        let next = match project_files::exists(root, PRODUCT)? {
             true => {
                 "`devflow product check` shows whether the product is approved; then \
                      `devflow plan new` starts the plan"
@@ -76,7 +81,7 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
 
     for epic in epic::open(&plan) {
         writeln!(out, "\nTasks of {} {}", epic.id, epic.name)?;
-        match project_files::tasks(&root, epic)? {
+        match project_files::tasks(root, epic)? {
             Some(tasks) => {
                 let rows = tasks.iter().map(|task| {
                     let name = format!("{} {}", task.id, task.name);
@@ -89,6 +94,32 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
                 "  none yet: {} does not exist",
                 project_files::tasks_file(epic)
             )?,
+        }
+    }
+    Ok(out)
+}
+
+/// Which code is committed, and what is not committed yet.
+fn code(repository: &Repository) -> Result<String, StatusError> {
+    let mut out = String::new();
+    if let Some(commit) = repository.commit_of("HEAD")? {
+        let fingerprint = repository.fingerprint(&commit)?.to_string();
+        writeln!(out, "Code: {:.12}", fingerprint)?;
+    }
+    let changed = repository.uncommitted_code()?;
+    if !changed.is_empty() {
+        let shown = changed
+            .iter()
+            .take(SHOWN)
+            .map(|file| file.display().to_string());
+        write!(
+            out,
+            "Not committed: {}",
+            shown.collect::<Vec<_>>().join(", ")
+        )?;
+        match changed.len().saturating_sub(SHOWN) {
+            0 => writeln!(out)?,
+            more => writeln!(out, " and {more} more")?,
         }
     }
     Ok(out)
