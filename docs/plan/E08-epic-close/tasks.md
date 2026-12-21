@@ -53,7 +53,7 @@ Out of scope: releases
 Documents: README (epic close)
 
 ## T05 epic-cancel
-status: verified | issue: github#206 | branch: feature/E08-T05-epic-cancel | pr: | depends: T04
+status: completed | issue: github#206 | branch: feature/E08-T05-epic-cancel | pr: local (b264644) | depends: T04
 Goal: An epic can be cancelled without losing what was merged.
 - [x] E08-T05-C1: `devflow epic cancel` shows the merged tasks, the open tasks, the branches and the issues.
 - [x] E08-T05-C2: When merged work should stay, the remaining tasks are cancelled with `devflow epic update` and the epic closes the normal way with the smaller scope.
