@@ -273,7 +273,7 @@ fn e04_t07_c3_show_lists_the_releases_with_their_epics() {
                 depends: E01, E02\nGoal: a\nOut of scope: b\n";
     fs::write(&file, format!("{PLAN}{more}")).unwrap();
     let expected = "\
-This plan is a draft: the developer has not approved it yet.
+This plan is a draft: the developer has not approved it yet. `devflow plan check` shows what is missing.
 
 Release 0.1.0: first sale
   E01 skeleton  completed
@@ -392,4 +392,97 @@ fn a_plan_that_was_never_approved_needs_no_record() {
     fs::write(&file, PLAN.replace("It pays.", "It pays by card.")).unwrap();
     assert_run(&dir, &["check"], 0, "passed").unwrap();
     assert_run(&dir, &["change"], 1, "no approved plan on develop").unwrap();
+}
+
+#[test]
+fn e04_t09_c2_an_approved_plan_that_is_gone_is_refused() {
+    let dir = with_approved_plan("change-gone").unwrap();
+    fs::remove_file(dir.path().join("docs/plan/plan.md")).unwrap();
+    let expected = "docs/plan/plan.md is gone";
+    assert_run(&dir, &["check"], 1, expected).unwrap();
+    assert_run(&dir, &["check", "--approved"], 1, expected).unwrap();
+    assert_run(&dir, &["change"], 1, expected).unwrap();
+}
+
+/// Runs one step of the way and demands the exit code and what the step names as next.
+fn step(dir: &TempDir, command: &str, code: i32, next: &str) -> io::Result<()> {
+    let args: Vec<_> = command.split(' ').collect();
+    let output = dir.devflow(dir.path(), &args)?;
+    let text = [output.stdout, output.stderr].concat();
+    let text = String::from_utf8_lossy(&text);
+    assert_eq!(output.status.code(), Some(code), "{command}: {text}");
+    assert!(text.contains(next), "{command}: {text}");
+    Ok(())
+}
+
+#[test]
+fn e04_t09_c1_every_step_to_an_accepted_plan_names_the_next_one() {
+    let dir = TempDir::new("the-way").unwrap();
+    dir.git(&["init", "--quiet"]).unwrap();
+    let write = |file: &str, change: &dyn Fn(String) -> String| {
+        let file = dir.path().join(file);
+        let text = fs::read_to_string(&file).unwrap();
+        fs::write(&file, change(text)).unwrap();
+    };
+    step(&dir, "status", 0, "`devflow product start`").unwrap();
+    step(&dir, "plan new", 1, "`devflow product check`").unwrap();
+    step(&dir, "product start", 0, "`devflow product check`").unwrap();
+    step(&dir, "product check", 1, "`devflow product check`").unwrap();
+    write("docs/product.md", &|text| text.replace("-->", "-->\nyes"));
+    step(
+        &dir,
+        "product check",
+        0,
+        "`devflow product check --approved`",
+    )
+    .unwrap();
+    step(&dir, "product check --approved", 0, "`devflow plan new`").unwrap();
+    step(
+        &dir,
+        "brainstorm new card",
+        0,
+        "`devflow brainstorm close card",
+    )
+    .unwrap();
+    step(
+        &dir,
+        "brainstorm new bank",
+        0,
+        "`devflow brainstorm close bank",
+    )
+    .unwrap();
+    step(
+        &dir,
+        "brainstorm close card planned E02",
+        1,
+        "`devflow plan new`",
+    )
+    .unwrap();
+    step(
+        &dir,
+        "brainstorm close bank dropped no",
+        0,
+        "`devflow plan new`",
+    )
+    .unwrap();
+    step(&dir, "plan new", 0, "`devflow plan check`").unwrap();
+    step(&dir, "plan show", 0, "`devflow plan check`").unwrap();
+    step(&dir, "plan check", 1, "`devflow plan check`").unwrap();
+    write("docs/plan/plan.md", &|text| {
+        let text = text.replace("Must have:", "Must have:\n- a");
+        let text = text.replace("Goal:", "Goal: a");
+        let text = text.replace("Out of scope:", "Out of scope: b");
+        let epic = "### E02 card\nstatus: planned | depends: E01\nGoal: a\nOut of scope: b\n";
+        text.replace("## Change log", &format!("{epic}\n## Change log"))
+    });
+    step(
+        &dir,
+        "brainstorm close card planned E02",
+        0,
+        "`devflow plan check`",
+    )
+    .unwrap();
+    step(&dir, "plan check", 0, "`devflow plan check --approved`").unwrap();
+    step(&dir, "plan check --approved", 0, "a docs/ branch").unwrap();
+    step(&dir, "plan show", 0, "The developer approved this plan").unwrap();
 }

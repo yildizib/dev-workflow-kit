@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::Exit;
 use super::documents::{Answer, Approved, DocumentError, document, finish, today, with_place};
-use super::show::table;
+use super::show::{report, table};
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::core::kit::{DECISIONS, GUIDE, PLAN, PRODUCT, SESSION, STANDARDS, WORK};
@@ -49,7 +49,9 @@ pub fn show(dir: &Path) -> Answer {
     let text = project_files::text(&root, PLAN)?.unwrap_or_default();
     let mut shown = match approval::read(&text) {
         Ok(Some(date)) => format!("The developer approved this plan on {date}.\n"),
-        _ => "This plan is a draft: the developer has not approved it yet.\n".to_owned(),
+        _ => "This plan is a draft: the developer has not approved it yet. `devflow plan check` \
+              shows what is missing.\n"
+            .to_owned(),
     };
     for release in &plan.releases {
         shown += &format!("\nRelease {}: {}\n", release.version, release.title);
@@ -108,7 +110,9 @@ pub fn change(dir: &Path, reason: Option<&str>) -> Answer {
         )));
     };
     let root = repository.root;
-    let text = project_files::text(&root, PLAN)?.unwrap_or_default();
+    let Some(text) = project_files::text(&root, PLAN)? else {
+        return Ok(Err(gone()));
+    };
     if !plan::mistakes(&text).is_empty() || approval::read(&text).is_err() {
         return Ok(Err(format!(
             "{PLAN} has mistakes. `devflow plan check` names them; correct them first."
@@ -176,22 +180,32 @@ pub fn check_documents(
     approved: Option<&str>,
     out: &mut dyn Write,
 ) -> Result<bool, DocumentError> {
-    let mut passed = document(root, out, "plan", PLAN, |text| {
-        let mut mistakes = plan::mistakes(text);
-        // In front, so that it is seen: without a status nobody knows whether the plan counts.
-        mistakes.splice(..0, approval::read(text).err());
-        // A line that is not understood would look like a change.
-        if let Some(approved) = approved.filter(|_| mistakes.is_empty()) {
-            mistakes = changes::mistakes(approved, text);
-        }
-        Ok(with_place(PLAN, mistakes))
-    })?;
+    let mut passed = if approved.is_some() && !project_files::exists(root, PLAN)? {
+        report(out, "plan", &[gone()])?
+    } else {
+        document(root, out, "plan", PLAN, |text| {
+            let mut mistakes = plan::mistakes(text);
+            // In front, so that it is seen: without a status nobody knows whether the plan counts.
+            mistakes.splice(..0, approval::read(text).err());
+            // A line that is not understood would look like a change.
+            if let Some(approved) = approved.filter(|_| mistakes.is_empty()) {
+                mistakes = changes::mistakes(approved, text);
+            }
+            Ok(with_place(PLAN, mistakes))
+        })?
+    };
     passed &= document(root, out, "standards", STANDARDS, |text| {
         let records = project_files::records(root)?;
         Ok(with_place(STANDARDS, standards::mistakes(text, &records)))
     })?;
     passed &= document(root, out, "references", GUIDE, |_| broken_references(root))?;
     Ok(passed)
+}
+
+fn gone() -> String {
+    format!(
+        "{PLAN} is gone, and the developer has approved it on {WORK}. Bring it back from there."
+    )
 }
 
 /// What the agent guide points to and what does not exist.

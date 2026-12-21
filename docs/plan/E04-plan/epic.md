@@ -21,4 +21,5 @@ Out of scope: starting an epic and changing the tasks of an open one (E05), the 
 
 ## Change log
 
+- 2026-12-21: T09 added, for two findings of the epic review: `brainstorm close` did not say what comes next, and an approved plan could be deleted without `plan check` noticing.
 - 2026-12-21: first draft, approved by the developer.
