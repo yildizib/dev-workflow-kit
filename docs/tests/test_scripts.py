@@ -3,7 +3,7 @@
 Run from the repository root:  python3 -m unittest discover -s docs/tests
 Every test works in a temporary directory; nothing outside it is touched.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
+import hashlib, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GUARD = os.path.join(REPO, ".devflow", "scripts", "hooks", "claude-guard.py")
@@ -144,6 +144,25 @@ class GuardTest(Base):
                   "git push origin feature/1/main"):
             with self.subTest(c):
                 self.assertIn('"ask"', self.assertAllowed(c))
+
+    def test_E08_C9_main_develop_and_gh_pages_are_never_deleted_or_pushed_to(self):
+        for b in ("main", "develop", "gh-pages"):
+            for c in ("git push origin %s", "git push origin HEAD:%s", "git push origin HEAD:refs/heads/%s",
+                      "git push origin --delete %s", "git push --delete origin %s", "git push origin :%s",
+                      "git branch -d %s", "git branch -D %s", "git branch --delete --force %s",
+                      "git branch -m %s other", "git branch -M %s other", "git update-ref -d refs/heads/%s",
+                      "gh api -X DELETE repos/o/r/git/refs/heads/%s", "gh api --method DELETE repos/o/r/git/refs/heads/%s"):
+                with self.subTest(c % b):
+                    self.assertBlocked(c % b)
+        self.assertAllowed("git branch -d feature/1/old")
+        self.assertIn('"ask"', self.assertAllowed("git push origin --delete feature/1/old"))
+
+    def test_E08_C9_no_direct_commit_on_gh_pages(self):
+        pages = self.path("pages")
+        self.git("worktree", "add", "-q", "-b", "gh-pages", pages, cwd=self.main)
+        for c in ("git commit -m x", "git merge feature/1/a", "git cherry-pick HEAD"):
+            with self.subTest(c):
+                self.assertBlocked(c, pages)
 
     def test_skipping_hooks_is_blocked(self):
         for c in ("git commit --no-verify -m x", "git commit -n -m x", "git commit -anm x",
@@ -353,6 +372,20 @@ class HooksTest(Base):
                 r = self.run_cmd(".devflow/scripts/hooks/pre-push", "origin", "url", cwd=p, stdin="refs/heads/x a %s b\n" % ref)
                 self.assertEqual(r.returncode, rc)
 
+
+    def test_E08_C9_hooks_protect_gh_pages_and_refuse_deletions(self):
+        p = self.project("p")
+        zero = "0" * 40
+        for ref in ("refs/heads/main", "refs/heads/develop", "refs/heads/gh-pages"):
+            for local in ("a" * 40, zero):  # an update and a deletion
+                with self.subTest(ref=ref, deletion=local == zero):
+                    r = self.run_cmd(".devflow/scripts/hooks/pre-push", "origin", "url", cwd=p,
+                                     stdin="refs/heads/x %s %s %s\n" % (local, ref, "b" * 40))
+                    self.assertEqual(r.returncode, 1)
+        self.git("switch", "-q", "-C", "gh-pages", cwd=p)
+        r = self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("BLOCKED", r.stdout)
 
     def test_E02_C19_merge_commit_needs_no_issue_number(self):
         p = self.project("p")
@@ -1497,6 +1530,10 @@ class GrantsTest(Base):
         self.env["PATH"] = self.path("bin") + os.pathsep + self.env["PATH"]
         self.gh({})
 
+    def guard_path(self):
+        """The guard of the test project: it reads the settings that sit next to it."""
+        return self.path("p/.devflow/scripts/hooks/claude-guard.py")
+
     def settings(self):
         return json.loads(self.read("p/.claude/settings.json"))
 
@@ -1520,7 +1557,7 @@ class GrantsTest(Base):
         self.write("p/.git/devflow-quick-receipt", self.git("rev-parse", "HEAD^{tree}", cwd=self.p) + "\n")
 
     def guard(self, command):
-        return self.run_cmd(sys.executable, GUARD, stdin=json.dumps({"cwd": self.p, "tool_input": {"command": command}}))
+        return self.run_cmd(sys.executable, self.guard_path(), stdin=json.dumps({"cwd": self.p, "tool_input": {"command": command}}))
 
     def assertAsks(self, command):
         r = self.guard(command)
@@ -1545,7 +1582,8 @@ class GrantsTest(Base):
         self.assertRegex(self.grants().stdout, r"(?m)^pr-merge\s+granted")
         self.grants("grant", "all")
         self.assertNotRegex(self.grants().stdout, "not granted")
-        self.assertIn("Bash(git push:*)", self.settings()["permissions"]["ask"])
+        self.assertNotIn("Bash(git push:*)", self.settings()["permissions"]["ask"])  # E08: push is a grant now
+        self.assertIn("Bash(git tag:*)", self.settings()["permissions"]["ask"])  # tags and releases never are
         self.grants("revoke", "all")
         self.assertEqual(set(self.settings()["permissions"]["ask"]), set(before["permissions"]["ask"]))
         self.assertNotEqual(self.grants("grant", "git-push").returncode, 0)
@@ -1641,6 +1679,134 @@ class GrantsTest(Base):
         self.assertAsks("gh issue close 70")
         self.gh([])
         self.assertAsks("gh issue close 7")
+
+    def in_session(self, command, session):
+        payload = {"cwd": self.p, "session_id": session, "tool_input": {"command": command}}
+        return self.run_cmd(sys.executable, self.guard_path(), stdin=json.dumps(payload))
+
+    def opened(self, session, command, output):
+        """The PostToolUse hook sees the output of gh pr create or gh issue create."""
+        payload = {"hook_event_name": "PostToolUse", "session_id": session, "cwd": self.p,
+                   "tool_input": {"command": command}, "tool_response": {"stdout": output}}
+        r = self.run_cmd(sys.executable, self.guard_path(), stdin=json.dumps(payload))
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def assertAsksIn(self, command, session):
+        r = self.in_session(command, session)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('"ask"', r.stdout, "%s (session %s)" % (command, session))
+
+    def assertSilentIn(self, command, session):
+        r = self.in_session(command, session)
+        self.assertEqual((r.returncode, r.stdout), (0, ""), "%s (session %s)" % (command, session))
+
+    def test_E08_C1_E08_C2_the_new_grants_change_only_their_rules(self):
+        expected = {"push": {"Bash(git push:*)"}, "pr-close": {"Bash(gh pr close:*)"},
+                    "pr-edit": {"Bash(gh pr edit:*)", "Bash(gh pr comment:*)"},
+                    "issue-edit": {"Bash(gh issue edit:*)", "Bash(gh issue comment:*)"}}
+        self.assertNotRegex(self.grants(tty=False).stdout, r"(?m)^commit")  # no ask rule, so nothing to grant
+        for name, rules in expected.items():
+            with self.subTest(name):
+                self.assertRegex(self.grants(tty=False).stdout, r"(?m)^%s\s+not granted" % name)
+                before = set(self.settings()["permissions"]["ask"])
+                self.assertEqual(self.grants("grant", name).returncode, 0)
+                self.assertEqual(before - set(self.settings()["permissions"]["ask"]), rules)
+                self.assertRegex(self.grants().stdout, r"(?m)^%s\s+granted" % name)
+                self.grants("revoke", name)
+                self.assertEqual(set(self.settings()["permissions"]["ask"]), before)
+
+    def test_E08_C3_E08_C4_E08_C6_a_granted_push_covers_one_feature_branch_to_origin(self):
+        one = ("git push -u origin feature/7/x", "git push origin HEAD", "git -c a=b push origin feature/7/x",
+               "bash -c 'git push origin feature/7/x'", "git push origin")
+        more = ("git push", "git push upstream feature/7/x", "git push origin feature/7/x feature/7/y", "git push --tags",
+                "git push origin --tags", "git push origin --delete feature/7/x", "git push origin :feature/7/x",
+                "git push origin foo", "git push --follow-tags origin feature/7/x", "git push origin refs/tags/v1")
+        for c in one + more:
+            with self.subTest(msg="not granted" + " " + c):
+                self.assertAsks(c)
+        self.grants("grant", "push")
+        for c in one:
+            with self.subTest(msg="granted" + " " + c):
+                self.assertSilent(c)
+        for c in more:
+            with self.subTest(msg="still asked" + " " + c):
+                self.assertAsks(c)
+        for c in ("git push origin main", "git push -f origin feature/7/x", "git push origin HEAD:develop",
+                  "git push origin HEAD:gh-pages"):
+            with self.subTest(msg="blocked" + " " + c):
+                self.assertEqual(self.guard(c).returncode, 2, c)
+
+    def test_E08_C3_E08_C4_edits_need_something_this_session_opened(self):
+        mine = ("gh pr edit 12 --title new", "gh pr edit 12 --body-file b.md", "gh pr comment 12 --body hi",
+                "gh issue edit 40 --title t", "gh issue comment 40 --body hi", "git push origin HEAD && gh pr edit 12 --title t")
+        other = ("gh pr edit 13 --title x", "gh pr edit 12 --base main", "gh pr edit 12 --add-label x", "gh pr edit --title x",
+                 "gh issue edit 41 --title x", "gh -R o/r pr edit 12 --title x", "gh issue edit 40 --add-assignee me")
+        self.opened("A", "gh pr create --base develop --title t --body b", "https://github.com/o/r/pull/12\n")
+        self.opened("A", "gh issue create --title t --body-file b.md", "https://github.com/o/r/issues/40\n")
+        for c in mine[:-1] + other:
+            with self.subTest(msg="not granted" + " " + c):
+                self.assertAsksIn(c, "A")
+        self.grants("grant", "pr-edit", "issue-edit")
+        for c in mine[:-1]:
+            with self.subTest(msg="granted, opened here" + " " + c):
+                self.assertSilentIn(c, "A")
+                self.assertAsksIn(c, "B")  # another session opened nothing
+        for c in other:
+            with self.subTest(msg="granted, not covered" + " " + c):
+                self.assertAsksIn(c, "A")
+
+    def test_E08_C3_E08_C4_closing_needs_an_open_unmerged_pr_into_develop_that_this_session_opened(self):
+        self.grants("grant", "pr-close")
+        self.opened("A", "gh pr create --base develop --title t --body b", "https://github.com/o/r/pull/12\n")
+        pr = {"state": "OPEN", "baseRefName": "develop", "mergedAt": None}
+        self.gh(pr)
+        self.assertSilentIn("gh pr close 12", "A")
+        self.assertSilentIn("gh pr close 12 --comment superseded", "A")
+        self.assertAsksIn("gh pr close 12", "B")
+        self.assertAsksIn("gh pr close 13", "A")
+        self.assertAsksIn("gh pr close 12 --delete-branch", "A")
+        for change in ({"state": "MERGED"}, {"state": "CLOSED"}, {"baseRefName": "main"}, {"mergedAt": "2026-12-20T10:00:00Z"}):
+            with self.subTest(change):
+                self.gh(dict(pr, **change))
+                self.assertAsksIn("gh pr close 12", "A")
+
+    def test_E08_C5_settings_guard_and_docs_name_the_same_grants_and_protected_branches(self):
+        spec = importlib.util.spec_from_file_location("grants_mod", os.path.join(REPO, ".devflow", "scripts", "grants.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
+            ask = json.load(f)["permissions"]["ask"]
+        docs = open(os.path.join(REPO, ".devflow", "workflow", "git-workflow.md"), encoding="utf-8").read()
+        for name, (_, rules) in mod.GRANTS.items():
+            with self.subTest(msg=name):
+                for rule in rules:
+                    self.assertIn(rule, ask, "a grant rule that settings.json does not ask for")
+                self.assertIn("| `%s` |" % name, docs, "a grant that the proof table does not list")
+        guard = open(GUARD, encoding="utf-8").read()
+        protected = re.search(r"^PROTECTED = \(([^)]*)\)", guard, re.M).group(1)
+        names = sorted(n.strip().strip('"') for n in protected.split(","))
+        for hook in ("pre-commit", "pre-push", "prepare-commit-msg"):
+            with self.subTest(msg=hook):
+                text = open(os.path.join(REPO, ".devflow", "scripts", "hooks", hook), encoding="utf-8").read()
+                found = re.search(r"(main[|a-z/.-]*gh-pages[|a-z/.-]*)\)", text)
+                self.assertTrue(found, "no protected list in " + hook)
+                self.assertEqual(sorted(n.replace("refs/heads/", "") for n in found.group(1).split("|")), names)
+
+    def test_E08_C7_glab_steps_are_asked_with_every_grant_and_mr_close_has_an_ask_rule(self):
+        self.assertIn("Bash(glab mr close:*)", self.settings()["permissions"]["ask"])
+        self.grants("grant", "all")
+        for c in ("glab mr close 5", "glab mr create --target-branch develop", "glab mr merge 3", "glab issue close 7",
+                  "glab issue create --title t", "glab mr note 3 -m hi", "glab issue update 7 --title t",
+                  "bash -c 'glab mr close 5'", "git push origin feature/7/x && glab mr close 5"):
+            with self.subTest(msg=c):
+                self.assertAsksIn(c, "A")
+
+    def test_E08_C9_a_grant_never_opens_the_protected_branches(self):
+        self.grants("grant", "all")
+        for c in ("git push origin main", "git push origin --delete gh-pages", "git branch -D develop",
+                  "git push -f origin feature/7/x"):
+            with self.subTest(c):
+                self.assertEqual(self.guard(c).returncode, 2, c)
 
     def test_E03_C6_cleanup_apply_is_in_the_ask_list(self):
         self.assertIn("Bash(.devflow/scripts/cleanup.sh --apply:*)", self.settings()["permissions"]["ask"])

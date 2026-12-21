@@ -29,7 +29,7 @@ The following affect the remote system or are hard to undo. Do not do them unles
 - Opening, closing, or editing issues
 - Deleting files or branches (except deleting a merged feature branch, which is part of the workflow). A merge is not finished before the cleanup: check that the issue is closed, update `develop`, then `.devflow/scripts/cleanup.sh` lists first, show the list, get approval, then `--apply`.
 
-Grants exist for opening an issue, opening a PR, merging a PR into `develop`, closing an issue, and `cleanup.sh --apply`. A grant replaces the approval only while the proof exists; when the guard still asks, the user decides. A PR that changes the agent's own rules (this file, `.devflow/`, `.claude/`, `.github/`) is always merged by the user's decision. Push, tags, releases, editing issues, and merging into `main` always need the user. Details: [.devflow/workflow/git-workflow.md](.devflow/workflow/git-workflow.md), section 10
+Grants exist for opening, closing and editing issues, opening, merging, closing and editing PRs (into `develop`), pushing one feature branch to `origin`, and `cleanup.sh --apply`. A grant replaces the approval only while the proof exists; when the guard still asks, the user decides. A PR that changes the agent's own rules (this file, `.devflow/`, `.claude/`, `.github/`) is always merged by the user's decision. Tags, releases, merging into `main`, force push, and any direct commit to, push to or deletion of `main`, `develop` or `gh-pages` always need the user (the last ones are blocked). Details: [.devflow/workflow/git-workflow.md](.devflow/workflow/git-workflow.md), section 10
 
 ## Which guideline when
 

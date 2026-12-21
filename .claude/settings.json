@@ -12,6 +12,7 @@
       "Bash(gh release:*)",
       "Bash(glab mr create:*)",
       "Bash(glab mr merge:*)",
+      "Bash(glab mr close:*)",
       "Bash(glab issue create:*)",
       "Bash(glab issue close:*)",
       "Bash(glab issue update:*)",

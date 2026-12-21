@@ -2,7 +2,7 @@
 # No direct push to main/develop (merging is done via PR). Does not interfere with tag pushes.
 while read -r _ _ remote_ref _; do  # local ref, local commit, remote ref, remote commit
   case "$remote_ref" in
-    refs/heads/main|refs/heads/develop)
+    refs/heads/main|refs/heads/develop|refs/heads/gh-pages)
       echo "BLOCKED: no direct push to $remote_ref. Open a PR (with user approval)." >&2; exit 1 ;;
   esac
 done
