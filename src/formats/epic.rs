@@ -30,6 +30,70 @@ Out of scope: {scope}
     )
 }
 
+/// What the line `Issue:` says: a number such as `github#157`, `pending`, or nothing.
+pub fn issue_value(text: &str) -> &str {
+    let line = text.lines().find_map(|line| line.strip_prefix("Issue:"));
+    line.map_or("", str::trim)
+}
+
+/// The number of the epic issue on GitHub, from the line `Issue: github#157`; `None` when the
+/// epic has none yet or it is pending.
+pub fn issue(text: &str) -> Option<u64> {
+    issue_value(text)
+        .strip_prefix("github#")?
+        .trim()
+        .parse()
+        .ok()
+}
+
+/// Whether the line `Issue:` says anything yet: a number, or `pending`.
+pub fn has_issue(text: &str) -> bool {
+    !issue_value(text).is_empty()
+}
+
+/// The text with `Issue: <value>`: the line that is there gets the value, otherwise the line is
+/// put under the status line, in a paragraph of its own. Without a status line, and without an
+/// `Issue:` line, nothing changes.
+pub fn with_issue(text: &str, value: &str) -> String {
+    let has_line = text.lines().any(|line| line.starts_with("Issue:"));
+    let at = match has_line {
+        true => text
+            .lines()
+            .position(|line| line.starts_with("Issue:"))
+            .map(|at| at + 1),
+        false => document::status(text).map(|(at, _)| at),
+    };
+    let Some(at) = at else {
+        return text.to_owned();
+    };
+    let lines = (1..).zip(text.split_inclusive('\n'));
+    lines
+        .map(|(number, line)| match (number == at, has_line) {
+            (true, true) => {
+                let end = &line[line.trim_end_matches(['\r', '\n']).len()..];
+                format!("Issue: {value}{end}")
+            }
+            (true, false) => {
+                format!(
+                    "{}\n\nIssue: {value}\n",
+                    line.trim_end_matches(['\r', '\n'])
+                )
+            }
+            _ => line.to_owned(),
+        })
+        .collect()
+}
+
+/// The points under `## Epic criteria`, each as its line says it.
+pub fn criteria(text: &str) -> Vec<&str> {
+    let below = text
+        .lines()
+        .skip_while(|line| line.trim() != CRITERIA)
+        .skip(1);
+    let section = below.take_while(|line| !line.starts_with("## "));
+    section.filter(|line| line.starts_with("- ")).collect()
+}
+
 /// Everything that is wrong in the text of the `epic.md` of the epic that `plan.md` calls
 /// `title`, for example `E03 payment`.
 pub fn mistakes(title: &str, text: &str) -> Vec<Mistake> {
@@ -136,5 +200,48 @@ Out of scope: refunds
             assert!(found[0].1.starts_with(expected), "{found:?}");
         }
         assert_eq!(mistakes("E03 payment", "").len(), 4);
+    }
+
+    #[test]
+    fn e06_t02_c1_the_issue_of_the_epic_is_read_only_when_it_is_a_number() {
+        assert_eq!(
+            issue("# E01 a\n\nIssue: github#157\n\nGoal: x\n"),
+            Some(157)
+        );
+        for text in [
+            "Issue: pending\n",
+            "Issue:\n",
+            "Goal: x\n",
+            "Issue: github#x\n",
+        ] {
+            assert_eq!(issue(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn e06_t03_c1_the_issue_line_goes_under_the_status_and_the_criteria_are_listed() {
+        let text = "# E01 a\n\nStatus: accepted (2026-12-22)\n\nGoal: x\n\n## Epic criteria\n\n- one\n- two\n\n## Decisions\n\n- not this\n";
+        assert!(!has_issue(text));
+        let with = with_issue(text, "github#7");
+        assert!(
+            with.contains("Status: accepted (2026-12-22)\n\nIssue: github#7\n\nGoal: x"),
+            "{with}"
+        );
+        assert!(has_issue(&with));
+        assert_eq!(issue(&with), Some(7));
+        assert_eq!(criteria(text), ["- one", "- two"]);
+        assert!(!has_issue("Issue:\n"));
+        assert_eq!(with_issue("no status\n", "pending"), "no status\n");
+    }
+
+    #[test]
+    fn e06_t06_c2_an_issue_line_that_is_there_gets_the_number() {
+        let text = "# E01 a\n\nStatus: accepted (2026-12-22)\n\nIssue: pending\n\nGoal: x\n";
+        let with = with_issue(text, "github#7");
+        assert_eq!(
+            with,
+            "# E01 a\n\nStatus: accepted (2026-12-22)\n\nIssue: github#7\n\nGoal: x\n"
+        );
+        assert_eq!(issue(&with), Some(7));
     }
 }

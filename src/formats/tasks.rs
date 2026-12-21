@@ -16,8 +16,12 @@ pub struct Task {
     pub line: usize,
     pub name: String,
     pub status: Status,
+    /// What the `issue:` field says: empty, `pending` or `github#41`.
+    pub issue: String,
     /// Empty until the task starts.
     pub branch: String,
+    /// What the `pr:` field says: empty, `#12 (a1b2c3d)`, `local (a1b2c3d)` or `pending (...)`.
+    pub pr: String,
     pub depends: Vec<TaskId>,
     /// What a blocked task waits for.
     pub blocked: Option<String>,
@@ -230,9 +234,15 @@ impl Reader {
             }
         };
         let has_status = status.is_ok();
-        let (status, branch, depends) = status.unwrap_or_else(|mistake| {
+        let (status, issue, branch, pr, depends) = status.unwrap_or_else(|mistake| {
             self.broken.push(mistake);
-            (Status::Planned, String::new(), Vec::new())
+            (
+                Status::Planned,
+                String::new(),
+                String::new(),
+                String::new(),
+                Vec::new(),
+            )
         });
         if let Some(id) = id {
             self.tasks.push(Task {
@@ -240,7 +250,9 @@ impl Reader {
                 line: number,
                 name,
                 status,
+                issue,
                 branch,
+                pr,
                 depends,
                 blocked: None,
                 goal: String::new(),
@@ -352,7 +364,7 @@ fn task_heading(line: &str) -> Result<(TaskId, String), String> {
 }
 
 /// Reads `status: planned | issue: | branch: | pr: | depends: T01, T02`.
-fn status_line(line: &str) -> Result<(Status, String, Vec<TaskId>), String> {
+fn status_line(line: &str) -> Result<(Status, String, String, String, Vec<TaskId>), String> {
     let mut parts = line.split('|');
     let mut values = [""; 5];
     for (value, key) in values
@@ -368,7 +380,7 @@ fn status_line(line: &str) -> Result<(Status, String, Vec<TaskId>), String> {
     if parts.next().is_some() {
         return Err(not_a_status_line(line));
     }
-    let [status, _, branch, _, depends] = values;
+    let [status, issue, branch, pr, depends] = values;
     let status = status.parse()?;
     if status == Status::Accepted {
         return Err("a task is never 'accepted'; only an epic is".to_owned());
@@ -380,7 +392,13 @@ fn status_line(line: &str) -> Result<(Status, String, Vec<TaskId>), String> {
             .map(|id| id.trim().parse())
             .collect::<Result<_, _>>()?,
     };
-    Ok((status, branch.to_owned(), depends))
+    Ok((
+        status,
+        issue.to_owned(),
+        branch.to_owned(),
+        pr.to_owned(),
+        depends,
+    ))
 }
 
 fn not_a_status_line(line: &str) -> String {

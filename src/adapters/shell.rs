@@ -14,7 +14,7 @@ pub struct Finished {
 
 /// What git tells its hooks about the commit that is being made. A command that uses git itself
 /// must not see it: it would work on the wrong repository or index.
-const OF_A_HOOK: [&str; 7] = [
+pub(super) const OF_A_HOOK: [&str; 7] = [
     "GIT_DIR",
     "GIT_COMMON_DIR",
     "GIT_WORK_TREE",

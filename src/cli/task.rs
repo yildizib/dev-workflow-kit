@@ -2,6 +2,7 @@
 
 mod clean;
 mod finish;
+mod issue;
 mod next;
 mod on_epic;
 mod review;
@@ -17,7 +18,7 @@ use crate::core::{epic, tasks as rules};
 use crate::formats::plan::Epic;
 use crate::formats::tasks::{self, Task};
 
-use on_epic::OnEpic;
+pub use on_epic::OnEpic;
 
 pub use clean::clean;
 pub use finish::finish;

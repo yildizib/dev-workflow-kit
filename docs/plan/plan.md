@@ -44,7 +44,7 @@ Out of scope: pull requests, issues, parallel tasks
 Notes: Commands: `epic start`, `epic update`, all `task` commands. From here on the tasks of devflow are run with devflow.
 
 ### E06 github
-status: planned | depends: E05
+status: completed | depends: E05
 Goal: Issues and pull requests of a task are opened, merged and closed by the flow.
 Out of scope: GitLab, Jira
 Notes: Commands: `sync`, the remote part of `epic start` and of the `task` commands, work without a connection.

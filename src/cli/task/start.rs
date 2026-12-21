@@ -3,11 +3,13 @@
 use std::path::Path;
 
 use super::clean::leftovers;
+use super::issue;
 use super::{OnEpic, Own};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::Answer;
 use crate::core::{cycle, tasks as rules};
+use crate::formats::epic as epic_file;
 use crate::formats::status_line::with_value;
 use crate::formats::tasks::{self, TaskId};
 use crate::formats::terms::{EpicId, Status};
@@ -48,6 +50,7 @@ pub fn start(dir: &Path, epic_id: EpicId, id: TaskId) -> Answer {
         )));
     }
     let OnEpic {
+        epic,
         base,
         file,
         text,
@@ -68,6 +71,17 @@ pub fn start(dir: &Path, epic_id: EpicId, id: TaskId) -> Answer {
         None => repository.commit_of("HEAD")?.unwrap_or_default(),
     };
     repository.start_branch(&own, &base)?;
+    let folder = project_files::epic_folder(&epic);
+    let of_epic = repository.file_in(&base, &format!("{folder}/epic.md"))?;
+    let epic_issue = of_epic.and_then(|text| epic_file::issue(&text));
+    let issued = match issue::open(&repository, epic_id, epic_issue, task, text) {
+        Ok(issued) => issued,
+        Err(error) => {
+            let _ = repository.go_back(&before, &[own]);
+            return Err(error);
+        }
+    };
+    let (text, said) = (issued.text, issued.said);
     if let Err(error) = project_files::change(root, &file, &text) {
         // The first error is the one to report.
         let _ = repository.go_back(&before, &[own]);
@@ -77,11 +91,12 @@ pub fn start(dir: &Path, epic_id: EpicId, id: TaskId) -> Answer {
     let criteria = criteria.map(|c| format!("  C{}: {}\n", c.number, c.text));
     Ok(Ok(format!(
         "Task {epic_id}-{id} {name} is open on the branch {own}. Its criteria are locked:\n{list}\n\
-         Next step: write the code, and for each criterion a test that carries its ID in its name, \
+         {said}Next step: write the code, and for each criterion a test that carries its ID in its name, \
          for example {example}_... . Commit with a message that starts with `{epic_id}-{id}: `. \
          The status in {file} goes into the first commit.\n",
         name = task.name,
         list = criteria.collect::<String>(),
+        said = said.map(|said| format!("{said}\n")).unwrap_or_default(),
         example = format!("{epic_id}_{id}_c1").to_lowercase(),
     )))
 }

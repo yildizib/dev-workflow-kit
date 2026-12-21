@@ -3,6 +3,7 @@
 pub mod changes;
 pub mod checks;
 pub mod commit;
+pub mod connection;
 pub mod criteria;
 pub mod cycle;
 pub mod documents;
@@ -15,5 +16,6 @@ pub mod push;
 pub mod review;
 pub mod secrets;
 pub mod standards;
+pub mod sync;
 pub mod task_changes;
 pub mod tasks;

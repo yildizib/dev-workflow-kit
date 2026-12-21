@@ -116,7 +116,7 @@ An approved plan changes only with a record. Change `docs/plan/plan.md` on a `do
 
 A document that is not written yet is no mistake; the command says so and goes on. When you have approved a plan without mistakes, the agent records it with `devflow plan check --approved`.
 
-`devflow epic start E03` opens an epic. The plan on `develop` must be approved, every epic it depends on completed there, and no other epic open. It makes the branch `epic/E03-<name>` from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. When you have approved the tasks and their criteria, `devflow epic start --approved` records it in `epic.md` as `Status: accepted (<date>)` and makes the plan of the epic the first commit on its branch. It is refused while `devflow epic check` finds a mistake. The git hooks check this commit too: an agent adds the name of its model, `devflow epic start --approved AI-<vendor>-<model>`, and reads the changes with `devflow secrets review` when the hook asks for it.
+`devflow epic start E03` opens an epic. The plan on `develop` must be approved, every epic it depends on completed there, and no other epic open. It makes the branch `epic/E03-<name>` from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. When you have approved the tasks and their criteria, `devflow epic start --approved` records it in `epic.md` as `Status: accepted (<date>)` and makes the plan of the epic the first commit on its branch. It is refused while `devflow epic check` finds a mistake. With GitHub connected (`devflow sync status`) the same command opens the issue of the epic, with its goal, limits and criteria, and writes `Issue: github#<number>` into `epic.md`; this happens when you have approved the plan, because the criteria are final then, and the line is part of the first commit. Without a connection the line says `Issue: pending`. An epic that has an issue line keeps it. The git hooks check this commit too: an agent adds the name of its model, `devflow epic start --approved AI-<vendor>-<model>`, and reads the changes with `devflow secrets review` when the hook asks for it.
 
 `devflow epic check` looks for mistakes in the open epic, in its folder `docs/plan/<epic>/`:
 
@@ -128,7 +128,7 @@ A document that is not written yet is no mistake; the command says so and goes o
 
 `devflow epic update` is the way to change the tasks of an open epic. The agent changes `tasks.md`, and the command shows what differs from the tasks you approved, which proofs drop, and which tasks wait. When you approve it, `devflow epic update --approved <reason>` writes the date, the tasks and the reason under `## Change log` in `epic.md`. A changed criterion loses its tick and its row in the proof; the others keep theirs, and the task is verified again. `devflow epic update --cancel E03-T04 --approved <reason>` cancels a task, on the branch of the epic. A completed or cancelled task does not change any more.
 
-`devflow task start E03-T02` opens a task: its branch `feature/E03-T02-<name>` from the branch of the epic, and its status `in_progress`. The tasks of the epic must be approved, no other task open, and every task it depends on completed. From then on its criteria are locked. When it cannot go on, `devflow task block <reason>` sets it to `blocked` and writes the reason under its status; `devflow task unblock` takes both back. A blocked task still counts as the open one.
+`devflow task start E03-T02` opens a task: its branch `feature/E03-T02-<name>` from the branch of the epic, and its status `in_progress`. The tasks of the epic must be approved, no other task open, and every task it depends on completed. From then on its criteria are locked. When it cannot go on, `devflow task block <reason>` sets it to `blocked` and writes the reason under its status; `devflow task unblock` takes both back. A blocked task still counts as the open one. With GitHub connected (`devflow sync status`) the command also opens the issue of the task, with its goal and criteria, and writes `github#<number>` into the `issue:` field of `tasks.md`; the file is part of the first commit. Without a connection, or when the issue cannot be opened, the task starts all the same and the field says `pending`. A task that has an issue, or has it pending, is never given another.
 
 `devflow task verify` checks the task of this branch when its code is committed. It runs the checks `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`, and writes the proof `docs/plan/<epic>/proofs/T02.md`: for each criterion the tests that carry its ID and their result, and the fingerprint of the code. Criteria marked `[epic]` or `[manual]` stay open there. Only when every check and every other criterion is green are the criteria ticked and the task `verified`; otherwise the command names what is red or empty and the task stays `in_progress`. When the code changes while it runs, nothing is written.
 
@@ -139,7 +139,11 @@ values:
   task_review: required
 ```
 
-`devflow task finish` merges the task into the branch of its epic. It trusts neither the hooks nor the status and looks again: the proof is there, was written by devflow on this computer, and is for exactly this code; every criterion is green; the branch has the newest state of the epic; no secret came in; and every document that the task names under `Documents:` is changed, or says why not: `README (no change: the command stays)`. The `[manual]` criteria are asked in the terminal, and only you can answer them: a command of the agent is refused. Then the whole task becomes one commit on the branch of the epic, and a second commit writes the status and the merge down. When a step fails, both branches stay as they were. Pull requests are not opened yet; push the branch of the epic yourself.
+`devflow task finish` merges the task into the branch of its epic. It trusts neither the hooks nor the status and looks again: the proof is there, was written by devflow on this computer, and is for exactly this code; every criterion is green; the branch has the newest state of the epic; no secret came in; and every document that the task names under `Documents:` is changed, or says why not: `README (no change: the command stays)`. The `[manual]` criteria are asked in the terminal, and only you can answer them: a command of the agent is refused. Then the whole task becomes one commit on the branch of the epic, and a second commit writes the status and the merge down. When a step fails, both branches stay as they were.
+
+With GitHub connected (`devflow sync status`) the commit is made by a pull request: the command pushes the branch of the epic and the branch of the task, opens the pull request into the branch of the epic, merges it as one commit that is bound to the head it pushed, brings that commit here, and closes the issue of the task, which GitHub does not do by itself because the merge is not into the default branch. The field `pr:` of the task then says `#12 (a1b2c3d)`. A step on GitHub that fails changes nothing here: the message says what was done there and what comes next, and the same command goes on from that point; a pull request that is open is not opened again. An issue that cannot be closed does not undo the merge; the message says so. The commit that writes the status is the only one that is not pushed yet: `git push` it, then `devflow task clean`.
+
+Without a connection the squash commit is made on this machine, as it always was. A project that is carried to GitHub (`trackers: github`) then has `pr: pending (local a1b2c3d)` in the field, and `devflow sync push` catches up; a project without a tracker has `pr: local (a1b2c3d)`, because nothing waits.
 
 `devflow task clean` removes what the finished tasks of the open epic left: their branches, here and on the remote, and the temporary paths that `.devflow/config.yml` names. It lists them first and then deletes them. A branch with commits that are not merged is kept and named; so is a path that leads out of the project or holds files that are in git. No new task starts before this list is empty.
 
@@ -147,6 +151,31 @@ values:
 temporary:
   - tmp/
 ```
+
+`devflow sync status` says whether GitHub is connected. A project is carried to GitHub only when `.devflow/config.yml` names it, whatever its remote is:
+
+```yaml
+trackers: github
+```
+
+There are three states, and each message names the next step. *Local only*: the configuration names no tracker, or the project has no remote; every merge is made on this machine. *Offline*: `gh` is not installed, not logged in (`gh auth login`), or GitHub does not answer; the work goes on here, and what needs GitHub is recorded as pending. *Connected*: GitHub answers for the repository of the remote. devflow starts the program `gh` with an argument list, keeps no token and sends nothing itself. The command changes nothing, here or on GitHub, and a project that is local only never asks GitHub anything.
+
+For a project that names a tracker, `devflow sync status` also shows what waits and where the plan and GitHub differ:
+
+- *Pending*: the issue of the epic or of a task that is `pending`, a task that was merged here (`pr: pending (local a1b2c3d)`) whose issue is not closed yet, and the branches of the open epic that the remote does not have in full, as far as the last push or fetch tells. `devflow sync push` carries them.
+- *Differences*: the plan and GitHub say something else, for example an issue that was closed by hand while the task is open, or a pull request that was merged or closed on GitHub while the plan says otherwise. Each line gives both sides. A difference is only shown: it is never taken over, and the plan files stay the source until you decide. Without a connection the comparison is not made, and the command says so.
+
+The command only asks GitHub (`gh ... view` and `list`); it never opens, merges, closes or edits anything, and it changes no file.
+
+`devflow sync push` catches up with what waited for GitHub. Run it on the branch of the open epic, with GitHub connected; only the folder of the epic may have changes that are not committed. In this order it:
+
+1. looks whether the remote moved: when a branch it is about to push has commits on the remote that are not here, it stops before it does anything, and shows where the branch stands there. You decide: take them in with a merge or a rebase, or leave them;
+2. opens the issues that are `pending`, the one of the epic and those of the tasks;
+3. pushes the branches that the remote does not have in full, also the branch of the epic with the tasks that were merged here;
+4. closes the issue of every task that was merged here (`pr: pending (local a1b2c3d)`); such a task needs no pull request, and its field then says `local (a1b2c3d)`;
+5. writes the numbers back as one commit that touches only the plan folder, `E03: Record what GitHub numbered`, and pushes it. An agent names its model at the end: `devflow sync push AI-<vendor>-<model>`.
+
+A step that fails stops the rest: what was done stays done, is committed, and is named in the message, and what is left stays `pending`. The same command goes on from there, and nothing is opened twice. `devflow sync status` shows that nothing waits any more.
 
 `devflow task next` names what comes next: the open task, the cleanup, the first task that waits for no other one, or that the epic is ready to close. `devflow status` ends with the same line.
 

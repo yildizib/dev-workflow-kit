@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod git;
+pub mod github;
 pub mod hooks;
 pub mod program;
 pub mod project_files;

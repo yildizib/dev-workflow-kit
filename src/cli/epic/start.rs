@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::issue;
 use super::{check_open, newest};
 use crate::adapters::agent;
 use crate::adapters::git::{GitError, Repository};
@@ -169,24 +170,25 @@ pub fn approve(dir: &Path, tag: Option<&str>) -> Answer {
     if !project_files::exists(root, &tasks)? {
         return Ok(Err(format!("{tasks} does not exist.")));
     }
-    match approval::read(&text) {
-        Ok(Some(_)) => {}
-        Ok(None) => {
-            let text = approval::accept(&text, &today(root)?);
-            project_files::change(root, &file, &text)?;
-        }
+    let text = match approval::read(&text) {
+        Ok(Some(_)) => text,
+        Ok(None) => approval::accept(&text, &today(root)?),
         Err((line, mistake)) => return Ok(Err(format!("{file}:{line}: {mistake}"))),
-    }
+    };
+    // The issue is opened when the criteria are final, and it is part of the first commit.
+    let (text, said) = issue::open(&repository, epic, &text)?;
+    project_files::change(root, &file, &text)?;
     let mut message = format!("{}: Plan the epic", epic.id);
     if let Some(tag) = tag {
         message += &format!("\n\n{tag}");
     }
     match repository.commit(&[PLAN, &folder], &message) {
         Ok(()) => Ok(Ok(format!(
-            "The approved plan of {} is the first commit on {}.\n\nNext step: `devflow task \
+            "The approved plan of {} is the first commit on {}.\n\n{}Next step: `devflow task \
              start {}-T01` starts the first task.\n",
             epic.id,
             epic::branch(epic),
+            said.map(|said| format!("{said}\n\n")).unwrap_or_default(),
             epic.id
         ))),
         Err(GitError::Failed { reason, .. }) => Ok(Err(format!(

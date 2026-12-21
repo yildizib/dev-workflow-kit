@@ -108,7 +108,8 @@ fn e05_t05_c1_a_task_gets_its_branch_and_its_status() {
     assert_eq!(branch(&dir).unwrap(), "feature/E02-T01-card");
     let expected = TASKS.replacen(
         "planned | issue: | branch:",
-        "in_progress | issue: | branch: feature/E02-T01-card",
+        // No tracker is named, so the issue waits (E06).
+        "in_progress | issue: pending | branch: feature/E02-T01-card",
         1,
     );
     assert_eq!(tasks(&dir).unwrap(), expected);

@@ -222,7 +222,7 @@ fn e05_t08_c4_the_merge_is_one_commit_and_the_status_another() {
     let short = answer(&["rev-parse", "--short=7", "HEAD~1"]);
     let tasks = read(&dir, FILE).unwrap();
     let status = format!(
-        "status: completed | issue: | branch: feature/E02-T01-card | pr: local ({short}) | \
+        "status: completed | issue: pending | branch: feature/E02-T01-card | pr: local ({short}) | \
          depends: none"
     );
     assert!(tasks.contains(&status), "{tasks}");
