@@ -1,7 +1,7 @@
 ---
 id: E16
 title: full_qa.sh --freeze tolerates the grant state of settings.json
-status: in_progress
+status: completed
 issue: 61
 ---
 ## Goal
