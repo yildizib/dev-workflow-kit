@@ -35,7 +35,7 @@ Out of scope: checking the rules of a plan (E04), writing
 Documents: none
 
 ## T05 tasks-reader
-status: in_progress | issue: github#88 | branch: feature/E01-T05-tasks-reader | pr: | depends: T04
+status: completed | issue: github#88 | branch: feature/E01-T05-tasks-reader | pr: #93 (7ce7e44) | depends: T04
 Goal: devflow understands `tasks.md`.
 - [ ] E01-T05-C1: Tasks are read with status, dependencies and criteria, including `[epic]`, `[manual]` and the tick.
 - [ ] E01-T05-C2: A criterion ID that does not belong to its task is refused with file and line.
