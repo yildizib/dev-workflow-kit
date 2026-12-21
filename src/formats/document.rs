@@ -28,6 +28,29 @@ pub fn with_status(text: &str, status: &str) -> String {
         .collect()
 }
 
+/// The text with one more point at the end of the part `name`, which is added when it is not
+/// there.
+pub fn with_point(text: &str, name: &str, point: &str) -> String {
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let visible = visible(text);
+    let mut lines: Vec<&str> = text.lines().collect();
+    let point = format!("- {point}");
+    let heading = format!("## {name}");
+    if let Some((number, _)) = part(&visible, name) {
+        let below = visible.lines().skip(number);
+        let length = below.take_while(|line| !line.starts_with("# ") && !line.starts_with("## "));
+        let length = length.count();
+        let content = &lines[number..number + length];
+        match content.iter().rposition(|line| !line.trim().is_empty()) {
+            Some(last) => lines.insert(number + last + 1, &point),
+            None => drop(lines.splice(number..number, ["", &point])),
+        }
+    } else {
+        lines.extend(["", &heading, "", &point]);
+    }
+    lines.join(end) + end
+}
+
 /// A new document: every part with the question it answers.
 pub fn frame(title: &str, status: &str, parts: &[(&str, &str)]) -> String {
     let mut text = format!("# {title}\n\n{LABEL} {status}\n");
@@ -65,4 +88,25 @@ pub fn part<'a>(visible: &'a str, name: &str) -> Option<(usize, Vec<&'a str>)> {
         .take_while(|line| !line.starts_with("# ") && !line.starts_with("## "))
         .filter(|line| !line.starts_with('#') && line.contains(|c: char| c.is_alphanumeric()));
     Some((number, content.collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_point_comes_to_the_end_of_its_part() {
+        for (text, expected) in [
+            ("# A\n", "# A\n\n## Log\n\n- new\n"),
+            ("# A\n\n## Log\n", "# A\n\n## Log\n\n- new\n"),
+            ("## Log\n\n- old\n", "## Log\n\n- old\n- new\n"),
+            ("## Log\r\n- old", "## Log\r\n- old\r\n- new\r\n"),
+            (
+                "## Log\n- old\n  more\n\n## Next\n- b\n",
+                "## Log\n- old\n  more\n- new\n\n## Next\n- b\n",
+            ),
+        ] {
+            assert_eq!(with_point(text, "Log", "new"), expected);
+        }
+    }
 }

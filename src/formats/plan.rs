@@ -44,6 +44,8 @@ pub struct Release {
     pub title: String,
     /// The line of its heading.
     pub line: usize,
+    /// The points of its must-have list.
+    pub must_have: Vec<String>,
     /// In the order of the file.
     pub epics: Vec<Epic>,
 }
@@ -56,6 +58,9 @@ pub struct Epic {
     pub name: String,
     pub status: Status,
     pub depends: Vec<EpicId>,
+    pub goal: String,
+    pub scope: String,
+    pub notes: String,
 }
 
 /// Reads the text of a `plan.md`. `file` is only named in the error.
@@ -150,6 +155,7 @@ impl Reader {
                 version,
                 title,
                 line,
+                must_have: Vec::new(),
                 epics: Vec::new(),
             },
             in_must_have: false,
@@ -193,6 +199,7 @@ impl Reader {
                     version: String::new(),
                     title: String::new(),
                     line: number,
+                    must_have: Vec::new(),
                     epics: Vec::new(),
                 },
                 in_must_have: false,
@@ -223,6 +230,9 @@ impl Reader {
                 name,
                 status,
                 depends,
+                goal: String::new(),
+                scope: String::new(),
+                notes: String::new(),
             });
         }
         self.epic = Some(OpenEpic {
@@ -258,12 +268,31 @@ impl Reader {
         let known = if let Some(epic) = &mut self.epic {
             epic.has_goal |= has_text("Goal:");
             epic.has_scope |= has_text("Out of scope:");
+            let epics = self
+                .release
+                .iter_mut()
+                .flat_map(|open| &mut open.release.epics);
+            // An epic with a broken heading is not in the list.
+            if let Some(read) = epics.last().filter(|read| read.line == epic.line) {
+                for (label, text) in [
+                    ("Goal:", &mut read.goal),
+                    ("Out of scope:", &mut read.scope),
+                    ("Notes:", &mut read.notes),
+                ] {
+                    if let Some(more) = line.strip_prefix(label) {
+                        *text = format!("{text} {}", more.trim()).trim().to_owned();
+                    }
+                }
+            }
             // The status line that was missing in its place is reported already.
             LABELS.iter().any(|label| line.starts_with(label))
                 || (!epic.has_status && line.starts_with("status:"))
         } else if let Some(open) = &mut self.release {
             open.in_must_have |= line == "Must have:";
-            open.has_must_have |= open.in_must_have && has_text("- ");
+            if open.in_must_have && has_text("- ") {
+                open.has_must_have = true;
+                open.release.must_have.push(line[2..].trim().to_owned());
+            }
             line == "Must have:" || line.starts_with("- ")
         } else {
             true
