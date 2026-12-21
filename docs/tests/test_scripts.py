@@ -2594,6 +2594,54 @@ class QuickScopeTest(Base):
         self.git("add", "-A", cwd=p)
         self.assertEqual(self.scope(p), ("0", set(), {"kept.py"}))
 
+class QuickSelectTest(Base):
+    """E14-T02: the quick layer picks the tests of what changed and falls back to the full suite."""
+
+    def select(self):
+        spec = importlib.util.spec_from_file_location("quick_select", os.path.join(REPO, "docs", "tests", "quick_select.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_E14_C2_a_mapped_change_runs_only_its_tests(self):
+        got = self.select().select(["docs/skills/devflow/scripts/devflow.sh"])
+        self.assertIn("DevflowTest", got)
+        self.assertIn("MigrateTest", got)
+        self.assertNotIn("GuardTest", got)
+
+    def test_E14_C2_anything_unmapped_or_shared_runs_everything(self):
+        sel = self.select().select
+        for files in (["foo.xyz"], [".devflow/qa.conf"], [".devflow/scripts/quick.sh"], ["docs/tests/test_scripts.py"],
+                      ["docs/tests/quick_select.py"], ["docs/skills/devflow/scripts/devflow.sh", "foo.xyz"], []):
+            with self.subTest(files=files):
+                self.assertIsNone(sel(files))
+
+    def test_E14_C2_every_class_in_the_map_exists(self):
+        mod = self.select()
+        classes = set(re.findall(r"(?m)^class (\w+)\(", repo_text("docs", "tests", "test_scripts.py")))
+        for names in mod.MAP.values():
+            self.assertLessEqual(set(names), classes)
+
+    def test_E14_C2_the_command_prints_a_filter_or_nothing(self):
+        script = os.path.join(REPO, "docs", "tests", "quick_select.py")
+        env = dict(self.env, QUICK_ALL="0", CHANGED_FILES=".devflow/scripts/cleanup.sh")
+        out = subprocess.run([sys.executable, script], env=env, stdout=subprocess.PIPE, text=True).stdout.strip()
+        self.assertEqual(out, "CleanupTest")
+        for env in (dict(self.env, QUICK_ALL="1", CHANGED_FILES=""), dict(self.env, QUICK_ALL="0", CHANGED_FILES="foo.xyz")):
+            out = subprocess.run([sys.executable, script], env=env, stdout=subprocess.PIPE, text=True).stdout.strip()
+            self.assertEqual(out, "")
+
+    def test_E14_C2_qa_conf_uses_the_selection(self):
+        self.assertIn("quick_select.py", read_file(os.path.join(REPO, ".devflow", "qa.conf")))
+
+    def test_E14_C4_the_epic_gate_stays_full(self):
+        # full QA starts without the variables quick.sh sets, so the selection prints nothing
+        self.assertIn("QUICK_ALL", repo_text("docs", "tests", "quick_select.py"))
+        env = {k: v for k, v in self.env.items() if k not in ("QUICK_ALL", "CHANGED_FILES")}
+        out = subprocess.run([sys.executable, os.path.join(REPO, "docs", "tests", "quick_select.py")], env=env,
+                             stdout=subprocess.PIPE, text=True).stdout.strip()
+        self.assertEqual(out, "")
+
 
 if __name__ == "__main__":
     unittest.main()
