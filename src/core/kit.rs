@@ -1,5 +1,7 @@
 //! The files that make a repository a devflow project.
 
+use crate::formats::block::{self, Place};
+
 /// The folder of the git hooks, from the root of the repository.
 pub const HOOKS: &str = ".devflow/hooks";
 
@@ -18,16 +20,29 @@ pub const FILES: [&str; 7] = [
     ".devflow/hooks/pre-commit",
     ".devflow/hooks/commit-msg",
     ".devflow/hooks/pre-push",
-    ".gitignore",
+    IGNORE,
     GUIDE,
-    "CLAUDE.md",
+    CLAUDE,
 ];
 
 /// The three permanent branches of every project.
 pub const BRANCHES: [&str; 3] = ["main", "develop", "gh-pages"];
 
+/// The one of them that holds only published pages. It shares nothing with the code.
+pub const PAGES: &str = "gh-pages";
+
 /// The branch the work starts from.
 pub const WORK: &str = "develop";
+
+/// The branch on which devflow enters a project that has commits already.
+pub const INSTALL: &str = "kit/devflow-install";
+
+/// The plan of a project.
+pub const PLAN: &str = "docs/plan/plan.md";
+
+const IGNORE: &str = ".gitignore";
+const CLAUDE: &str = "CLAUDE.md";
+const IMPORT: &str = "@AGENTS.md";
 
 const HOOK: &str = include_str!("kit/hook.sh");
 
@@ -62,14 +77,30 @@ pub fn new_project() -> Vec<File> {
         hook(".devflow/hooks/pre-commit"),
         hook(".devflow/hooks/commit-msg"),
         hook(".devflow/hooks/pre-push"),
-        file(".gitignore", include_str!("kit/gitignore")),
+        file(IGNORE, include_str!("kit/gitignore")),
         file(GUIDE, &guide),
-        file("CLAUDE.md", "@AGENTS.md\n"),
+        file(CLAUDE, &format!("{IMPORT}\n")),
         // git keeps no empty folder.
         file("docs/brainstorm/.gitkeep", ""),
         file("docs/architecture/adr/.gitkeep", ""),
         file("docs/plan/.gitkeep", ""),
     ]
+}
+
+/// The text of a file that the project shares with devflow, with the part of devflow in it.
+/// `None` for a file that belongs to one of them alone; `Err` is the line of a broken marker.
+pub fn with_devflow(path: &str, text: &str) -> Option<Result<String, usize>> {
+    match path {
+        // The last matching rule wins, so the rules of the project come after ours.
+        IGNORE => Some(block::put(text, include_str!("kit/gitignore"), Place::Top)),
+        GUIDE => Some(block::put(
+            text,
+            include_str!("kit/agents.md"),
+            Place::Bottom,
+        )),
+        CLAUDE => Some(Ok(block::add_line(text, IMPORT))),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

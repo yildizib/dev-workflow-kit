@@ -16,7 +16,7 @@ Usage: devflow <command>
 
 Commands:
   help         Show this text
-  init         Set devflow up in this folder
+  init         Set devflow up in this project
   setup check  Check the files of devflow and run every check command once
   status       Show the branch, the releases, the epics and the open tasks
   --version    Show the version

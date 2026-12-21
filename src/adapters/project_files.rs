@@ -5,14 +5,11 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use crate::core::kit::{CONFIG, GUIDE};
+use crate::core::kit::{CONFIG, GUIDE, PLAN};
 use crate::formats::config::{self, Config};
 use crate::formats::plan::{self, Epic, Plan};
 use crate::formats::tasks::{self, Task};
 use crate::formats::terms::ReadError;
-
-/// From the root of the repository.
-pub const PLAN: &str = "docs/plan/plan.md";
 
 #[derive(Debug)]
 pub enum FileError {
@@ -81,7 +78,8 @@ pub fn tasks_file(epic: &Epic) -> String {
     format!("docs/plan/{}-{}/tasks.md", epic.id, epic.name)
 }
 
-fn text(root: &Path, file: &str) -> Result<Option<String>, FileError> {
+/// The text of any file, from the root of the repository; `None` when it does not exist.
+pub fn text(root: &Path, file: &str) -> Result<Option<String>, FileError> {
     match fs::read_to_string(root.join(file)) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
