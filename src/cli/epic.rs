@@ -25,7 +25,7 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, DocumentError> {
 }
 
 /// The same with the repository at hand. Gives whether nothing is wrong.
-fn check_open(repository: &Repository, out: &mut dyn Write) -> Result<bool, DocumentError> {
+pub fn check_open(repository: &Repository, out: &mut dyn Write) -> Result<bool, DocumentError> {
     let root = &repository.root;
     let plan = project_files::plan(root)?;
     let open: Vec<_> = plan.iter().flat_map(epic::open).collect();

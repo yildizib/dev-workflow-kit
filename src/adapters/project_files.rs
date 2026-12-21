@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
+use std::time::SystemTime;
 
 use super::written_files::WrittenFiles;
 use crate::core::kit::{BRAINSTORMS, CONFIG, DECISIONS, EPICS, PLAN};
@@ -121,6 +122,20 @@ fn names(root: &Path, folder: &str) -> Result<Vec<String>, FileError> {
     let mut names = entries.map(name).collect::<Result<Vec<_>, _>>()?;
     names.sort();
     Ok(names)
+}
+
+/// When a file was last written and how long it is, so that a new report is not mistaken for an
+/// old one. `None` when it does not exist.
+pub fn written(root: &Path, file: &str) -> Result<Option<(SystemTime, u64)>, FileError> {
+    let unreadable = |error| FileError::Unreadable {
+        file: file.to_owned(),
+        error,
+    };
+    match fs::metadata(root.join(file)) {
+        Ok(data) => Ok(Some((data.modified().map_err(unreadable)?, data.len()))),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(unreadable(error)),
+    }
 }
 
 /// `None` when the repository has no plan yet.

@@ -21,7 +21,7 @@ Goal: It pays.
 Out of scope: refunds
 ";
 
-const EPIC: &str = "\
+pub const EPIC: &str = "\
 # E02 payment
 
 Status: accepted (2026-12-21)
@@ -54,10 +54,10 @@ Out of scope: refunds
 Documents: none
 ";
 
-const FILE: &str = "docs/plan/E02-payment/tasks.md";
+pub const FILE: &str = "docs/plan/E02-payment/tasks.md";
 
 /// A project with the open epic E02 on its branch. `develop` knows nothing of it yet.
-fn project(name: &str, epic: &str) -> io::Result<TempDir> {
+pub fn project(name: &str, epic: &str) -> io::Result<TempDir> {
     let dir = TempDir::new(name)?;
     dir.git(&["init", "--quiet", "--initial-branch=develop"])?;
     fs::create_dir_all(dir.path().join("docs/plan/E02-payment"))?;
@@ -72,7 +72,7 @@ fn project(name: &str, epic: &str) -> io::Result<TempDir> {
     Ok(dir)
 }
 
-fn run(dir: &TempDir, args: &[&str]) -> io::Result<(Option<i32>, String)> {
+pub fn run(dir: &TempDir, args: &[&str]) -> io::Result<(Option<i32>, String)> {
     let output = dir.devflow(dir.path(), args)?;
     let text = [&output.stdout[..], &output.stderr[..]].concat();
     let text = String::from_utf8_lossy(&text).into_owned();

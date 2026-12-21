@@ -139,6 +139,7 @@ impl From<DocumentError> for HookError {
             DocumentError::Git(error) => Self::Git(error),
             DocumentError::File(error) => Self::File(error),
             DocumentError::Output(error) => Self::Output(error),
+            DocumentError::NotRun { command, error } => Self::NotRun { command, error },
         }
     }
 }
