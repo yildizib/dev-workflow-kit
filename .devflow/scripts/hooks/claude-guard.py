@@ -80,6 +80,9 @@ def segments(command):
             if words:
                 yield words
             words = []
+            for ch in token:  # a subshell or substitution restores directory and branch when it ends
+                if ch in "()":
+                    yield [ch]
         else:
             words.append(token)
     if words:
@@ -113,8 +116,15 @@ def check(command, state):
         if re.search(r"\bgit\b[^\n]*\b(commit|merge|rebase|cherry-pick|push)\b", command):
             block("the command could not be parsed (unbalanced quotes); simplify it.")
         return
+    saved = []
     for words in parts:
-        check_simple(words, state)
+        if words == ["("]:
+            saved.append((state.cwd, dict(state.branches)))
+        elif words == [")"]:
+            if saved:
+                state.cwd, state.branches = saved.pop()
+        else:
+            check_simple(words, state)
 
 
 def after_wrapper(words, i):
