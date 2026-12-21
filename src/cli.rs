@@ -13,6 +13,7 @@ mod secrets;
 mod setup;
 mod show;
 mod status;
+mod task;
 
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -21,6 +22,7 @@ use std::process::ExitCode;
 
 use crate::core::message::is_tag;
 use crate::core::secrets::review::Reading;
+use crate::core::tasks::read_id;
 use crate::formats::brainstorm::End;
 use documents::DocumentError;
 use secrets::SecretsError;
@@ -56,6 +58,11 @@ Commands:
   epic start --approved [AI-<vendor>-<model>]
                 Commit the plan of the epic, which the developer approved
   epic check    Look for mistakes in the documents of the open epic
+  task start <ID>
+                Open a task: its branch, with its criteria locked
+  task block <reason>
+                Write down what the task of this branch waits for
+  task unblock  Go on with it
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -122,6 +129,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let seconds = match command.as_str() {
         "setup" => "check",
         "epic" => "start or check",
+        "task" => "start, block or unblock",
         "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
@@ -156,6 +164,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan change"
             | "epic start"
             | "epic check"
+            | "task start"
+            | "task block"
+            | "task unblock"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -169,10 +180,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let takes = match command.as_str() {
         // git names the file with the message.
-        "hook commit-msg" | "brainstorm new" => 1,
+        "hook commit-msg" | "brainstorm new" | "task start" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" => usize::MAX,
+        "brainstorm close" | "plan change" | "task block" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -252,6 +263,29 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                                    `devflow epic start --approved [AI-<vendor>-<model>]`";
                     return wrong_use(err, message);
                 }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "task start" | "task block" | "task unblock" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            // One line, also when the reason has more.
+            let words = words.join(" ");
+            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+            let result = match command.as_str() {
+                "task start" => match read_id(&words) {
+                    Ok((epic, task)) => task::start(&dir, epic, task),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                "task block" if !words.contains(|c: char| c.is_alphanumeric()) => {
+                    return wrong_use(err, "it is `devflow task block <reason>`");
+                }
+                "task block" => task::block(&dir, &words),
+                _ => task::unblock(&dir),
             };
             match result {
                 Ok(Ok(text)) => text,

@@ -106,6 +106,9 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
 
 /// The status of a task, which falls back when its proof is not for the code of its branch.
 fn standing(repository: &Repository, epic: &Epic, task: &Task) -> Result<String, StatusError> {
+    if let (Status::Blocked, Some(reason)) = (task.status, &task.blocked) {
+        return Ok(format!("{} ({reason})", task.status));
+    }
     if task.status != Status::Verified {
         return Ok(task.status.to_string());
     }

@@ -1,5 +1,7 @@
 # E05 task-loop
 
+Status: accepted (2026-12-21)
+
 Issue: github#157
 
 Goal: A task goes from start to merge with proof, on this machine.

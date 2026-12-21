@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check`, `devflow task start`, `block` and `unblock`, and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -123,6 +123,9 @@ A document that is not written yet is no mistake; the command says so and goes o
 - an `epic.md` without `Goal:`, `Out of scope:` or a point under `## Epic criteria`, and a heading or a folder with another name than the plan gives the epic
 - a task without `Goal:`, `Out of scope:`, `Documents:` (`none` when it changes none) or a criterion, and a criterion that belongs to another task
 - an ID that is used twice, a dependency on a task that is not in the epic, and tasks that wait for each other
+- a criterion of a started task that is not as you approved it: changed, removed, added, or with another mark (`[epic]`, `[manual]`)
+
+`devflow task start E03-T02` opens a task: its branch `feature/E03-T02-<name>` from the branch of the epic, and its status `in_progress`. The tasks of the epic must be approved, no other task open, and every task it depends on completed. From then on its criteria are locked. When it cannot go on, `devflow task block <reason>` sets it to `blocked` and writes the reason under its status; `devflow task unblock` takes both back. A blocked task still counts as the open one.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 
