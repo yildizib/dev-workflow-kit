@@ -181,6 +181,40 @@ impl Repository {
         result
     }
 
+    /// The ID of the whole staged content; every other content has another one.
+    pub fn staged_content(&self) -> Result<String, GitError> {
+        let tree = answer(&self.root, &["write-tree"])?;
+        Ok(String::from_utf8_lossy(&without_line_end(tree)).into_owned())
+    }
+
+    /// The staged changes as text for a reader, without the settings of this user.
+    pub fn staged_changes(&self) -> Result<Vec<u8>, GitError> {
+        let args = [
+            "diff",
+            "--cached",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-relative",
+        ];
+        answer(&self.root, &args)
+    }
+
+    /// The staged text of one file, from the root of the repository.
+    pub fn staged_file(&self, path: &str) -> Result<Option<String>, GitError> {
+        // Without a commit before the colon git looks among the staged files.
+        if !self.holds("", path)? {
+            return Ok(None);
+        }
+        let text = answer(&self.root, &["cat-file", "blob", &format!(":{path}")])?;
+        Ok(Some(String::from_utf8_lossy(&text).into_owned()))
+    }
+
+    /// Stages one file, from the root of the repository.
+    pub fn stage(&self, path: &str) -> Result<(), GitError> {
+        answer(&self.root, &["add", "--", path]).map(drop)
+    }
+
     /// Whether the working copy is what is staged: no change and no new file beside it.
     pub fn is_as_staged(&self) -> Result<bool, GitError> {
         let args = ["diff", "--quiet", "--no-ext-diff"];
@@ -203,9 +237,8 @@ impl Repository {
     /// whether it is new. It stays in the git folder, so the next time only the changed files
     /// are written, and what the commands of the project left there is used again.
     pub fn staged_copy(&self) -> Result<(PathBuf, bool), GitError> {
-        let tree = answer(&self.root, &["write-tree"])?;
-        let tree = String::from_utf8_lossy(&without_line_end(tree)).into_owned();
-        let folder = self.git_folder("--git-dir")?.join("devflow/staged");
+        let tree = self.staged_content()?;
+        let folder = self.own_folder()?.join("devflow/staged");
         let is_new = !folder.join(".git").exists();
         if is_new {
             match fs::remove_dir_all(&folder) {
@@ -270,6 +303,11 @@ impl Repository {
     /// The git folder that all worktrees share. A clone or a pull brings nothing into it.
     pub fn common_folder(&self) -> Result<PathBuf, GitError> {
         self.git_folder("--git-common-dir")
+    }
+
+    /// The git folder of this working copy; a worktree has its own.
+    pub fn own_folder(&self) -> Result<PathBuf, GitError> {
+        self.git_folder("--git-dir")
     }
 
     fn git_folder(&self, kind: &str) -> Result<PathBuf, GitError> {

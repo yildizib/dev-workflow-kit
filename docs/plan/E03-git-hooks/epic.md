@@ -17,6 +17,7 @@ Out of scope: the hooks of the agent (E07), looking up a proof before a push (E0
 - **The hooks are switched on last (T07, T08).** Until then a hook that cannot check would block every commit.
 - **Until E07 the tag of an agent's commit is checked for its form only.** The hook that writes the name of the model comes with E07; refusing an unknown model before that would block every commit of the agent.
 - **`gh-pages` changes only by a merged pull request from a `pages/<topic>` branch**, decided by the developer. A direct commit or push is stopped. The merge on GitHub runs no local hook, and fetching its result makes no commit, so neither is stopped.
+- **Released false alarms are a file of the project**, `.devflow/allowed-secrets`, so they hold on every branch and machine. That the agent does not write this file itself is guarded by its rights (E07); until then the pull request shows it.
 
 ## Change log
 

@@ -4,9 +4,11 @@
 //! that looks random. It prevents accidents: a secret that somebody hides on purpose, or a
 //! password made of plain words, is not found here.
 
+pub mod allowed;
 mod assigned;
 mod entropy;
 mod private_data;
+pub mod review;
 mod tokens;
 
 use std::borrow::Cow;
@@ -50,14 +52,25 @@ pub struct Finding {
     pub file: PathBuf,
     /// Counted from 1.
     pub line: usize,
+    /// The character in the line, counted from 1.
+    pub column: usize,
     pub kind: Kind,
     /// The first characters.
     pub start: String,
+    /// Tells this text in this file from every other one.
+    pub mark: u64,
+}
+
+impl Finding {
+    /// As it is shown, and as the developer names the finding.
+    pub fn place(&self) -> String {
+        format!("{}:{}:{}", self.file.display(), self.line, self.column)
+    }
 }
 
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.file.display(), self.line, self.kind)?;
+        write!(f, "{}: {}", self.place(), self.kind)?;
         if !self.start.is_empty() {
             write!(f, " ({}...)", self.start)?;
         }
@@ -74,31 +87,59 @@ pub fn scan(file: &Path, content: &[u8]) -> Vec<Finding> {
         return vec![Finding {
             file: file.to_owned(),
             line: 1,
+            column: 1,
             kind: Kind::SecretFile,
             start: String::new(),
+            mark: mark(file, content),
         }];
     }
     let mut findings = Vec::new();
     // Inside the lines of a key or a certificate, which its first line has named already.
     let mut is_block = false;
+    let mut from = 0;
     for (number, bytes) in (1..).zip(content.split(|byte| *byte == b'\n')) {
         let line = readable(bytes);
         if line.contains("-----BEGIN ") {
             is_block = true;
         }
         for (kind, range) in in_line(file, &line, is_block) {
+            let secret = match kind {
+                // The match is only the name of the key.
+                Kind::PrivateKey => block(&content[from..]),
+                _ => line[range.clone()].as_bytes(),
+            };
             findings.push(Finding {
                 file: file.to_owned(),
                 line: number,
                 kind,
+                column: line[..range.start].chars().count() + 1,
+                mark: mark(file, secret),
                 start: start(&line[range]),
             });
         }
         if line.contains("-----END ") {
             is_block = false;
         }
+        from += bytes.len() + 1;
     }
     findings
+}
+
+/// A key up to its last line, or all of the text when that is missing.
+fn block(text: &[u8]) -> &[u8] {
+    let end = b"-----END ";
+    let end = text.windows(end.len()).position(|part| part == end);
+    &text[..end.unwrap_or(text.len())]
+}
+
+/// FNV-1a over the name of the file and the text. It must stay as it is, because it is written
+/// into the projects.
+fn mark(file: &Path, text: &[u8]) -> u64 {
+    let name = file.as_os_str().as_encoded_bytes();
+    let bytes = name.iter().chain(&[0]).chain(text);
+    bytes.fold(0xcbf2_9ce4_8422_2325, |mark, byte| {
+        (mark ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// The secrets of a line; of two that overlap only the first kind.
@@ -241,7 +282,7 @@ mod tests {
         );
         assert_eq!(found.len(), 1);
         let text = found[0].to_string();
-        assert_eq!(text, "docs/a.md:2: GitHub token (ghp_...)");
+        assert_eq!(text, "docs/a.md:2:5: GitHub token (ghp_...)");
         assert!(!format!("{found:?}").contains("k2Jd"));
         assert_eq!(start("abc"), "a");
     }
@@ -267,6 +308,23 @@ mod tests {
             assert_eq!(scan_text(file, &[&["a"]]).len(), expected, "{file}");
         }
         assert_eq!(scan_text(".env", &[]).len(), 0);
+    }
+
+    #[test]
+    fn e03_t05_c2_the_mark_of_a_key_covers_the_whole_key_and_never_changes() {
+        let key = |body: &str| {
+            let name = "PRIVATE KEY";
+            let lines: [&[&str]; 3] = [
+                &["-----BEGIN ", name, "-----"],
+                &[body],
+                &["-----END ", name, "-----"],
+            ];
+            scan_text("a", &lines)[0].mark
+        };
+        assert_eq!(key("b"), key("b"));
+        assert_ne!(key("b"), key("c"));
+        // Published values of the hash.
+        assert_eq!(mark(Path::new(""), b""), 0xaf63_bd4c_8601_b7df);
     }
 
     #[test]
