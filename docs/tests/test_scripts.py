@@ -3,7 +3,7 @@
 Run from the repository root:  python3 -m unittest discover -s docs/tests
 Every test works in a temporary directory; nothing outside it is touched.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
+import hashlib, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GUARD = os.path.join(REPO, ".devflow", "scripts", "hooks", "claude-guard.py")
@@ -1769,6 +1769,28 @@ class GrantsTest(Base):
             with self.subTest(change):
                 self.gh(dict(pr, **change))
                 self.assertAsksIn("gh pr close 12", "A")
+
+    def test_E08_C5_settings_guard_and_docs_name_the_same_grants_and_protected_branches(self):
+        spec = importlib.util.spec_from_file_location("grants_mod", os.path.join(REPO, ".devflow", "scripts", "grants.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
+            ask = json.load(f)["permissions"]["ask"]
+        docs = open(os.path.join(REPO, ".devflow", "workflow", "git-workflow.md"), encoding="utf-8").read()
+        for name, (_, rules) in mod.GRANTS.items():
+            with self.subTest(msg=name):
+                for rule in rules:
+                    self.assertIn(rule, ask, "a grant rule that settings.json does not ask for")
+                self.assertIn("| `%s` |" % name, docs, "a grant that the proof table does not list")
+        guard = open(GUARD, encoding="utf-8").read()
+        protected = re.search(r"^PROTECTED = \(([^)]*)\)", guard, re.M).group(1)
+        names = sorted(n.strip().strip('"') for n in protected.split(","))
+        for hook in ("pre-commit", "pre-push", "prepare-commit-msg"):
+            with self.subTest(msg=hook):
+                text = open(os.path.join(REPO, ".devflow", "scripts", "hooks", hook), encoding="utf-8").read()
+                found = re.search(r"(main[|a-z/.-]*gh-pages[|a-z/.-]*)\)", text)
+                self.assertTrue(found, "no protected list in " + hook)
+                self.assertEqual(sorted(n.replace("refs/heads/", "") for n in found.group(1).split("|")), names)
 
     def test_E08_C9_a_grant_never_opens_the_protected_branches(self):
         self.grants("grant", "all")
