@@ -9,7 +9,7 @@ Out of scope: using it (T06)
 Documents: none
 
 ## T02 status-cycle
-status: in_progress | issue: github#159 | branch: feature/E05-T02-status-cycle | pr: | depends: none
+status: completed | issue: github#159 | branch: feature/E05-T02-status-cycle | pr: #171 (aa2b11c) | depends: none
 Goal: A status in the plan moves only the way the product document allows.
 - [ ] E05-T02-C1: Every allowed move of a task and of an epic is written into its line and nothing else in the file changes; every other move is refused and names the allowed ones.
 - [ ] E05-T02-C2: A `verified` task whose fingerprint no longer matches is shown as `in_progress` by `devflow status`.
