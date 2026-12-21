@@ -112,7 +112,8 @@ pub fn close(dir: &Path, topic: &str, end: &End) -> Answer {
     if let End::Planned(epics) = end {
         let Some(plan) = project_files::plan(&root)? else {
             return Ok(Err(format!(
-                "{PLAN} does not exist yet, so no epic can come from '{topic}'."
+                "{PLAN} does not exist yet, so no epic can come from '{topic}'. `devflow plan new` \
+                 writes it; then write the epics into it, and close the topic."
             )));
         };
         let planned: Vec<_> = plan.releases.iter().flat_map(|r| &r.epics).collect();
@@ -128,7 +129,11 @@ pub fn close(dir: &Path, topic: &str, end: &End) -> Answer {
         }
     }
     project_files::change(&root, &file, &brainstorm::close(text, end, &today(&root)?))?;
-    Ok(Ok(format!("Closed: {file}\n")))
+    let next = match project_files::exists(&root, PLAN)? {
+        true => "`devflow plan check` shows whether the plan is complete",
+        false => "`devflow plan new` starts the plan, when no other topic is open",
+    };
+    Ok(Ok(format!("Closed: {file}\n\nNext step: {next}.\n")))
 }
 
 fn is_open(topic: &Topic) -> bool {

@@ -111,6 +111,7 @@ An approved plan changes only with a record. Change `docs/plan/plan.md` on a `do
 - a dependency on an epic that is not in the plan, or epics that wait for each other: `E02 -> E04 -> E03 -> E02`
 - coding standards (`docs/coding-standards.md`) that name no decision record, or one that is missing or not in force. They name them like this: `Based on the decision records 0001 and 0002.` A record is the file `docs/architecture/adr/0001-<name>.md` with the line `Status: accepted (<date>)`
 - a change of an approved plan that no new line under `## Change log` names, and every change of a completed or cancelled epic
+- an approved plan that is no longer there
 - a file or folder that `AGENTS.md` refers to and that does not exist
 
 A document that is not written yet is no mistake; the command says so and goes on. When you have approved a plan without mistakes, the agent records it with `devflow plan check --approved`.

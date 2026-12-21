@@ -66,3 +66,11 @@ Goal: `devflow plan change` makes a change of an accepted plan visible and recor
 - [ ] E04-T08-C3: `plan check` refuses an accepted plan that was changed without a record.
 Out of scope: changes of the open epic (`epic update`, E05)
 Documents: README (plan)
+
+## T09 review-corrections
+status: in_progress | issue: github#154 | branch: feature/E04-T09-review-corrections | pr: | depends: T08
+Goal: The two findings of the epic review are corrected.
+- [ ] E04-T09-C1: Every command between `product start` and the accepted plan names the next step, also `brainstorm close` and its refusal without a plan.
+- [ ] E04-T09-C2: `plan check` refuses when the approved plan is no longer there.
+Out of scope: a second change of an epic after its record on the same branch
+Documents: README (plan)
