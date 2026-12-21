@@ -3,6 +3,7 @@
 pub mod changes;
 pub mod checks;
 pub mod commit;
+pub mod cycle;
 mod entries;
 pub mod epic;
 pub mod kit;

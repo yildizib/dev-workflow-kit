@@ -12,7 +12,7 @@ use crate::formats::brainstorm;
 use crate::formats::config::{self, Config};
 use crate::formats::decision;
 use crate::formats::plan::{self, Epic, Plan};
-use crate::formats::tasks::{self, Task};
+use crate::formats::tasks::{self, Task, TaskId};
 use crate::formats::terms::ReadError;
 
 #[derive(Debug)]
@@ -141,6 +141,11 @@ pub fn tasks(root: &Path, epic: &Epic) -> Result<Option<Vec<Task>>, FileError> {
 /// From the root of the repository.
 pub fn tasks_file(epic: &Epic) -> String {
     format!("{}/tasks.md", epic_folder(epic))
+}
+
+/// From the root of the repository.
+pub fn proof_file(epic: &Epic, task: TaskId) -> String {
+    format!("{}/proofs/{task}.md", epic_folder(epic))
 }
 
 pub fn epic_folder(epic: &Epic) -> String {
