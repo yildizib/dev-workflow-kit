@@ -267,7 +267,7 @@ A short look back before the next epic: what was learned, the idea box, the debt
 
 **Ship** (every step here is the developer's decision)
 6. `devflow release ship` refuses without a green full QA for exactly this fingerprint. Then: pull request from `release/1.2.0` into `main`, merged with a merge commit.
-7. The tag `v1.2.0` is set on that merge commit and the release is published with its notes.
+7. The tag `v1.2.0` is set on that merge commit and the release is published with its notes. If the project ships compiled files, they are built from the tag in a clean copy, packed with their checksums and attached to the release. The package holds only compiled files, no source. This is the only place where compiled files leave the machine: they are never committed to git (11.1).
 8. If the project publishes pages, they are updated by a pull request from a `pages/` branch into `gh-pages`.
 
 **Return**
