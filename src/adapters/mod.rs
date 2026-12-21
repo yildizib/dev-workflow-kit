@@ -1,5 +1,6 @@
 //! What connects devflow to other programs and to files.
 
+pub mod agent;
 pub mod git;
 pub mod program;
 pub mod project_files;

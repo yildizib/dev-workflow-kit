@@ -120,7 +120,13 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Err(error) => return failed(err, &error),
         },
         "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?), err),
-        "hook commit-msg" => return hooked(hook::commit_msg(&std::env::current_dir()?), err),
+        "hook commit-msg" => {
+            let Some(file) = rest.first() else {
+                return wrong_use(err, "'hook commit-msg' needs the file with the message");
+            };
+            let result = hook::commit_msg(&std::env::current_dir()?, file.as_ref());
+            return hooked(result, err);
+        }
         "init" => match init::run(&std::env::current_dir()?) {
             Ok(text) => text,
             Err(error) => return failed(err, &error),
