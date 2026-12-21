@@ -2355,6 +2355,18 @@ class ReviewDocsTest(Base):
         self.assertIn("## `/devflow qa`", skill)
         self.assertIn("/devflow qa", repo_text("README.md").split("## Türkçe", 1)[1])
 
+    def test_E17_C6_the_readme_is_a_product_summary_in_both_languages(self):
+        english, turkish = repo_text("README.md").split("\n## Türkçe\n", 1)
+        self.assertEqual(re.findall(r"(?m)^## (.+)$", english)[:6],
+                         ["What it is", "Problems it solves", "How it works", "Getting started", "Commands", "Limits"])
+        self.assertEqual(re.findall(r"(?m)^### (.+)$", turkish),
+                         ["Nedir", "Hangi sorunları çözer", "Nasıl çalışır", "Başlangıç", "Komutlar", "Sınırlar"])
+
+    def test_E17_C7_the_readme_describes_the_scope_of_the_quick_layer(self):
+        readme = repo_text("README.md")
+        self.assertNotIn("linters and all tests", readme)
+        self.assertRegex(readme, r"quick\.sh +# .*what changed")
+
     def test_E06_C17_cleanup_is_the_last_step_of_every_merge(self):
         self.assertIn("cleanup.sh", repo_text(".devflow", "workflow", "session-handoff.md"))
         self.assertIn("A merge is not finished before the cleanup", repo_text("AGENTS.md"))
