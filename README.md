@@ -273,6 +273,10 @@ A push of a task branch does not repeat what is proven. When the pushed commit h
 
 git runs no commit hook for `git revert`, `git cherry-pick`, a rebase and a merge that only moves the branch forward. The push still checks what they made.
 
+### Closing an epic
+
+The review of an epic is required, and it comes after the last task. `devflow epic review` works on the checked-out branch of the open epic and stops while a task is not closed or the finished tasks left branches (`devflow task clean`). It shows what to read: `git diff develop...HEAD`, the criteria of the epic, the out-of-scope list and the coding standards. `devflow epic review clean` records that nothing was found, and `devflow epic review finding open|fixed|debt <what>` records a finding; a debt is added to `docs/plan/debts.md`. The note is written to `proofs/epic-review.md` with the fingerprint of the code that was read, and a review of older code is marked as outdated. The code has to be committed.
+
 ### Secrets
 
 `devflow secrets scan` reads the whole staged content of every file that is part of the commit, code and documents alike. It looks for:

@@ -617,7 +617,7 @@ fn devflow(rest: &[&str]) -> Step {
             found.rights = vec![Right::GitPush, Right::IssueOpen, Right::IssueClose]
         }
         ("task", Some("verify" | "review" | "block" | "unblock" | "next"))
-        | ("epic", Some("check" | "update"))
+        | ("epic", Some("check" | "update" | "review"))
         | ("sync", Some("status"))
         | ("rights", Some("show"))
         | ("session", Some("start" | "stop"))
@@ -635,7 +635,7 @@ fn devflow(rest: &[&str]) -> Step {
         ("init" | "update" | "migrate", _) => {
             found.developer = Some("it changes the kit of the project")
         }
-        ("epic", Some("accept" | "cancel" | "close" | "verify" | "review")) => {
+        ("epic", Some("accept" | "cancel" | "close")) => {
             found.developer = Some("the acceptance, the cancelling and the closing of an epic");
         }
         ("release" | "fix", _) => found.developer = Some("releases"),

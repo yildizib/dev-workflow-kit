@@ -1,6 +1,7 @@
 //! `devflow epic`: the epic that is open.
 
 mod issue;
+mod review;
 mod start;
 mod update;
 
@@ -18,6 +19,7 @@ use crate::core::{epic, tasks};
 use crate::formats;
 use crate::formats::plan::Epic;
 
+pub use review::{Reading, record as record_review, show as show_review};
 pub use start::{approve, start};
 pub use update::update;
 

@@ -71,6 +71,10 @@ Commands:
                 Write down what the task of this branch waits for
   task unblock  Go on with it
   task verify   Run the checks of the task and write the proof of its criteria
+  epic review   Show what a review of the epic has to read
+  epic review clean
+  epic review finding open|fixed|debt <what>
+                Write the review of the epic into its review proof
   task review   Show what a review of the task has to read
   task review clean
   task review finding open|fixed|debt <what>
@@ -155,7 +159,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut rest = rest;
     let seconds = match command.as_str() {
         "setup" => "check or claude",
-        "epic" => "start, check or update",
+        "epic" => "start, check, update or review",
         "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
         "product" => "start or check",
@@ -198,6 +202,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "epic start"
             | "epic check"
             | "epic update"
+            | "epic review"
             | "task start"
             | "task block"
             | "task unblock"
@@ -235,8 +240,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "rights revoke" | "setup claude" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" | "epic update" | "task block" | "task review"
-        | "session stop" => usize::MAX,
+        "brainstorm close" | "plan change" | "epic update" | "epic review" | "task block"
+        | "task review" | "session stop" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -453,6 +458,33 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
             Err(error) => return failed(err, &error),
         },
+        "epic review" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let result = match &words[..] {
+                [] => epic::show_review(&dir),
+                ["clean"] => epic::record_review(&dir, epic::Reading::Clean),
+                ["finding", state, what @ ..] if !what.is_empty() => match state.parse() {
+                    Ok(state) => {
+                        let what = what.join(" ");
+                        epic::record_review(&dir, epic::Reading::Finding(state, &what))
+                    }
+                    Err(message) => return wrong_use(err, &message),
+                },
+                _ => {
+                    let message = "it is `devflow epic review`, then `devflow epic review clean` \
+                                   or `devflow epic review finding open|fixed|debt <what>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         "task review" => {
             let dir = std::env::current_dir()?;
             let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();

@@ -5,6 +5,7 @@ mod claude_hooks;
 mod cli;
 mod epic;
 mod epic_issue;
+mod epic_review;
 mod epic_start;
 mod epic_update;
 mod fingerprint;

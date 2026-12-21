@@ -13,12 +13,12 @@ that no test can prove E08-T01-C3 [manual]: ...
 -->
 
 ## T01 epic-review
-status: planned | issue: github#202 | branch: | pr: | depends: none
+status: verified | issue: github#202 | branch: feature/E08-T01-epic-review | pr: | depends: none
 Goal: The review of an epic is recorded for the code it read, and a finding has a place to go.
-- [ ] E08-T01-C1: `devflow epic review` shows what the review has to read: the changes of the epic against `develop`, the criteria, the out-of-scope list and the coding standards.
-- [ ] E08-T01-C2: `devflow epic review clean` and `devflow epic review finding open|fixed|debt <what>` record the result in `proofs/epic.md` for the fingerprint of the code; a debt is added to `docs/plan/debts.md`.
-- [ ] E08-T01-C3: A review recorded for older code is out of date, and the epic does not close with it.
-- [ ] E08-T01-C4: The gate before it stops while a task or a cleanup is open, and names it.
+- [x] E08-T01-C1: `devflow epic review` shows what the review has to read: the changes of the epic against `develop`, the criteria, the out-of-scope list and the coding standards.
+- [x] E08-T01-C2: `devflow epic review clean` and `devflow epic review finding open|fixed|debt <what>` record the result in `proofs/epic.md` for the fingerprint of the code; a debt is added to `docs/plan/debts.md`.
+- [x] E08-T01-C3: A review recorded for older code is out of date, and the epic does not close with it.
+- [x] E08-T01-C4: The gate before it stops while a task or a cleanup is open, and names it.
 Out of scope: the medium QA (T02)
 Documents: README (epic close)
 
