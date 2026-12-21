@@ -30,6 +30,13 @@ Out of scope: {scope}
     )
 }
 
+/// The number of the epic issue on GitHub, from the line `Issue: github#157`; `None` when the
+/// epic has none yet or it is pending.
+pub fn issue(text: &str) -> Option<u64> {
+    let line = text.lines().find_map(|line| line.strip_prefix("Issue:"))?;
+    line.trim().strip_prefix("github#")?.trim().parse().ok()
+}
+
 /// Everything that is wrong in the text of the `epic.md` of the epic that `plan.md` calls
 /// `title`, for example `E03 payment`.
 pub fn mistakes(title: &str, text: &str) -> Vec<Mistake> {
@@ -136,5 +143,21 @@ Out of scope: refunds
             assert!(found[0].1.starts_with(expected), "{found:?}");
         }
         assert_eq!(mistakes("E03 payment", "").len(), 4);
+    }
+
+    #[test]
+    fn e06_t02_c1_the_issue_of_the_epic_is_read_only_when_it_is_a_number() {
+        assert_eq!(
+            issue("# E01 a\n\nIssue: github#157\n\nGoal: x\n"),
+            Some(157)
+        );
+        for text in [
+            "Issue: pending\n",
+            "Issue:\n",
+            "Goal: x\n",
+            "Issue: github#x\n",
+        ] {
+            assert_eq!(issue(text), None, "{text}");
+        }
     }
 }

@@ -10,11 +10,11 @@ Out of scope: opening anything on GitHub
 Documents: README (configuration, sync)
 
 ## T02 task-issue
-status: planned | issue: github#185 | branch: | pr: | depends: T01
+status: verified | issue: github#185 | branch: feature/E06-T02-task-issue | pr: | depends: T01
 Goal: `devflow task start` opens the issue of the task.
-- [ ] E06-T02-C1: Connected, it opens an issue with the goal and the criteria of the task and writes `github#<number>` into the `issue:` field, in the commit that starts the task.
-- [ ] E06-T02-C2: Local only or offline, the task starts all the same and its `issue:` field says `pending`.
-- [ ] E06-T02-C3: A task that has an issue already is not given a second one.
+- [x] E06-T02-C1: Connected, it opens an issue with the goal and the criteria of the task and writes `github#<number>` into the `issue:` field, in the commit that starts the task.
+- [x] E06-T02-C2: Local only or offline, the task starts all the same and its `issue:` field says `pending`.
+- [x] E06-T02-C3: A task that has an issue already is not given a second one.
 Out of scope: the epic issue (T03), closing the issue (T04)
 Documents: README (task)
 

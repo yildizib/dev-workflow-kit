@@ -47,6 +47,28 @@ fn probe(dir: &Path) -> Gh {
     Gh::NotReached(said)
 }
 
+/// Opens an issue and gives its number. The error is what `gh` said, in one line.
+pub fn create_issue(dir: &Path, title: &str, body: &str) -> Result<u64, String> {
+    let output = run(dir, &["issue", "create", "--title", title, "--body", body])
+        .map_err(|error| format!("`gh` could not be started: {error}"))?;
+    if !output.status.success() {
+        let said = String::from_utf8_lossy(&output.stderr);
+        return Err(said
+            .lines()
+            .next()
+            .unwrap_or("it gave no reason")
+            .trim()
+            .to_owned());
+    }
+    // The address of the new issue is the last line.
+    let said = String::from_utf8_lossy(&output.stdout);
+    let address = said.lines().last().unwrap_or_default().trim();
+    address
+        .rsplit_once('/')
+        .and_then(|(_, number)| number.parse().ok())
+        .ok_or_else(|| format!("`gh` answered '{address}', which is no issue address"))
+}
+
 fn run(dir: &Path, args: &[&str]) -> io::Result<Output> {
     let mut command = Command::new("gh");
     command
