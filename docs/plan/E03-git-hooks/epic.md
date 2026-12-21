@@ -21,4 +21,5 @@ Out of scope: the hooks of the agent (E07), looking up a proof before a push (E0
 
 ## Change log
 
+- 2026-12-21: T09 added, for two findings of the epic review: a push stopped with an error of git while a merge had a conflict, and a pushed tag was not scanned.
 - 2026-12-21: first draft, approved by the developer.

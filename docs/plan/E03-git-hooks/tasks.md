@@ -68,3 +68,11 @@ Goal: The commits of devflow itself go through its hooks.
 - [ ] E03-T08-C2: A commit and a push of this repository run through the hooks in a trial, one that is accepted and one that is refused.
 Out of scope: running the flow with devflow (E05)
 Documents: `AGENTS.md`
+
+## T09 push-corrections
+status: planned | issue: github#134 | branch: | pr: | depends: T06
+Goal: The two findings of the epic review about a push are corrected.
+- [ ] E03-T09-C1: A push works while a merge with a conflict is open in the working copy, and the checks see the pushed commit.
+- [ ] E03-T09-C2: A pushed tag is scanned for secrets in every commit the remote does not have yet; a released false alarm lets it through.
+Out of scope: commits that git makes without calling a hook, such as `git revert` (named in the README; the push checks them)
+Documents: README (hook)
