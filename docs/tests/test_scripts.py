@@ -3,9 +3,31 @@
 Run from the repository root:  python3 -m unittest discover -s docs/tests
 Every test works in a temporary directory; nothing outside it is touched.
 """
-import hashlib, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
+import atexit, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def _without_active_grants(repo):
+    """Grants (grants.py) rewrite the working copy of .claude/settings.json, and the guard and the kit scripts read it.
+    When it differs from the index, the tests run on a copy of the tree that has the indexed settings (E14-C3)."""
+    if subprocess.run(["git", "-C", repo, "diff", "--quiet", "--", ".claude/settings.json"],
+                      stderr=subprocess.DEVNULL).returncode != 1:
+        return repo
+    shown = subprocess.run(["git", "-C", repo, "show", ":.claude/settings.json"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True)
+    if shown.returncode != 0:
+        return repo
+    holder = tempfile.mkdtemp(prefix="devflow-kit-")
+    atexit.register(shutil.rmtree, holder, ignore_errors=True)
+    copy = os.path.join(holder, "kit")
+    shutil.copytree(repo, copy, ignore=shutil.ignore_patterns(".git", "worktrees", "__pycache__", ".pytest_cache", "tmp"))
+    with open(os.path.join(copy, ".claude", "settings.json"), "w", encoding="utf-8") as f:
+        f.write(shown.stdout)
+    return copy
+
+
+REPO = _without_active_grants(REPO)
 GUARD = os.path.join(REPO, ".devflow", "scripts", "hooks", "claude-guard.py")
 DEVFLOW = os.path.join(REPO, "docs", "skills", "devflow", "scripts", "devflow.sh")
 INSTALLER = os.path.join(REPO, "docs", "install-skill.sh")
@@ -19,6 +41,20 @@ def repo_text(*parts):
 def read_file(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+def committed_text(rel, root=None):
+    """A file as git has it in the index, so the grants that are active in the working tree (they rewrite
+    .claude/settings.json) do not change what a test sees. Falls back to the file outside a git checkout."""
+    root = root or REPO
+    r = subprocess.run(["git", "-C", root, "show", ":" + rel], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    if r.returncode == 0:
+        return r.stdout
+    return read_file(os.path.join(root, rel))
+
+
+def kit_settings_json():
+    return json.loads(committed_text(".claude/settings.json"))
 
 
 def markdown_files():
@@ -219,8 +255,7 @@ class GuardTest(Base):
         self.assertEqual(self.assertAllowed("gh api -X GET repos/o/r").strip(), "")
 
     def test_E02_C16_settings_ask_for_gh_and_glab_commands_that_write(self):
-        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
-            ask = json.load(f)["permissions"]["ask"]
+        ask = kit_settings_json()["permissions"]["ask"]
         for c in ("gh pr edit", "gh pr comment", "gh issue comment", "gh issue reopen", "glab mr update", "glab mr note",
                   "glab issue note", "glab issue reopen"):
             with self.subTest(c):
@@ -327,8 +362,7 @@ class GuardTest(Base):
 class SingleAgentTest(Base):
     def hook_for(self, tool):
         """Commands .claude/settings.json runs before the given tool."""
-        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
-            groups = json.load(f)["hooks"]["PreToolUse"]
+        groups = kit_settings_json()["hooks"]["PreToolUse"]
         return [h["command"] for g in groups if tool in g["matcher"].split("|") for h in g["hooks"]]
 
     def test_tools_that_start_agents_are_denied_with_a_warning(self):
@@ -1538,8 +1572,7 @@ class MigrateTest(Base):
         return own
 
     def kit_settings(self):
-        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
-            return json.load(f)
+        return kit_settings_json()
 
     def commands(self, settings):
         return [h["command"] for ev in settings.get("hooks", {}).values() for g in ev for h in g["hooks"]]
@@ -1585,7 +1618,7 @@ class MigrateTest(Base):
         out = self.migrate("old").stdout
         self.assertEqual(self.snapshot("old"), before)
         self.assertRegex(out, r"(?m)^MERGE +\.claude/settings\.json")
-        self.assertIn("Bash(git push:*)", out)
+        self.assertIn("Bash(gh release:*)", out)  # a rule that is never grantable
         self.assertNotRegex(out, r"(?m)^ADD .*Bash\(git tag")  # a rule the project has is not an addition
         self.assertNotRegex(out, r"(?m)^SKIPPED +\.claude/settings\.json")
 
@@ -1727,7 +1760,7 @@ class GrantsTest(Base):
         super().setUp()
         self.p = self.project("p")
         os.makedirs(self.path("p/.claude"))
-        shutil.copy(os.path.join(REPO, ".claude", "settings.json"), self.path("p/.claude/settings.json"))
+        self.write("p/.claude/settings.json", committed_text(".claude/settings.json"))
         self.git("add", "-A", cwd=self.p)
         self.git("commit", "-q", "-m", "settings", cwd=self.p)
         self.git("init", "-q", "--bare", self.path("r.git"))
@@ -1983,8 +2016,7 @@ class GrantsTest(Base):
         spec = importlib.util.spec_from_file_location("grants_mod", os.path.join(REPO, ".devflow", "scripts", "grants.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
-            ask = json.load(f)["permissions"]["ask"]
+        ask = kit_settings_json()["permissions"]["ask"]
         docs = open(os.path.join(REPO, ".devflow", "workflow", "git-workflow.md"), encoding="utf-8").read()
         for name, (_, rules) in mod.GRANTS.items():
             with self.subTest(msg=name):
@@ -2512,6 +2544,17 @@ class EvidenceTest(Base):
         self.verify("approve", "E01-C2", "yes")
         self.assertEqual(self.verify("close", "E01").returncode, 0)
         self.assertEqual(self.read("p/docs/plan/epics/E01-x/epic.md"), "---\nid: E01\nstatus: completed\nissue: 3\n---\n")
+
+class CommittedSettingsTest(Base):
+    """E14-C3: the kit's tests see the committed settings.json, not the grants of whoever runs them."""
+
+    def test_E14_C3_a_grant_in_the_working_tree_does_not_change_what_tests_read(self):
+        p = self.project("g")
+        self.write("g/.claude/settings.json", '{"permissions": {"ask": ["Bash(git push:*)"]}}\n')
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-q", "-m", "settings", cwd=p)
+        self.write("g/.claude/settings.json", '{"permissions": {"ask": []}}\n')  # a grant removed the rule
+        self.assertIn("Bash(git push:*)", committed_text(".claude/settings.json", root=p))
 
 
 if __name__ == "__main__":
