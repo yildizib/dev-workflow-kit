@@ -2,10 +2,10 @@
 id: T02
 epic: E18
 title: give the epic gate the scope of its epic
-status: in_progress
+status: completed
 issue: 76
 branch: feature/76/epic-scope
-pr:
+pr: 81
 ---
 ## Goal
 The full QA of an epic knows which files the epic changed, so its commands can limit themselves to them.
