@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use super::documents::DocumentError;
 use super::secrets::{self, SecretsError};
 use crate::adapters::agent;
 use crate::adapters::git::{GitError, Repository};
@@ -129,6 +130,16 @@ impl fmt::Display for HookError {
 impl From<GitError> for HookError {
     fn from(error: GitError) -> Self {
         Self::Git(error)
+    }
+}
+
+impl From<DocumentError> for HookError {
+    fn from(error: DocumentError) -> Self {
+        match error {
+            DocumentError::Git(error) => Self::Git(error),
+            DocumentError::File(error) => Self::File(error),
+            DocumentError::Output(error) => Self::Output(error),
+        }
     }
 }
 

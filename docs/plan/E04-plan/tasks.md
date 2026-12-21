@@ -27,7 +27,7 @@ Out of scope: starting the epic (E05)
 Documents: README (plan)
 
 ## T04 docs-push
-status: planned | issue: github#141 | branch: | pr: | depends: T02, T03
+status: in_progress | issue: github#141 | branch: feature/E04-T04-docs-push | pr: | depends: T02, T03
 Goal: A `docs/` branch with a broken plan is not pushed.
 - [ ] E04-T04-C1: A push of a `docs/` branch runs the plan check on the pushed commit, not on the working copy, and a mistake stops it.
 Out of scope: the other branches

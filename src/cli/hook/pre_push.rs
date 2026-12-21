@@ -18,10 +18,11 @@ pub fn pre_push(
     let repository = Repository::find(dir)?;
     let updates = push::read(pushed).map_err(HookError::Push)?;
     let mut reasons = Vec::new();
-    let mut to_check = Vec::new();
+    let (mut to_check, mut documents) = (Vec::new(), Vec::new());
     for update in &updates {
         let need = push::need(update);
-        let (Need::Scan | Need::Checks, Some(commit)) = (&need, &update.commit) else {
+        let (Need::Scan | Need::Documents | Need::Checks, Some(commit)) = (&need, &update.commit)
+        else {
             if let Need::Refused(reason) = need {
                 reasons.push(reason.to_string());
             }
@@ -37,10 +38,17 @@ pub fn pre_push(
         if need == Need::Checks && !is_checked(&repository, commit, known)? {
             to_check.push(commit);
         }
+        if need == Need::Documents {
+            documents.push(commit);
+        }
     }
     to_check.dedup();
+    documents.dedup();
     // What is refused anyway needs no slow check.
     if reasons.is_empty() {
+        for commit in documents {
+            reasons.extend(checks::of_documents(&repository, commit, out)?);
+        }
         for commit in to_check {
             reasons.extend(checks::of_a_push(&repository, commit, out)?);
         }

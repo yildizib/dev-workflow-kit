@@ -14,17 +14,21 @@ use crate::formats::guide::{self, Reference};
 /// Reports every mistake in one run: in the plan and in the documents it stands on.
 pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, DocumentError> {
     let root = Repository::find(dir)?.root;
-    let mut passed = document(&root, out, "plan", PLAN, |text| {
+    let passed = check_documents(&root, out)?;
+    finish(out, passed, "devflow plan check")
+}
+
+/// The same for the files below `root`. Gives whether nothing is wrong.
+pub fn check_documents(root: &Path, out: &mut dyn Write) -> Result<bool, DocumentError> {
+    let mut passed = document(root, out, "plan", PLAN, |text| {
         Ok(with_place(PLAN, plan::mistakes(text)))
     })?;
-    passed &= document(&root, out, "standards", STANDARDS, |text| {
-        let records = project_files::records(&root)?;
+    passed &= document(root, out, "standards", STANDARDS, |text| {
+        let records = project_files::records(root)?;
         Ok(with_place(STANDARDS, standards::mistakes(text, &records)))
     })?;
-    passed &= document(&root, out, "references", GUIDE, |_| {
-        broken_references(&root)
-    })?;
-    finish(out, passed, "devflow plan check")
+    passed &= document(root, out, "references", GUIDE, |_| broken_references(root))?;
+    Ok(passed)
 }
 
 /// What the agent guide points to and what does not exist.

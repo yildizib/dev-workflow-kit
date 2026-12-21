@@ -8,7 +8,7 @@ use super::HookError;
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::adapters::shell;
-use crate::cli::show;
+use crate::cli::{plan, show};
 use crate::core::checks::{self, Setting};
 use crate::core::kit::CONFIG;
 use crate::formats::config::{Check, Config};
@@ -51,6 +51,21 @@ pub fn of_a_push(
         then: "commit it and push again",
     };
     run(repository, &content, is_here, &kind, &[], out)
+}
+
+/// The check of the plan, for a commit that is pushed. It always runs in the copy: a reference
+/// must lead to a file of the commit, not to one that only lies in the working copy.
+pub fn of_documents(
+    repository: &Repository,
+    commit: &str,
+    out: &mut dyn Write,
+) -> Result<Option<String>, HookError> {
+    let (folder, _) = repository.copy_of(&repository.content(commit)?)?;
+    let passed = plan::check_documents(&folder, out)?;
+    Ok((!passed).then(|| {
+        "the plan or a document it stands on has mistakes. Correct them, commit it and push again."
+            .to_owned()
+    }))
 }
 
 /// What the two hooks do differently.

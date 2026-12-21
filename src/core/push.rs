@@ -42,6 +42,8 @@ pub enum Need {
     /// Something is deleted, or a permanent branch that the remote does not have yet.
     Nothing,
     Scan,
+    /// The scan, and the check of the plan.
+    Documents,
     /// The scan, and the checks and tests of a task.
     Checks,
     Refused(Refused),
@@ -99,6 +101,7 @@ pub fn need(update: &Update) -> Need {
     }
     match branch.split_once('/') {
         Some(("feature" | "hotfix", _)) => Need::Checks,
+        Some(("docs", _)) => Need::Documents,
         // The code of an epic or a release came by checked pull requests.
         _ => Need::Scan,
     }
@@ -133,7 +136,7 @@ mod tests {
         for (name, expected) in [
             ("refs/heads/feature/E03-T06-push", Need::Checks),
             ("refs/heads/hotfix/E09-crash", Need::Checks),
-            ("refs/heads/docs/plan", Need::Scan),
+            ("refs/heads/docs/plan", Need::Documents),
             ("refs/heads/pages/news", Need::Scan),
             ("refs/heads/kit/devflow-install", Need::Scan),
             ("refs/heads/epic/E03-git-hooks", Need::Scan),

@@ -149,7 +149,8 @@ Before a push the name of the branch on the remote decides:
 |---|---|
 | `main`, `develop`, `gh-pages` | Refused, also a forced one and a deletion. Only the first push, which creates the branch on the remote, is accepted, without any check. |
 | `feature/`, `hotfix/` | The secret scan, and `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`. They see the pushed commit, not the files in your folder. They do not run again when only documents changed since the last push. |
-| `docs/`, `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
+| `docs/` | The secret scan, and `devflow plan check` on the files of the pushed commit. |
+| `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
 | Any other name | Refused, with the command that renames the branch. |
 
 The scan reads every new commit, not only the last one: a secret that a later commit took out is still in the history. A tag is scanned the same way, because it brings its commits along. The deletion of other branches and of tags passes.
