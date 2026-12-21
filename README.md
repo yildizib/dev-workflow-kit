@@ -148,6 +148,14 @@ temporary:
   - tmp/
 ```
 
+`devflow sync status` says whether GitHub is connected. A project is carried to GitHub only when `.devflow/config.yml` names it, whatever its remote is:
+
+```yaml
+trackers: github
+```
+
+There are three states, and each message names the next step. *Local only*: the configuration names no tracker, or the project has no remote; every merge is made on this machine. *Offline*: `gh` is not installed, not logged in (`gh auth login`), or GitHub does not answer; the work goes on here, and what needs GitHub is recorded as pending. *Connected*: GitHub answers for the repository of the remote. devflow starts the program `gh` with an argument list, keeps no token and sends nothing itself. The command changes nothing, here or on GitHub, and a project that is local only never asks GitHub anything.
+
 `devflow task next` names what comes next: the open task, the cleanup, the first task that waits for no other one, or that the epic is ready to close. `devflow status` ends with the same line.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:

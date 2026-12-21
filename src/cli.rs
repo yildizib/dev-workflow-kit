@@ -13,6 +13,7 @@ mod secrets;
 mod setup;
 mod show;
 mod status;
+mod sync;
 mod task;
 
 use std::ffi::OsString;
@@ -75,6 +76,7 @@ Commands:
   task clean    List and delete what the finished tasks left: their branches and the
                 temporary files
   task next     Name the task that comes next
+  sync status   Say whether GitHub is connected
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -147,6 +149,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "brainstorm" => "new, list or close",
         "secrets" => "scan, review or allow",
         "hook" => "pre-commit, commit-msg or pre-push",
+        "sync" => "status",
         _ => "",
     };
     if !seconds.is_empty() {
@@ -185,6 +188,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "task finish"
             | "task clean"
             | "task next"
+            | "sync status"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -352,6 +356,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "sync status" => match sync::status(&std::env::current_dir()?) {
+            Ok(Ok(text)) => text,
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
         "task review" => {
             let dir = std::env::current_dir()?;
             let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();

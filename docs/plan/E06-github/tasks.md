@@ -1,11 +1,11 @@
 # E06 github: tasks
 
 ## T01 connection
-status: planned | issue: github#184 | branch: | pr: | depends: none
+status: verified | issue: github#184 | branch: feature/E06-T01-connection | pr: | depends: none
 Goal: devflow knows whether GitHub can be reached, and says what to do when it cannot.
-- [ ] E06-T01-C1: The state is one of local only (no remote), offline (a remote that does not answer, `gh` missing or not logged in) and connected; each message names the next step.
-- [ ] E06-T01-C2: `gh` is started with an argument list and never through a shell, and a project without `trackers: github` in its configuration is local only whatever its remote is.
-- [ ] E06-T01-C3: `devflow sync status` shows the state, and nothing else changes.
+- [x] E06-T01-C1: The state is one of local only (no remote), offline (a remote that does not answer, `gh` missing or not logged in) and connected; each message names the next step.
+- [x] E06-T01-C2: `gh` is started with an argument list and never through a shell, and a project without `trackers: github` in its configuration is local only whatever its remote is.
+- [x] E06-T01-C3: `devflow sync status` shows the state, and nothing else changes.
 Out of scope: opening anything on GitHub
 Documents: README (configuration, sync)
 

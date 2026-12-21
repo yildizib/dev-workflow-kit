@@ -33,6 +33,10 @@ temporary:
 # Folders with generated code, as a list.
 generated:
 
+# Where issues and pull requests are kept besides the local files: `github`. Without it the
+# project is local only, and every merge is made on this machine.
+trackers:
+
 values:
   # Percent of the lines, not lower than 80.
   coverage_threshold: 80

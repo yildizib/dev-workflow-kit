@@ -19,7 +19,15 @@ pub struct Config {
     /// Paths that a cleanup may delete.
     pub temporary: Vec<String>,
     pub generated: Vec<String>,
+    /// The trackers the plan is carried to; none means local only.
+    pub trackers: Vec<Tracker>,
     pub values: Values,
+}
+
+/// Where issues and pull requests are kept besides the local files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tracker {
+    Github,
 }
 
 /// Where the commands write their reports.
@@ -160,6 +168,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             }
             "temporary" => config.temporary = paths(section)?,
             "generated" => config.generated = paths(section)?,
+            "trackers" => config.trackers = trackers(section)?,
             "values" => {
                 for entry in entries(section)? {
                     set_value(&mut config.values, &entry)?;
@@ -168,7 +177,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             key => {
                 let message = format!(
                     "unknown key '{key}'; known are: setup, checks, not_applicable, results, \
-                     temporary, generated, values"
+                     temporary, generated, trackers, values"
                 );
                 return Err((section.line, message));
             }
@@ -214,6 +223,26 @@ fn paths(section: Section) -> Result<Vec<String>, Problem> {
             .collect(),
         _ => {
             let message = format!("'{}' takes a list of paths below it", section.key);
+            Err((section.line, message))
+        }
+    }
+}
+
+/// `trackers: github`, or a list of names below the key.
+fn trackers(section: Section) -> Result<Vec<Tracker>, Problem> {
+    let tracker = |line: usize, name: &str| match name {
+        "github" => Ok(Tracker::Github),
+        other => Err((line, format!("unknown tracker '{other}'; known is: github"))),
+    };
+    match section.value {
+        Value::Empty => Ok(Vec::new()),
+        Value::Plain(name) => Ok(vec![tracker(section.line, &name)?]),
+        Value::List(items) => items
+            .iter()
+            .map(|item| tracker(item.line, &item.value))
+            .collect(),
+        Value::Map(_) => {
+            let message = "'trackers' takes a name, or a list of names below it".to_owned();
             Err((section.line, message))
         }
     }
@@ -335,6 +364,7 @@ values:
                 },
                 temporary: vec!["tmp/".into(), "./out put".into()],
                 generated: vec!["src/generated".into()],
+                trackers: Vec::new(),
                 values: Values {
                     coverage_threshold: 90,
                     task_review_required: true,
@@ -455,5 +485,19 @@ values:
             let message = refused(text);
             assert!(message.contains(expected), "{message}");
         }
+    }
+
+    #[test]
+    fn e06_t01_c2_a_tracker_is_named_by_one_word_or_a_list_and_nothing_else() {
+        let tracker = |text: &str| read("config.yml", text).map(|config| config.trackers);
+        assert_eq!(tracker("trackers: github\n").unwrap(), [Tracker::Github]);
+        assert_eq!(
+            tracker("trackers:\n  - github\n").unwrap(),
+            [Tracker::Github]
+        );
+        assert_eq!(tracker("trackers:\n").unwrap(), []);
+        assert_eq!(tracker("checks:\n").unwrap(), []);
+        assert!(refused("trackers: gitlab\n").contains("config.yml:1: unknown tracker 'gitlab'"));
+        assert!(refused("trackers:\n  a: b\n").contains("takes a name, or a list"));
     }
 }
