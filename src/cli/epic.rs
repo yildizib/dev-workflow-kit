@@ -1,5 +1,6 @@
 //! `devflow epic`: the epic that is open.
 
+mod issue;
 mod start;
 mod update;
 

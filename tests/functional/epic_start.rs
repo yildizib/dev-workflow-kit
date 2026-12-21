@@ -6,7 +6,7 @@ use std::process::Output;
 
 use crate::repository::TempDir;
 
-const PLAN: &str = "\
+pub const PLAN: &str = "\
 # Plan
 
 Status: accepted (2026-12-21)
@@ -41,11 +41,11 @@ Out of scope: showing it
 Documents: none
 ";
 
-const FOLDER: &str = "docs/plan/E02-payment";
-const TAG: &str = "AI-Vendor-model-1";
+pub const FOLDER: &str = "docs/plan/E02-payment";
+pub const TAG: &str = "AI-Vendor-model-1";
 
 /// A project with this plan on `develop`.
-fn project(name: &str, plan: &str) -> io::Result<TempDir> {
+pub fn project(name: &str, plan: &str) -> io::Result<TempDir> {
     let dir = TempDir::new(name)?;
     dir.git(&["init", "--quiet", "--initial-branch=develop"])?;
     fs::create_dir_all(dir.path().join("docs/plan"))?;
@@ -55,7 +55,7 @@ fn project(name: &str, plan: &str) -> io::Result<TempDir> {
 }
 
 /// Runs `devflow epic start` and gives how it ended and everything it said.
-fn start(dir: &TempDir, words: &[&str]) -> io::Result<(Option<i32>, String)> {
+pub fn start(dir: &TempDir, words: &[&str]) -> io::Result<(Option<i32>, String)> {
     let args = [&["epic", "start"], words].concat();
     Ok(said(&dir.devflow_with_name(dir.path(), &args)?))
 }
@@ -67,7 +67,7 @@ fn said(output: &Output) -> (Option<i32>, String) {
 }
 
 /// Writes what the agent writes into the frames.
-fn fill(dir: &TempDir) -> io::Result<()> {
+pub fn fill(dir: &TempDir) -> io::Result<()> {
     let epic = dir.path().join(FOLDER).join("epic.md");
     let text = fs::read_to_string(&epic)?;
     let heading = "## Epic criteria\n";
