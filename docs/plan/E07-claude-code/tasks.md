@@ -63,3 +63,12 @@ Goal: A project has the hooks of Claude Code, and `devflow setup check` knows it
 - [x] E07-T07-C2: `devflow setup check` says whether the hooks are in place and whether Claude Code is 2.1.345 or later, and `devflow status` says that rights are not enforced in a tool without an adapter.
 Out of scope: other agent tools
 Documents: README (install)
+
+## T08 harden-steps
+status: planned | issue: github#199 | branch: | pr: | depends: T02, T03, T04
+Goal: The steps that are always blocked cannot be reached by another way round.
+- [ ] E07-T08-C1: Skipping the hooks by `git -c core.hooksPath=...`, by `git config core.hooksPath` or by an environment variable of git (`GIT_*`) is refused, and any other writing `git config` is asked.
+- [ ] E07-T08-C2: Going to a permanent branch and committing or pushing in the same command line is refused, and so is `git push` of `HEAD` or of nothing while a permanent branch is checked out.
+- [ ] E07-T08-C3: A redirection (`>`, `>>`) into a file that a command writes (a proof, the kit, the rights, the hooks) is refused, and into a file whose content decides (the configuration, `tasks.md`, the coding standards, `AGENTS.md`, `.gitignore`) is asked.
+Out of scope: shell commands that cannot be taken apart, which are asked already
+Documents: README (rights)

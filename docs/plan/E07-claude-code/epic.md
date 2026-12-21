@@ -27,3 +27,5 @@ Out of scope: Codex and OpenCode adapters, releases and the steps of a release (
 - **The hooks are written into `.claude/settings.json`** of the project by devflow, next to what the project has there; devflow touches only its own entries.
 
 ## Change log
+
+- 2026-12-22: T08: The epic review found that the always blocked steps can be reached another way round (hooks skipped by git -c or git config, a permanent branch entered in the same command line, redirections into files that commands write); the developer asked to add T08 for it
