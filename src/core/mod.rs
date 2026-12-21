@@ -5,6 +5,7 @@ pub mod checks;
 pub mod commit;
 pub mod criteria;
 pub mod cycle;
+pub mod documents;
 mod entries;
 pub mod epic;
 pub mod kit;

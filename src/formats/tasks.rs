@@ -21,6 +21,8 @@ pub struct Task {
     pub depends: Vec<TaskId>,
     /// What a blocked task waits for.
     pub blocked: Option<String>,
+    /// What the line `Documents:` says.
+    pub documents: String,
     /// In the order of the file.
     pub criteria: Vec<Criterion>,
 }
@@ -239,6 +241,7 @@ impl Reader {
                 branch,
                 depends,
                 blocked: None,
+                documents: String::new(),
                 criteria: Vec::new(),
             });
         }
@@ -299,6 +302,12 @@ impl Reader {
             }
         } else if let Some((index, text)) = field(line) {
             open.has_field[index] |= !text.trim().is_empty();
+            let task = self.tasks.last_mut();
+            if let Some(task) = task.filter(|task| Some(task.id) == open.id)
+                && FIELDS[index].0 == "Documents:"
+            {
+                task.documents = text.trim().to_owned();
+            }
         } else if !line.trim().is_empty() && (open.has_status || !line.starts_with("status:")) {
             let message = format!("line not understood: '{line}'");
             self.broken.push((number, message));

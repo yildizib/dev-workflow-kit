@@ -4,10 +4,10 @@ use std::fs;
 use std::io;
 
 use crate::repository::TempDir;
-use crate::task_start::{FILE, project, run};
+use crate::task_start::{EPIC, FILE, TASKS, project_with, run};
 
 /// The quick checks pass, and each of them writes down that it ran.
-const CONFIG: &str = "\
+pub const CONFIG: &str = "\
 checks:
   format: sh check.sh format
   lint: sh check.sh lint
@@ -51,7 +51,11 @@ pub fn tests(tests: &[(&str, &str)]) -> String {
 
 /// A project whose task E02-T01 is open and committed.
 pub fn started(name: &str, script: &str) -> io::Result<TempDir> {
-    let dir = project(name, crate::task_start::EPIC)?;
+    started_with(name, script, TASKS)
+}
+
+pub fn started_with(name: &str, script: &str, tasks: &str) -> io::Result<TempDir> {
+    let dir = project_with(name, EPIC, tasks)?;
     run(&dir, &["task", "start", "E02-T01"])?;
     fs::create_dir_all(dir.path().join(".devflow"))?;
     fs::write(dir.path().join(".devflow/config.yml"), CONFIG)?;

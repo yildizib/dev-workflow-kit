@@ -1,9 +1,9 @@
 //! A temporary folder with git, away from the git configuration of the user.
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 pub struct TempDir {
     path: PathBuf,
@@ -67,6 +67,47 @@ impl TempDir {
         self.command(env!("CARGO_BIN_EXE_devflow"), dir)
             .args(args)
             .output()
+    }
+
+    /// Runs devflow with a name for commits in a terminal of its own, in which `typed` is typed.
+    pub fn devflow_in_terminal(&self, args: &[&str], typed: &str) -> io::Result<Output> {
+        self.in_terminal(args, typed, "")
+    }
+
+    /// The same with the mark that the commands of an agent have.
+    pub fn devflow_in_terminal_as_agent(&self, args: &[&str], typed: &str) -> io::Result<Output> {
+        self.in_terminal(args, typed, "1")
+    }
+
+    fn in_terminal(&self, args: &[&str], typed: &str, mark: &str) -> io::Result<Output> {
+        let program = env!("CARGO_BIN_EXE_devflow");
+        let mut command = self.command("script", &self.path);
+        // The two systems have two programs with this name.
+        if cfg!(target_os = "macos") {
+            command.args(["-q", "/dev/null", program]).args(args);
+        } else {
+            let line = format!("'{program}' {}", args.join(" "));
+            command.args(["-q", "-e", "-c", &line, "/dev/null"]);
+        }
+        for who in ["AUTHOR", "COMMITTER"] {
+            command
+                .env(format!("GIT_{who}_NAME"), "Test")
+                .env(format!("GIT_{who}_EMAIL"), "test@example.com");
+        }
+        let mut child = command
+            .env("CLAUDE_CODE_CHILD_SESSION", mark)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        // It stays open until the end: a closed one would be the end of the typed text too.
+        let mut input = child.stdin.take();
+        if let Some(input) = &mut input {
+            input.write_all(typed.as_bytes())?;
+        }
+        let output = child.wait_with_output();
+        drop(input);
+        output
     }
 
     /// Writes an executable script with its folder. A child process writes it: a file that this

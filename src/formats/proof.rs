@@ -49,6 +49,25 @@ pub fn write(proof: &Proof) -> String {
     text
 }
 
+/// The result in the row of a criterion, which is named with its mark.
+pub fn result<'a>(text: &'a str, criterion: &str) -> Option<&'a str> {
+    let row = row(text, criterion)?.trim_end().strip_suffix('|')?;
+    Some(row.rsplit_once('|')?.1.trim())
+}
+
+/// The text with the answer of the developer in the row of a `[manual]` criterion.
+pub fn with_answer(text: &str, criterion: &str, date: &str) -> Option<String> {
+    let old = row(text, criterion)?;
+    let start = old.strip_suffix("|  | open |")?;
+    let new = format!("{start}| answer of the developer on {date} | yes |");
+    Some(text.replacen(old, &new, 1))
+}
+
+fn row<'a>(text: &'a str, criterion: &str) -> Option<&'a str> {
+    let start = format!("| {criterion} | ");
+    text.lines().find(|line| line.starts_with(&start))
+}
+
 /// Text that stays in its cell of a table.
 fn cell(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -100,6 +119,13 @@ mod tests {
         ] {
             assert!(text.lines().any(|other| other == line), "{line}\n{text}");
         }
+        assert_eq!(result(&text, "E03-T02-C1"), Some("green"));
+        assert_eq!(result(&text, "E03-T02-C2"), None);
+        assert_eq!(result(&text, "E03-T02-C2 [epic]"), Some("open"));
+        let answered = with_answer(&text, "E03-T02-C2 [epic]", "2027-01-02").unwrap();
+        assert_eq!(result(&answered, "E03-T02-C2 [epic]"), Some("yes"));
+        assert!(answered.contains("| a \\| b | answer of the developer on 2027-01-02 |"));
+        assert_eq!(with_answer(&text, "E03-T02-C1", "2027-01-02"), None);
     }
 
     #[test]

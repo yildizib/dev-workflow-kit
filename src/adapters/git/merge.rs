@@ -1,0 +1,81 @@
+//! Makes commits without touching the working copy, so that a step that fails changes nothing.
+
+use super::{GitError, Repository, answer, command, git, succeed, without_line_end};
+
+impl Repository {
+    /// The text behind `format` for each commit after `from` up to `to`, the oldest first.
+    pub fn log(&self, format: &str, from: &str, to: &str) -> Result<Vec<String>, GitError> {
+        let format = format!("--format={format}%x00");
+        let range = format!("{from}..{to}");
+        let args = ["log", "--reverse", "--no-show-signature", &format, &range];
+        let found = answer(&self.root, &args)?;
+        let found = String::from_utf8_lossy(&found).into_owned();
+        let texts = found.split('\0').map(|text| text.trim().to_owned());
+        Ok(texts.filter(|text| !text.is_empty()).collect())
+    }
+
+    /// A commit with the whole content of `of` that follows `parent`. No branch has it yet.
+    pub fn commit_content(
+        &self,
+        of: &str,
+        parent: &str,
+        message: &str,
+    ) -> Result<String, GitError> {
+        let tree = self.content(of)?;
+        self.fed(&["commit-tree", &tree, "-p", parent], message.as_bytes())
+    }
+
+    /// The ID of the content of `commit` with other texts in some of its files.
+    pub fn content_with(&self, commit: &str, files: &[(&str, &str)]) -> Result<String, GitError> {
+        let index = self.own_folder()?.join("devflow-index");
+        let with_index = |args: &[&str]| {
+            let mut command = command(&self.root, args);
+            command.env("GIT_INDEX_FILE", &index);
+            succeed(command, args)
+        };
+        let write = || {
+            with_index(&["read-tree", commit])?;
+            for (file, text) in files {
+                let args = ["hash-object", "-w", "--stdin"];
+                let entry = format!("100644,{},{file}", self.fed(&args, text.as_bytes())?);
+                with_index(&["update-index", "--add", "--cacheinfo", &entry])?;
+            }
+            with_index(&["write-tree"])
+        };
+        let tree = write();
+        // It can be missing when the first step failed.
+        let _ = std::fs::remove_file(&index);
+        Ok(String::from_utf8_lossy(&without_line_end(tree?)).into_owned())
+    }
+
+    /// Moves `branch` to `commit`, but only when it is still where it was. `None` means that it
+    /// does not exist here.
+    pub fn move_branch(
+        &self,
+        branch: &str,
+        commit: &str,
+        before: Option<&str>,
+    ) -> Result<(), GitError> {
+        let name = format!("refs/heads/{branch}");
+        // Forty zeros say that there must be no such branch.
+        let none = "0".repeat(commit.len());
+        let args = ["update-ref", &name, commit, before.unwrap_or(&none)];
+        answer(&self.root, &args).map(drop)
+    }
+
+    /// Takes a branch back to where it was. The first error is the one to report, so this one
+    /// has none.
+    pub fn move_back(&self, branch: &str, before: Option<&str>) {
+        let name = format!("refs/heads/{branch}");
+        let _ = match before {
+            Some(commit) => git(&self.root, &["update-ref", &name, commit]),
+            None => git(&self.root, &["update-ref", "-d", &name]),
+        };
+    }
+
+    /// Checks out a branch. No file is overwritten, not even an ignored one.
+    pub fn switch(&self, branch: &str) -> Result<(), GitError> {
+        let args = ["checkout", "--quiet", "--no-overwrite-ignore", branch, "--"];
+        answer(&self.root, &args).map(drop)
+    }
+}

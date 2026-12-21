@@ -32,7 +32,8 @@ impl Repository {
                 counted.extend_from_slice(entry);
             }
         }
-        self.hash(&counted).map(Fingerprint)
+        self.fed(&["hash-object", "--stdin"], &counted)
+            .map(Fingerprint)
     }
 
     /// The files that count for the fingerprint and are not committed, so that the working copy is
@@ -63,9 +64,9 @@ impl Repository {
         Ok(changed.flat_map(names).collect())
     }
 
-    fn hash(&self, text: &[u8]) -> Result<String, GitError> {
-        let args = ["hash-object", "--stdin"];
-        let mut child = command(&self.root, &args)
+    /// Runs git with `text` as its input and gives its answer, which is one line.
+    pub(super) fn fed(&self, args: &[&str], text: &[u8]) -> Result<String, GitError> {
+        let mut child = command(&self.root, args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

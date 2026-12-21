@@ -1,12 +1,22 @@
 //! What the tests say about the criteria of a task.
 
-use crate::formats::tasks::TaskId;
+use crate::formats::tasks::{Criterion, ProofKind, TaskId};
 use crate::formats::terms::EpicId;
 use crate::formats::test_results::{Outcome, TestResult};
 
 /// The ID of a criterion, for example `E03-T02-C1`.
 pub fn id(epic: EpicId, task: TaskId, number: u32) -> String {
     format!("{epic}-{task}-C{number}")
+}
+
+/// The ID with the mark of the criterion, as the proof names it.
+pub fn label(epic: EpicId, task: TaskId, criterion: &Criterion) -> String {
+    let id = id(epic, task, criterion.number);
+    match criterion.proof {
+        ProofKind::Task => id,
+        ProofKind::Epic => format!("{id} [epic]"),
+        ProofKind::Manual => format!("{id} [manual]"),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

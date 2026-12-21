@@ -35,7 +35,7 @@ Out of scope: refunds
 - A card is accepted.
 ";
 
-const TASKS: &str = "\
+pub const TASKS: &str = "\
 # E02 payment: tasks
 
 ## T01 card
@@ -58,6 +58,10 @@ pub const FILE: &str = "docs/plan/E02-payment/tasks.md";
 
 /// A project with the open epic E02 on its branch. `develop` knows nothing of it yet.
 pub fn project(name: &str, epic: &str) -> io::Result<TempDir> {
+    project_with(name, epic, TASKS)
+}
+
+pub fn project_with(name: &str, epic: &str, tasks: &str) -> io::Result<TempDir> {
     let dir = TempDir::new(name)?;
     dir.git(&["init", "--quiet", "--initial-branch=develop"])?;
     fs::create_dir_all(dir.path().join("docs/plan/E02-payment"))?;
@@ -67,7 +71,7 @@ pub fn project(name: &str, epic: &str) -> io::Result<TempDir> {
     dir.git(&["checkout", "--quiet", "-b", "epic/E02-payment"])?;
     fs::write(&plan, PLAN)?;
     fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), epic)?;
-    fs::write(dir.path().join(FILE), TASKS)?;
+    fs::write(dir.path().join(FILE), tasks)?;
     dir.commit_all()?;
     Ok(dir)
 }
