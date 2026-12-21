@@ -49,7 +49,7 @@ Out of scope: converting a plan (E10)
 Documents: README (init)
 
 ## T06 program-copy
-status: in_progress | issue: github#104 | branch: feature/E02-T06-program-copy | pr: | depends: T04
+status: completed | issue: github#104 | branch: feature/E02-T06-program-copy | pr: #111 (1f1ba33) | depends: T04
 Goal: Every project runs its own devflow.
 - [ ] E02-T06-C1: `init` puts a copy into `.devflow/bin/devflow`; git ignores it, and `.devflow/version` names its version.
 - [ ] E02-T06-C2: The installed program hands over to the copy, with the same arguments, output and exit code.
