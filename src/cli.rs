@@ -1,6 +1,7 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
 mod brainstorm;
+mod claude;
 mod documents;
 mod epic;
 mod handover;
@@ -87,6 +88,8 @@ Commands:
   sync status   Say whether GitHub is connected, what waits and where the plan and GitHub differ
   sync push [AI-<vendor>-<model>]
                 Carry what waits to GitHub and write the numbers back
+  setup claude [--remove]
+                Write the hooks of devflow into .claude/settings.json, or take only them out
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -151,7 +154,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
     let seconds = match command.as_str() {
-        "setup" => "check",
+        "setup" => "check or claude",
         "epic" => "start, check or update",
         "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
@@ -182,6 +185,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "-V"
             | "init"
             | "setup check"
+            | "setup claude"
             | "product start"
             | "product check"
             | "brainstorm new"
@@ -228,7 +232,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let takes = match command.as_str() {
         // git names the file with the message.
         "hook commit-msg" | "brainstorm new" | "task start" | "sync push" | "rights grant"
-        | "rights revoke" => 1,
+        | "rights revoke" | "setup claude" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
         "brainstorm close" | "plan change" | "epic update" | "task block" | "task review"
@@ -376,6 +380,23 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 _ => task::unblock(&dir),
             };
             match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "setup claude" => {
+            let remove = match rest.first().map(|word| word.to_string_lossy().into_owned()) {
+                None => false,
+                Some(word) if word == "--remove" => true,
+                Some(word) => {
+                    return wrong_use(
+                        err,
+                        &format!("'setup claude' takes `--remove` or nothing, not '{word}'"),
+                    );
+                }
+            };
+            match claude::install(&std::env::current_dir()?, remove) {
                 Ok(Ok(text)) => text,
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),

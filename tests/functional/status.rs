@@ -129,6 +129,7 @@ fn e01_t07_c1_shows_branch_releases_epics_and_the_tasks_of_the_open_epic() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let expected = "\
 Branch: epic/E02-payment
+Agent: the hooks of Claude Code are not set up, so the rights are enforced in no tool (`devflow setup claude` sets them up). Only the quality gates of the git hooks and of the devflow commands hold.
 
 Release 0.1.0: first sale
   E01 skeleton  completed

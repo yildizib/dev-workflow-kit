@@ -241,6 +241,47 @@ impl Reader {
     }
 }
 
+/// The value as text, with two spaces for each level and the names in order. Writing what was
+/// read gives the same value again.
+pub fn write(value: &Json) -> String {
+    let mut out = String::new();
+    put(value, 0, &mut out);
+    out.push('\n');
+    out
+}
+
+fn put(value: &Json, level: usize, out: &mut String) {
+    let pad = |level: usize| "  ".repeat(level);
+    match value {
+        Json::Null => out.push_str("null"),
+        Json::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
+        Json::Number(number) => out.push_str(number),
+        Json::String(text) => out.push_str(&format!("\"{}\"", escape(text))),
+        Json::Array(items) if items.is_empty() => out.push_str("[]"),
+        Json::Array(items) => {
+            out.push_str("[\n");
+            for (at, item) in items.iter().enumerate() {
+                out.push_str(&pad(level + 1));
+                put(item, level + 1, out);
+                out.push_str(if at + 1 < items.len() { ",\n" } else { "\n" });
+            }
+            out.push_str(&pad(level));
+            out.push(']');
+        }
+        Json::Object(map) if map.is_empty() => out.push_str("{}"),
+        Json::Object(map) => {
+            out.push_str("{\n");
+            for (at, (key, item)) in map.iter().enumerate() {
+                out.push_str(&format!("{}\"{}\": ", pad(level + 1), escape(key)));
+                put(item, level + 1, out);
+                out.push_str(if at + 1 < map.len() { ",\n" } else { "\n" });
+            }
+            out.push_str(&pad(level));
+            out.push('}');
+        }
+    }
+}
+
 /// `text` as the inside of a JSON string.
 pub fn escape(text: &str) -> String {
     let mut out = String::new();
@@ -328,5 +369,21 @@ mod tests {
         );
         let back = read(&format!("\"{}\"", escape("x \"y\" \\ \n z"))).unwrap();
         assert_eq!(back, Json::String("x \"y\" \\ \n z".to_owned()));
+    }
+
+    #[test]
+    fn e07_t07_c1_what_is_written_is_read_back_as_the_same_value() {
+        let text = r#"{"b":[1,{"x":"y\n\"z\""},[],{}],"a":null,"c":true,"d":-1.5e2,"e":"é"}"#;
+        let value = read(text).unwrap();
+        let written = write(&value);
+        assert_eq!(read(&written).unwrap(), value);
+        assert!(
+            written.starts_with("{\n  \"a\": null,\n  \"b\": [\n    1,\n"),
+            "{written}"
+        );
+        assert!(written.ends_with("}\n"));
+        // The same text again gives the same text.
+        assert_eq!(write(&read(&written).unwrap()), written);
+        assert_eq!(write(&Json::Object(BTreeMap::new())), "{}\n");
     }
 }

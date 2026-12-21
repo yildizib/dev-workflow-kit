@@ -1,6 +1,7 @@
 //! Functional tests: they run the real program.
 
 mod brainstorm;
+mod claude_hooks;
 mod cli;
 mod epic;
 mod epic_issue;

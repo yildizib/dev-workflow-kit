@@ -57,9 +57,9 @@ Out of scope: the decisions of PreToolUse (T03, T04)
 Documents: README (hook)
 
 ## T07 install
-status: planned | issue: github#198 | branch: | pr: | depends: T03, T04, T06
+status: verified | issue: github#198 | branch: feature/E07-T07-install | pr: | depends: T03, T04, T06
 Goal: A project has the hooks of Claude Code, and `devflow setup check` knows it.
-- [ ] E07-T07-C1: devflow writes its hooks into `.claude/settings.json` of the project and keeps what is there; a second run changes nothing, and it takes away only its own entries.
-- [ ] E07-T07-C2: `devflow setup check` says whether the hooks are in place and whether Claude Code is 2.1.345 or later, and `devflow status` says that rights are not enforced in a tool without an adapter.
+- [x] E07-T07-C1: devflow writes its hooks into `.claude/settings.json` of the project and keeps what is there; a second run changes nothing, and it takes away only its own entries.
+- [x] E07-T07-C2: `devflow setup check` says whether the hooks are in place and whether Claude Code is 2.1.345 or later, and `devflow status` says that rights are not enforced in a tool without an adapter.
 Out of scope: other agent tools
 Documents: README (install)
