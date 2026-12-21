@@ -56,7 +56,7 @@ Out of scope: Codex, OpenCode
 Notes: Commands: `rights`, `session`, `hook` for the events of Claude Code. The rights cover the `gh` commands too.
 
 ### E08 epic-close
-status: planned | depends: E07
+status: in_progress | depends: E07
 Goal: An epic is reviewed, tested, accepted and merged into `develop`, by pull request or locally.
 Out of scope: releases
 Notes: Commands: `epic review`, `verify`, `accept`, `close`, `cancel`.
