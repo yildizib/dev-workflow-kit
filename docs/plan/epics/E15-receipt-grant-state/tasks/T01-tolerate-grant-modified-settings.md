@@ -2,10 +2,10 @@
 id: T01
 epic: E15
 title: tolerate the grant-modified settings.json in the receipt rule
-status: in_progress
+status: completed
 issue: 58
 branch: feature/58/receipt-grant-state
-pr:
+pr: 59
 ---
 ## Goal
 quick.sh saves the receipt when the unstaged changes are only the local grant state of `.claude/settings.json`.
