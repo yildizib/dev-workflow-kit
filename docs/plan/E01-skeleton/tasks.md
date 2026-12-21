@@ -26,7 +26,7 @@ Out of scope: the adapter itself (E07)
 Documents: decision record 0007
 
 ## T04 plan-reader
-status: planned | issue: github#87 | branch: | pr: | depends: T02
+status: in_progress | issue: github#87 | branch: feature/E01-T04-plan-reader | pr: | depends: T02
 Goal: devflow understands `plan.md`.
 - [ ] E01-T04-C1: Releases and epics are read with their status, order and dependencies.
 - [ ] E01-T04-C2: An unknown status or a broken epic heading is refused with file and line.
