@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use super::Own;
+use super::{Own, seal};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::adapters::shell::{self, Finished};
@@ -16,6 +16,7 @@ use crate::core::cycle;
 use crate::core::kit::CONFIG;
 use crate::formats::config::{Check, Config};
 use crate::formats::proof::{self, Proof, Row};
+use crate::formats::review;
 use crate::formats::tasks::{self, Criterion, ProofKind};
 use crate::formats::terms::Status;
 use crate::formats::test_results::{self, TestResult};
@@ -37,7 +38,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         Ok(own) => own,
         Err(refused) => return Ok(Err(refused)),
     };
-    let name = format!("{}-{}", own.epic.id, own.task.id);
+    let name = own.name();
     if !matches!(own.task.status, Status::InProgress | Status::Verified) {
         return Ok(Err(format!(
             "task {name} is {}; only a task that is in_progress is verified.",
@@ -113,7 +114,14 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         checks: outcome.checks,
     };
     let file = project_files::proof_file(&own.epic, own.task.id);
-    record(root, &file, &proof::write(&proof))?;
+    let mut text = proof::write(&proof);
+    // The note of an earlier review stays, with a mark when it is for other code.
+    let review = project_files::text(root, &file)?;
+    if let Some(review) = review.as_deref().and_then(review::read) {
+        text = review::with(&text, &review, &proof.fingerprint);
+    }
+    project_files::put(root, &file, &text)?;
+    seal::set(&repository, &name, &file)?;
     let is_green = outcome.problems.is_empty();
     let text = marked(&own, is_green).map_err(|reason| {
         // `verified` and `in_progress` lead to each other, so this does not happen.
@@ -267,11 +275,4 @@ fn marked(own: &Own, is_green: bool) -> Result<String, String> {
         .filter(|c| c.proof == ProofKind::Task);
     let lines: Vec<_> = proven.map(|criterion| criterion.line).collect();
     Ok(tasks::with_ticks(&text, &lines, is_green))
-}
-
-fn record(root: &Path, file: &str, text: &str) -> Result<(), DocumentError> {
-    if !project_files::create(root, file, text)? {
-        project_files::change(root, file, text)?;
-    }
-    Ok(())
 }

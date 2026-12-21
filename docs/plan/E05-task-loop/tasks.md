@@ -52,7 +52,7 @@ Out of scope: functional and screen tests as a level of their own, coverage (E08
 Documents: README (task)
 
 ## T07 task-review
-status: planned | issue: github#164 | branch: | pr: | depends: T06
+status: in_progress | issue: github#164 | branch: feature/E05-T07-task-review | pr: | depends: T06
 Goal: `devflow task review` records the reading of a task.
 - [ ] E05-T07-C1: The review is written into the proof file as a note, bound to the fingerprint; a later code change marks it as outdated.
 - [ ] E05-T07-C2: A finding is recorded as open, fixed or a debt, and a debt also reaches `docs/plan/debts.md`.

@@ -200,6 +200,14 @@ pub fn change(root: &Path, file: &str, text: &str) -> Result<(), FileError> {
     result.map_err(|error| not_written(file, error))
 }
 
+/// Writes a file, whether it exists or not.
+pub fn put(root: &Path, file: &str, text: &str) -> Result<(), FileError> {
+    if create(root, file, text)? {
+        return Ok(());
+    }
+    change(root, file, text)
+}
+
 fn not_written(file: &str, error: io::Error) -> FileError {
     FileError::NotWritten {
         file: file.to_owned(),

@@ -1,5 +1,7 @@
 //! `devflow task`: the steps of one task.
 
+mod review;
+mod seal;
 mod start;
 mod verify;
 
@@ -11,6 +13,7 @@ use crate::core::{epic, tasks as rules};
 use crate::formats::plan::Epic;
 use crate::formats::tasks::{self, Task};
 
+pub use review::{Reading, record as record_review, show as show_review};
 pub use start::{block, start, unblock};
 pub use verify::verify;
 
@@ -25,6 +28,11 @@ struct Own {
 }
 
 impl Own {
+    /// For example `E03-T02`.
+    fn name(&self) -> String {
+        format!("{}-{}", self.epic.id, self.task.id)
+    }
+
     fn find(repository: &Repository) -> Result<Result<Self, String>, DocumentError> {
         let root = &repository.root;
         let on = repository.branch.as_deref().unwrap_or_default();

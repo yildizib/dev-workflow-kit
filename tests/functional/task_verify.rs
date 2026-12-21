@@ -29,10 +29,10 @@ echo "$1" >> .git/checks.log
 if [ "$1" = tests ]; then . ./tests.sh; fi
 "#;
 
-const PROOF: &str = "docs/plan/E02-payment/proofs/T01.md";
+pub const PROOF: &str = "docs/plan/E02-payment/proofs/T01.md";
 
 /// What the test command prints when each of `tests` ended so.
-fn tests(tests: &[(&str, &str)]) -> String {
+pub fn tests(tests: &[(&str, &str)]) -> String {
     let count = |result| tests.iter().filter(|(_, r)| *r == result).count();
     let lines: String = tests
         .iter()
@@ -50,7 +50,7 @@ fn tests(tests: &[(&str, &str)]) -> String {
 }
 
 /// A project whose task E02-T01 is open and committed.
-fn started(name: &str, script: &str) -> io::Result<TempDir> {
+pub fn started(name: &str, script: &str) -> io::Result<TempDir> {
     let dir = project(name, crate::task_start::EPIC)?;
     run(&dir, &["task", "start", "E02-T01"])?;
     fs::create_dir_all(dir.path().join(".devflow"))?;
@@ -64,16 +64,16 @@ fn started(name: &str, script: &str) -> io::Result<TempDir> {
     Ok(dir)
 }
 
-fn change(dir: &TempDir, file: &str, text: &str) -> io::Result<()> {
+pub fn change(dir: &TempDir, file: &str, text: &str) -> io::Result<()> {
     fs::write(dir.path().join(file), text)?;
     dir.commit_all()
 }
 
-fn read(dir: &TempDir, file: &str) -> io::Result<String> {
+pub fn read(dir: &TempDir, file: &str) -> io::Result<String> {
     fs::read_to_string(dir.path().join(file))
 }
 
-const GREEN: [(&str, &str); 2] = [("card::e02_t01_c1_refuses", "ok"), ("other", "ok")];
+pub const GREEN: [(&str, &str); 2] = [("card::e02_t01_c1_refuses", "ok"), ("other", "ok")];
 
 #[test]
 fn e05_t06_c1_the_proof_has_every_criterion_and_the_fingerprint() {
