@@ -78,8 +78,27 @@ fn differences(found: &[Difference]) -> String {
 
 pub use push::push;
 
+/// What waits for GitHub in the open epic; nothing for a project that names no tracker.
+pub(super) fn pending_of(
+    repository: &Repository,
+    on: &OnEpic,
+) -> Result<Vec<sync::Pending>, DocumentError> {
+    let config = project_files::config(&repository.root)?.unwrap_or_default();
+    if !config.trackers.contains(&Tracker::Github) {
+        return Ok(Vec::new());
+    }
+    let file = format!("{}/epic.md", project_files::epic_folder(&on.epic));
+    let epic_text = repository.file_in(&on.base, &file)?.unwrap_or_default();
+    let ahead = ahead(repository, on)?;
+    Ok(sync::pending(
+        epic_file::issue_value(&epic_text),
+        &on.tasks,
+        &ahead,
+    ))
+}
+
 /// The branches of the open epic that the remote does not have in full.
-fn ahead(
+pub(super) fn ahead(
     repository: &Repository,
     on: &OnEpic,
 ) -> Result<Vec<(String, Option<usize>)>, DocumentError> {

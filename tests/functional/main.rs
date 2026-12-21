@@ -25,6 +25,7 @@ mod product;
 mod program_copy;
 mod repository;
 mod rights;
+mod session;
 mod setup;
 mod status;
 mod sync_differences;

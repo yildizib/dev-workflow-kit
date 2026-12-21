@@ -11,6 +11,7 @@ mod plan;
 mod product;
 mod rights;
 mod secrets;
+mod session;
 mod setup;
 mod show;
 mod status;
@@ -77,6 +78,9 @@ Commands:
   task clean    List and delete what the finished tasks left: their branches and the
                 temporary files
   task next     Name the task that comes next
+  session start Show where the work stopped, compare it with the real state, and name the next step
+  session stop [<note>]
+                Write docs/session.md; the agent adds a note of what no script knows
   rights show   Show what the agent may do without asking, and what no right opens
   rights grant|revoke <group>[:<right>]
                 Let the agent do a kind of step without asking; only the developer can
@@ -157,6 +161,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "hook" => "pre-commit, commit-msg, pre-push or pre-tool-use",
         "sync" => "status or push",
         "rights" => "show, grant or revoke",
+        "session" => "start or stop",
         _ => "",
     };
     if !seconds.is_empty() {
@@ -197,6 +202,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "task next"
             | "sync status"
             | "sync push"
+            | "session start"
+            | "session stop"
             | "rights show"
             | "rights grant"
             | "rights revoke"
@@ -218,9 +225,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "rights revoke" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" | "epic update" | "task block" | "task review" => {
-            usize::MAX
-        }
+        "brainstorm close" | "plan change" | "epic update" | "task block" | "task review"
+        | "session stop" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -362,6 +368,25 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 "task clean" => task::clean(&dir, out),
                 "task next" => task::next(&dir),
                 _ => task::unblock(&dir),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "session start" | "session stop" => {
+            let dir = std::env::current_dir()?;
+            // The notes of the agent: one line, whatever the words are.
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let note = words
+                .join(" ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let result = match command.as_str() {
+                "session start" => session::start(&dir),
+                _ => session::stop(&dir, &note),
             };
             match result {
                 Ok(Ok(text)) => text,

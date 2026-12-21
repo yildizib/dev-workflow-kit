@@ -191,6 +191,12 @@ How a step of the agent is decided (the hook of Claude Code asks this, see below
 - **Asked**: changing or removing a command of `.devflow/config.yml`, marking a check as not applicable, changing a value of the project, the coding standards after they were approved, and the project part of `AGENTS.md`. A command may be filled in where there is none.
 - **Left alone**: everything else, also a file with the same name somewhere else, such as `examples/.devflow/version`; only the place from the root of the project counts, and `..` and links are followed. A file outside the project is no business of devflow.
 
+`devflow session stop` writes `docs/session.md`, so that a new session or a new agent continues from one file without being told anything. The script writes the facts: the branch, the open epic and task, what was done (the commits of this session), what is left (the open tasks, the cleanup, what waits for sync), where the work stopped (what is not committed or not pushed), the checks (whether the proof is valid for the code of `HEAD`, and its results), what waits for you (manual criteria, a blocked task, the acceptance of an epic) and the next step as one command. The file is overwritten at every stop and git ignores it: it describes one working copy at one moment, and everything that lasts is in the plan, the proofs and git.
+
+The agent adds what no script can know, a line each time, through the same command: `devflow session stop "tried the card route; ruled it out because the bank refuses it"`. The notes stand in a part of their own at the end of the file. A stop without a note keeps the notes of this session; a new session does not carry the old ones.
+
+`devflow session start` reads the file and compares it with the real state (the branch, the commit, the epic and the task). Where they differ, for example after work that was done outside a session, it shows the difference and trusts the real state. It shows the notes, then `devflow status` and the next step; reading this one output is enough to continue. Without a file the facts are rebuilt from git and the plan. A start does not rewrite the file.
+
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 
 - a file of devflow that is missing, with the command that restores it
