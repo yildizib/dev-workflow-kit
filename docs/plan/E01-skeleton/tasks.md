@@ -43,7 +43,7 @@ Out of scope: writing, checking the rules of an epic (E04)
 Documents: none
 
 ## T06 git-adapter
-status: in_progress | issue: github#89 | branch: feature/E01-T06-git-adapter | pr: | depends: T02
+status: completed | issue: github#89 | branch: feature/E01-T06-git-adapter | pr: #95 (9ea679d) | depends: T02
 Goal: devflow knows where it is.
 - [ ] E01-T06-C1: The root of the repository and the branch are found from a subfolder.
 - [ ] E01-T06-C2: A path with spaces and non-ASCII characters works.
