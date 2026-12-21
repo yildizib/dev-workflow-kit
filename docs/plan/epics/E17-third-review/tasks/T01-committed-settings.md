@@ -2,10 +2,10 @@
 id: T01
 epic: E17
 title: install only the committed kit settings
-status: in_progress
+status: completed
 issue: 68
 branch: feature/68/committed-settings
-pr:
+pr: 71
 ---
 ## Goal
 Installing the skill or setting up a project never carries over the local grants or private files of the kit checkout.
