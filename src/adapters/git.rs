@@ -523,6 +523,40 @@ impl Repository {
     }
 }
 
+/// The time now in seconds since 1970, moved to the time zone of the computer. The standard
+/// library does not know the zone; git does.
+pub fn local_time(dir: &Path) -> Result<i64, GitError> {
+    let args = [
+        // git wants to know who asks, but the answer does not depend on it.
+        "-c",
+        "user.name=devflow",
+        "-c",
+        "user.email=devflow",
+        "var",
+        "GIT_COMMITTER_IDENT",
+    ];
+    let mut command = command(dir, &args);
+    for name in [
+        "GIT_COMMITTER_DATE",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+    ] {
+        command.env_remove(name);
+    }
+    let output = String::from_utf8_lossy(&succeed(command, &args)?).into_owned();
+    // `<name> <<address>> 1797811200 +0300`
+    let mut words = output.trim_end().rsplitn(3, ' ');
+    let zone = words.next().and_then(|zone| zone.parse::<i64>().ok());
+    let seconds = words.next().and_then(|seconds| seconds.parse::<i64>().ok());
+    match (seconds, zone) {
+        (Some(seconds), Some(zone)) => Ok(seconds + (zone / 100 * 60 + zone % 100) * 60),
+        _ => Err(GitError::Failed {
+            command: args.join(" "),
+            reason: format!("no time in '{}'", output.trim_end()),
+        }),
+    }
+}
+
 /// Refuses when git has no name or address for commits, instead of letting it guess them.
 pub fn can_commit(dir: &Path) -> Result<(), GitError> {
     for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {

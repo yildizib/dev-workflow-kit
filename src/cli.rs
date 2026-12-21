@@ -7,6 +7,7 @@ mod hook;
 mod hooks;
 mod init;
 mod plan;
+mod product;
 mod secrets;
 mod setup;
 mod show;
@@ -28,6 +29,9 @@ Usage: devflow <command>
 Commands:
   help          Show this text
   init          Set devflow up in this project
+  product start Write docs/product.md with a question for every part
+  product check [--approved]
+                Show what is missing in it, or record that the developer approved it
   plan check    Look for mistakes in the plan and its documents
   epic check    Look for mistakes in the documents of the open epic
   setup check   Check the files of devflow and run every check command once
@@ -95,6 +99,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut rest = rest;
     let seconds = match command.as_str() {
         "setup" | "plan" | "epic" => "check",
+        "product" => "start or check",
         "secrets" => "scan, review or allow",
         "hook" => "pre-commit, commit-msg or pre-push",
         _ => "",
@@ -115,6 +120,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "-V"
             | "init"
             | "setup check"
+            | "product start"
+            | "product check"
             | "plan check"
             | "epic check"
             | "status"
@@ -131,6 +138,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let takes = match command.as_str() {
         // git names the file with the message.
         "hook commit-msg" => 1,
+        "product check" if rest.first().is_some_and(|word| word == "--approved") => 1,
         "secrets review" => 3,
         // The remote, by its name and its address.
         "secrets allow" | "hook pre-push" => 2,
@@ -144,6 +152,17 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         );
     }
     let text = match command.as_str() {
+        "product start" => match product::start(&std::env::current_dir()?, out) {
+            Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
+        "product check" => {
+            let is_approved = !rest.is_empty();
+            match product::check(&std::env::current_dir()?, is_approved, out) {
+                Ok(exit) => return Ok(exit),
+                Err(error) => return failed(err, &error),
+            }
+        }
         "plan check" => match plan::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
