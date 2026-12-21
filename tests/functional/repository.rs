@@ -25,21 +25,21 @@ impl TempDir {
     }
 
     pub fn git(&self, args: &[&str]) -> io::Result<()> {
-        let output = self.isolated("git", &self.path).args(args).output()?;
+        let output = self.command("git", &self.path).args(args).output()?;
         assert!(output.status.success(), "git {args:?}: {output:?}");
         Ok(())
     }
 
-    /// Commits everything, also what is ignored.
+    /// Commits everything that is not ignored.
     pub fn commit_all(&self) -> io::Result<()> {
-        self.git(&["add", "--all", "--force"])?;
+        self.git(&["add", "--all"])?;
         let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
         self.git(&[&name[..], &["commit", "--quiet", "--message=all"]].concat())
     }
 
     /// What `git` answers, without the line end.
     pub fn git_answer(&self, args: &[&str]) -> io::Result<String> {
-        let output = self.isolated("git", &self.path).args(args).output()?;
+        let output = self.command("git", &self.path).args(args).output()?;
         assert!(output.status.success(), "git {args:?}: {output:?}");
         Ok(String::from_utf8_lossy(&output.stdout)
             .trim_end()
@@ -48,7 +48,7 @@ impl TempDir {
 
     /// Like `devflow`, with a name for commits.
     pub fn devflow_with_name(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
-        let mut command = self.isolated(env!("CARGO_BIN_EXE_devflow"), dir);
+        let mut command = self.command(env!("CARGO_BIN_EXE_devflow"), dir);
         for who in ["AUTHOR", "COMMITTER"] {
             command
                 .env(format!("GIT_{who}_NAME"), "Test")
@@ -58,12 +58,25 @@ impl TempDir {
     }
 
     pub fn devflow(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
-        self.isolated(env!("CARGO_BIN_EXE_devflow"), dir)
+        self.command(env!("CARGO_BIN_EXE_devflow"), dir)
             .args(args)
             .output()
     }
 
-    fn isolated(&self, program: &str, dir: &Path) -> Command {
+    /// Writes an executable script with its folder. A child process writes it: a file that this
+    /// process holds open could not be run while another test starts a process.
+    pub fn script(&self, path: &str, text: &str) -> io::Result<()> {
+        let write = r#"mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1" && chmod 755 "$1""#;
+        let status = self
+            .command("sh", &self.path)
+            .args(["-c", write, "sh", path, text])
+            .status()?;
+        assert!(status.success(), "{path}: {status}");
+        Ok(())
+    }
+
+    /// A command in `dir` that sees nothing of the settings of the user.
+    pub fn command(&self, program: &str, dir: &Path) -> Command {
         let mut command = Command::new(program);
         command
             .current_dir(dir)
@@ -73,6 +86,7 @@ impl TempDir {
             .env("GIT_CEILING_DIRECTORIES", &self.parent);
         // Set when the tests are started by a git hook.
         for name in [
+            "DEVFLOW_HANDOVER",
             "GIT_DIR",
             "GIT_WORK_TREE",
             "GIT_INDEX_FILE",

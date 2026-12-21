@@ -29,6 +29,15 @@ const KIT: [&str; 7] = [
     "CLAUDE.md",
 ];
 
+/// Only the version has to be a real one: it decides which program runs.
+fn content_of(file: &str) -> &'static str {
+    if file == ".devflow/version" {
+        env!("CARGO_PKG_VERSION")
+    } else {
+        ""
+    }
+}
+
 /// A repository with every file of the kit, in which every check passes, except for the lines given in `changed`:
 /// the name of a check and its command, or `None` to leave the check out.
 fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Result<TempDir> {
@@ -43,7 +52,7 @@ fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Resu
     dir.git(&["init", "--quiet"])?;
     fs::create_dir_all(dir.path().join(".devflow/hooks"))?;
     for file in KIT {
-        fs::write(dir.path().join(file), "")?;
+        fs::write(dir.path().join(file), content_of(file))?;
     }
     fs::write(dir.path().join(".devflow/config.yml"), config + rest)?;
     Ok(dir)
@@ -161,7 +170,7 @@ fn e02_t03_c1_a_tracked_file_that_an_ignore_rule_names_is_refused() {
     for file in ["ğ a.log", "kept.log"] {
         fs::write(dir.path().join(file), "").unwrap();
     }
-    dir.commit_all().unwrap();
+    dir.git(&["add", "--force", "ğ a.log"]).unwrap();
     // Ignored and not in git is what the rule is for.
     fs::write(dir.path().join("other.log"), "").unwrap();
     let (output, text) = setup_check(&dir).unwrap();
@@ -211,7 +220,7 @@ fn e02_t03_c3_a_missing_file_of_the_kit_is_named_with_the_command_that_restores_
                 "  kit              failed\n    {file} is missing; `{command}` restores it\n  i"
             );
             assert!(text.contains(&expected), "{text}");
-            fs::write(dir.path().join(file), "").unwrap();
+            fs::write(dir.path().join(file), content_of(file)).unwrap();
         }
     }
     // The command that is named really restores the file.

@@ -8,6 +8,9 @@ pub const HOOKS: &str = ".devflow/hooks";
 /// From the root of the repository.
 pub const CONFIG: &str = ".devflow/config.yml";
 
+/// Names the version of devflow that the project runs.
+pub const VERSION: &str = ".devflow/version";
+
 /// The guide every agent reads first. It holds references that must lead somewhere.
 pub const GUIDE: &str = "AGENTS.md";
 
@@ -16,7 +19,7 @@ pub const SESSION: &str = "docs/session.md";
 
 /// Every file of the kit except the configuration, without which nothing can be checked.
 pub const FILES: [&str; 7] = [
-    ".devflow/version",
+    VERSION,
     ".devflow/hooks/pre-commit",
     ".devflow/hooks/commit-msg",
     ".devflow/hooks/pre-push",
@@ -73,7 +76,7 @@ pub fn new_project() -> Vec<File> {
     };
     vec![
         file(CONFIG, include_str!("kit/config.yml")),
-        file(".devflow/version", concat!(env!("CARGO_PKG_VERSION"), "\n")),
+        file(VERSION, concat!(env!("CARGO_PKG_VERSION"), "\n")),
         hook(".devflow/hooks/pre-commit"),
         hook(".devflow/hooks/commit-msg"),
         hook(".devflow/hooks/pre-push"),

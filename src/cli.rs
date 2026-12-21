@@ -1,5 +1,6 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod handover;
 mod init;
 mod setup;
 mod status;
@@ -40,6 +41,26 @@ impl From<Exit> for ExitCode {
             Exit::Error => Self::from(2),
         }
     }
+}
+
+/// Runs the command in `args` as the project wants it: with the devflow of the project.
+pub fn start(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit {
+    // These two are about the program that was called, and work also when the copy does not.
+    let about_itself = args.first().is_none_or(|command| {
+        ["help", "--help", "-h", "--version", "-V"].contains(&&*command.to_string_lossy())
+    });
+    let is_off = std::env::var_os(handover::SWITCH).is_some_and(|value| value == "off");
+    if !about_itself && !is_off {
+        let handed_over = match std::env::current_dir() {
+            Ok(dir) => handover::run(&dir, args, err),
+            // The command itself reports this.
+            Err(_) => Ok(()),
+        };
+        if let Err(error) = handed_over {
+            return failed(err, &error).unwrap_or(Exit::Error);
+        }
+    }
+    run(args, out, err)
 }
 
 /// Runs the command in `args` (without the program name).

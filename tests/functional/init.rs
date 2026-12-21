@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -198,10 +197,8 @@ fn e02_t04_c4_when_the_commit_is_refused_everything_is_taken_back() {
         .unwrap();
     fs::write(dir.path().join("staged.txt"), "mine").unwrap();
     dir.git(&["add", "staged.txt"]).unwrap();
-    let hook = dir.path().join(".git/hooks/pre-commit");
-    fs::create_dir_all(dir.path().join(".git/hooks")).unwrap();
-    fs::write(&hook, "#!/bin/sh\necho no commits today >&2\nexit 1\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let refuse = "#!/bin/sh\necho no commits today >&2\nexit 1\n";
+    dir.script(".git/hooks/pre-commit", refuse).unwrap();
     let before = files(dir.path()).unwrap();
 
     let (output, _) = init(&dir).unwrap();
@@ -246,6 +243,7 @@ fn a_second_init_changes_nothing() {
 fn a_hook_stops_without_the_program_and_calls_it_when_it_is_there() {
     let dir = TempDir::new("init-hook").unwrap();
     init(&dir).unwrap();
+    fs::remove_dir_all(dir.path().join(".devflow/bin")).unwrap();
     let hook = || {
         Command::new(".devflow/hooks/commit-msg")
             .arg("a file")
@@ -257,10 +255,8 @@ fn a_hook_stops_without_the_program_and_calls_it_when_it_is_there() {
     let message = String::from_utf8_lossy(&output.stderr);
     assert!(message.contains("nothing could be checked"), "{message}");
 
-    let program = dir.path().join(".devflow/bin/devflow");
-    fs::create_dir(dir.path().join(".devflow/bin")).unwrap();
-    fs::write(&program, "#!/bin/sh\nprintf '%s|' \"$@\"\nexit 7\n").unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let program = "#!/bin/sh\nprintf '%s|' \"$@\"\nexit 7\n";
+    dir.script(".devflow/bin/devflow", program).unwrap();
     let output = hook().unwrap();
     assert_eq!(output.status.code(), Some(7), "{output:?}");
     assert_eq!(output.stdout, b"hook|commit-msg|a file|");

@@ -237,10 +237,8 @@ fn an_install_that_cannot_finish_is_taken_back() {
 
     fs::write(dir.path().join(".gitignore"), "a\n").unwrap();
     dir.commit_all().unwrap();
-    let hook = dir.path().join(".git/hooks/pre-commit");
-    fs::create_dir_all(dir.path().join(".git/hooks")).unwrap();
-    fs::write(&hook, "#!/bin/sh\necho no commits today >&2\nexit 1\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let refuse = "#!/bin/sh\necho no commits today >&2\nexit 1\n";
+    dir.script(".git/hooks/pre-commit", refuse).unwrap();
     assert_refused(&dir, "no commits today").unwrap();
     dir.git(&["checkout", "--quiet", "--detach"]).unwrap();
     assert_refused(&dir, "no commits today").unwrap();
