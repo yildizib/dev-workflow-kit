@@ -1,0 +1,459 @@
+//! The reader of `.devflow/config.yml`, as the product document (section 13) describes it.
+
+use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
+use std::path::{Component, Path};
+
+use super::terms::ReadError;
+use super::yaml::{self, Entry, Section, Value};
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Config {
+    /// Prepares a fresh copy of the project, for example by installing its dependencies.
+    pub setup: Option<String>,
+    /// The command of each check that is named. It can be empty: the project has still to fill it in.
+    pub commands: BTreeMap<Check, String>,
+    /// Checks that do not exist in this project, with the reason.
+    pub not_applicable: BTreeMap<Check, String>,
+    pub results: Results,
+    /// Paths that a cleanup may delete.
+    pub temporary: Vec<String>,
+    pub generated: Vec<String>,
+    pub values: Values,
+}
+
+/// Where the commands write their reports.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Results {
+    pub tests: Option<String>,
+    pub coverage: Option<String>,
+}
+
+/// What a project may change, inside its limits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Values {
+    /// In percent of the lines.
+    pub coverage_threshold: u32,
+    pub task_review_required: bool,
+    pub longest_epic_days: u32,
+    pub parallel_tasks: u32,
+}
+
+impl Default for Values {
+    fn default() -> Self {
+        Self {
+            coverage_threshold: 80,
+            task_review_required: false,
+            longest_epic_days: 14,
+            parallel_tasks: 1,
+        }
+    }
+}
+
+/// A check that the project brings the command for. The order is the one they run in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Check {
+    Format,
+    Lint,
+    UnusedImports,
+    Compile,
+    Build,
+    Tests,
+    Architecture,
+    Functional,
+    Screen,
+    EndToEnd,
+    Coverage,
+    DependencyScan,
+}
+
+impl Check {
+    pub const ALL: [Self; 12] = [
+        Self::Format,
+        Self::Lint,
+        Self::UnusedImports,
+        Self::Compile,
+        Self::Build,
+        Self::Tests,
+        Self::Architecture,
+        Self::Functional,
+        Self::Screen,
+        Self::EndToEnd,
+        Self::Coverage,
+        Self::DependencyScan,
+    ];
+
+    /// The name in the configuration.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Format => "format",
+            Self::Lint => "lint",
+            Self::UnusedImports => "unused_imports",
+            Self::Compile => "compile",
+            Self::Build => "build",
+            Self::Tests => "tests",
+            Self::Architecture => "architecture",
+            Self::Functional => "functional",
+            Self::Screen => "screen",
+            Self::EndToEnd => "end_to_end",
+            Self::Coverage => "coverage",
+            Self::DependencyScan => "dependency_scan",
+        }
+    }
+}
+
+type Problem = (usize, String);
+
+/// Reads the text of a `config.yml`. `file` is only named in the error.
+pub fn read(file: &str, text: &str) -> Result<Config, ReadError> {
+    yaml::read(text)
+        .and_then(config)
+        .map_err(|(line, message)| ReadError {
+            file: file.to_owned(),
+            line,
+            message,
+        })
+}
+
+fn config(sections: Vec<Section>) -> Result<Config, Problem> {
+    let mut config = Config::default();
+    for section in sections {
+        match section.key.as_str() {
+            "setup" => {
+                config.setup = match section.value {
+                    Value::Empty => None,
+                    Value::Plain(command) => Some(command),
+                    _ => return Err((section.line, "'setup' takes one command".to_owned())),
+                }
+            }
+            "checks" => {
+                for entry in entries(section)? {
+                    let check = check(&entry)?;
+                    if config.not_applicable.contains_key(&check) {
+                        return Err(contradiction(&entry));
+                    }
+                    config.commands.insert(check, entry.value);
+                }
+            }
+            "not_applicable" => {
+                for entry in entries(section)? {
+                    let check = check(&entry)?;
+                    if entry.value.is_empty() {
+                        let message = format!("'{}' is not applicable without a reason", entry.key);
+                        return Err((entry.line, message));
+                    }
+                    if config.commands.contains_key(&check) {
+                        return Err(contradiction(&entry));
+                    }
+                    config.not_applicable.insert(check, entry.value);
+                }
+            }
+            "results" => {
+                for entry in entries(section)? {
+                    let target = match entry.key.as_str() {
+                        "tests" => &mut config.results.tests,
+                        "coverage" => &mut config.results.coverage,
+                        _ => return Err(unknown(&entry, "tests, coverage")),
+                    };
+                    *target = Some(path(entry.line, entry.value)?);
+                }
+            }
+            "temporary" => config.temporary = paths(section)?,
+            "generated" => config.generated = paths(section)?,
+            "values" => {
+                for entry in entries(section)? {
+                    set_value(&mut config.values, &entry)?;
+                }
+            }
+            key => {
+                let message = format!(
+                    "unknown key '{key}'; known are: setup, checks, not_applicable, results, \
+                     temporary, generated, values"
+                );
+                return Err((section.line, message));
+            }
+        }
+    }
+    Ok(config)
+}
+
+fn entries(section: Section) -> Result<Vec<Entry>, Problem> {
+    match section.value {
+        Value::Empty => Ok(Vec::new()),
+        Value::Map(entries) => Ok(entries),
+        _ => {
+            let message = format!("'{}' takes 'key: value' lines below it", section.key);
+            Err((section.line, message))
+        }
+    }
+}
+
+fn check(entry: &Entry) -> Result<Check, Problem> {
+    Check::ALL
+        .into_iter()
+        .find(|check| check.name() == entry.key)
+        .ok_or_else(|| unknown(entry, &Check::ALL.map(Check::name).join(", ")))
+}
+
+fn contradiction(entry: &Entry) -> Problem {
+    let message = format!("'{}' is in 'checks' and in 'not_applicable'", entry.key);
+    (entry.line, message)
+}
+
+fn unknown(entry: &Entry, known: &str) -> Problem {
+    let message = format!("unknown key '{}'; known are: {known}", entry.key);
+    (entry.line, message)
+}
+
+fn paths(section: Section) -> Result<Vec<String>, Problem> {
+    match section.value {
+        Value::Empty => Ok(Vec::new()),
+        Value::List(items) => items
+            .into_iter()
+            .map(|item| path(item.line, item.value))
+            .collect(),
+        _ => {
+            let message = format!("'{}' takes a list of paths below it", section.key);
+            Err((section.line, message))
+        }
+    }
+}
+
+/// Only a path below the root: a cleanup must never reach outside the project or delete all of it.
+fn path(line: usize, path: String) -> Result<String, Problem> {
+    let mut below = false;
+    for component in Path::new(&path).components() {
+        match component {
+            Component::Normal(_) => below = true,
+            Component::CurDir => {}
+            _ => {
+                below = false;
+                break;
+            }
+        }
+    }
+    if below {
+        Ok(path)
+    } else {
+        let message = format!("'{path}' is not a path inside the project");
+        Err((line, message))
+    }
+}
+
+fn set_value(values: &mut Values, entry: &Entry) -> Result<(), Problem> {
+    match entry.key.as_str() {
+        "coverage_threshold" => values.coverage_threshold = number(entry, 80..=100)?,
+        "longest_epic_days" => values.longest_epic_days = number(entry, 1..=14)?,
+        "parallel_tasks" => values.parallel_tasks = number(entry, 1..=u32::MAX)?,
+        "task_review" => {
+            values.task_review_required = match entry.value.as_str() {
+                "required" => true,
+                "optional" => false,
+                other => {
+                    let message = format!("'task_review' is required or optional, not '{other}'");
+                    return Err((entry.line, message));
+                }
+            }
+        }
+        _ => {
+            let known = "coverage_threshold, task_review, longest_epic_days, parallel_tasks";
+            return Err(unknown(entry, known));
+        }
+    }
+    Ok(())
+}
+
+fn number(entry: &Entry, allowed: RangeInclusive<u32>) -> Result<u32, Problem> {
+    entry
+        .value
+        .parse()
+        .ok()
+        .filter(|number| allowed.contains(number))
+        .ok_or_else(|| {
+            let Entry { line, key, value } = entry;
+            let message = if *allowed.end() == u32::MAX {
+                format!(
+                    "'{key}' is a number from {}, not '{value}'",
+                    allowed.start()
+                )
+            } else {
+                let (start, end) = allowed.into_inner();
+                format!("'{key}' is a number from {start} to {end}, not '{value}'")
+            };
+            (*line, message)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONFIG: &str = "\
+setup: npm ci
+checks:
+  tests: npm test
+  lint: npx eslint . --max-warnings 0
+  build:
+not_applicable:
+  screen: there are no screens
+results:
+  tests: reports/junit.xml
+  coverage: reports/lcov.info
+temporary:
+  - tmp/
+  - ./out put
+generated:
+  - src/generated
+values:
+  coverage_threshold: 90
+  task_review: required
+  longest_epic_days: 7
+  parallel_tasks: 2
+";
+
+    fn refused(text: &str) -> String {
+        read("config.yml", text).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn e02_t01_c1_everything_a_project_sets_is_read() {
+        let config = read("config.yml", CONFIG).unwrap();
+        assert_eq!(
+            config,
+            Config {
+                setup: Some("npm ci".into()),
+                commands: [
+                    (Check::Lint, "npx eslint . --max-warnings 0".into()),
+                    (Check::Build, String::new()),
+                    (Check::Tests, "npm test".into()),
+                ]
+                .into(),
+                not_applicable: [(Check::Screen, "there are no screens".into())].into(),
+                results: Results {
+                    tests: Some("reports/junit.xml".into()),
+                    coverage: Some("reports/lcov.info".into()),
+                },
+                temporary: vec!["tmp/".into(), "./out put".into()],
+                generated: vec!["src/generated".into()],
+                values: Values {
+                    coverage_threshold: 90,
+                    task_review_required: true,
+                    longest_epic_days: 7,
+                    parallel_tasks: 2,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn e02_t01_c1_what_is_not_set_has_its_default() {
+        for text in ["", "setup:\nchecks:\nresults:\ntemporary:\nvalues:\n"] {
+            let config = read("config.yml", text).unwrap();
+            assert_eq!(config, Config::default());
+            assert_eq!(config.values.coverage_threshold, 80);
+            assert!(!config.values.task_review_required);
+            assert_eq!(config.values.longest_epic_days, 14);
+            assert_eq!(config.values.parallel_tasks, 1);
+        }
+    }
+
+    #[test]
+    fn e02_t01_c1_every_check_is_read_by_its_name() {
+        for check in Check::ALL {
+            let text = format!("checks:\n  {}: run", check.name());
+            let config = read("config.yml", &text).unwrap();
+            assert_eq!(config.commands, [(check, "run".to_owned())].into());
+        }
+    }
+
+    #[test]
+    fn e02_t01_c2_unknown_and_repeated_keys_are_refused_with_file_and_line() {
+        for (text, expected) in [
+            ("\nchekcs:", "config.yml:2: unknown key 'chekcs'"),
+            ("checks:\n  test: a", "config.yml:2: unknown key 'test'"),
+            ("not_applicable:\n  ui: a", "config.yml:2: unknown key 'ui'"),
+            ("results:\n  junit: a", "config.yml:2: unknown key 'junit'"),
+            ("values:\n  speed: 1", "config.yml:2: unknown key 'speed'"),
+            (
+                "checks:\n  lint: a\n  lint: b",
+                "config.yml:3: 'lint' is given twice",
+            ),
+            ("setup: \"a\"", "config.yml:1: the value"),
+        ] {
+            let message = refused(text);
+            assert!(message.starts_with(expected), "{message}");
+        }
+    }
+
+    #[test]
+    fn e02_t01_c3_a_threshold_under_80_is_refused() {
+        for value in ["79", "0", "101", "-90", "80%", "eighty", ""] {
+            let message = refused(&format!("values:\n  coverage_threshold: {value}"));
+            let start = "config.yml:2: 'coverage_threshold' is a number from 80 to 100";
+            assert!(message.starts_with(start), "{message}");
+        }
+    }
+
+    #[test]
+    fn e02_t01_c3_a_check_with_a_command_cannot_be_not_applicable() {
+        for text in [
+            "checks:\n  screen: a\nnot_applicable:\n  screen: b",
+            "not_applicable:\n  screen: b\nchecks:\n  screen: a",
+            "checks:\n  screen:\nnot_applicable:\n  screen: b",
+        ] {
+            assert_eq!(
+                refused(text),
+                "config.yml:4: 'screen' is in 'checks' and in 'not_applicable'"
+            );
+        }
+    }
+
+    #[test]
+    fn e02_t01_c4_the_configuration_of_this_repository_is_read() {
+        let text = include_str!("../../.devflow/config.yml");
+        let config = read(".devflow/config.yml", text).unwrap();
+        for check in Check::ALL {
+            let command = config.commands.get(&check).is_some_and(|c| !c.is_empty());
+            let left_out = config.not_applicable.contains_key(&check);
+            assert!(command || left_out, "{}", check.name());
+        }
+    }
+
+    #[test]
+    fn a_path_outside_the_project_is_refused() {
+        for path in ["/tmp", "../other", "a/../../b", ".", "./"] {
+            let message = refused(&format!("temporary:\n  - {path}"));
+            assert!(message.contains(":2: "), "{message}");
+            assert!(message.contains("inside the project"), "{message}");
+        }
+        assert!(refused("results:\n  tests:").contains("inside the project"));
+    }
+
+    #[test]
+    fn a_wrong_kind_of_value_is_refused() {
+        for (text, expected) in [
+            ("setup:\n  - a", ":1: 'setup' takes one command"),
+            ("checks: a", ":1: 'checks' takes 'key: value' lines"),
+            ("temporary: a", ":1: 'temporary' takes a list"),
+            (
+                "not_applicable:\n  screen:",
+                ":2: 'screen' is not applicable",
+            ),
+            (
+                "values:\n  task_review: yes",
+                ":2: 'task_review' is required",
+            ),
+            (
+                "values:\n  longest_epic_days: 15",
+                ":2: 'longest_epic_days'",
+            ),
+            (
+                "values:\n  parallel_tasks: 0",
+                ":2: 'parallel_tasks' is a number from 1,",
+            ),
+        ] {
+            let message = refused(text);
+            assert!(message.contains(expected), "{message}");
+        }
+    }
+}

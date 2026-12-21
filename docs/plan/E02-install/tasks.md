@@ -1,7 +1,7 @@
 # E02 install: tasks
 
 ## T01 config-reader
-status: planned | issue: github#99 | branch: | pr: | depends: none
+status: in_progress | issue: github#99 | branch: feature/E02-T01-config-reader | pr: | depends: none
 Goal: devflow understands `.devflow/config.yml`.
 - [ ] E02-T01-C1: The commands, the result paths, the checks that are not applicable with their reason, and the values a project may change are read; a value that is not set has its default.
 - [ ] E02-T01-C2: Everything outside the YAML subset, an unknown key and a key given twice are refused with file and line.
