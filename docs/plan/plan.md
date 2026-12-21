@@ -20,7 +20,7 @@ Out of scope: every other command
 Notes: Includes the spike: can the Claude Code hook mark the commands of the agent, and where does the model name for the AI tag come from?
 
 ### E02 install
-status: in_progress | depends: E01
+status: completed | depends: E01
 Goal: `devflow init` sets up a new or existing repository; `devflow setup check` says what is missing.
 Out of scope: `update`, `migrate`
 Notes: Brings the program copy, `.devflow/version`, the configuration, `.gitignore`, devflow's part of `AGENTS.md` and the hook files. A project that names another version than the installed one is refused until E10 can fetch it.
