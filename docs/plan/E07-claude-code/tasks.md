@@ -10,12 +10,12 @@ Out of scope: deciding a step (T02)
 Documents: README (rights)
 
 ## T02 step-decision
-status: planned | issue: github#193 | branch: | pr: | depends: T01
+status: verified | issue: github#193 | branch: feature/E07-T02-step-decision | pr: | depends: T01
 Goal: One function says whether a step of the agent is allowed, asked or stopped.
-- [ ] E07-T02-C1: A step with its right granted and a complete proof is allowed; with the right missing it is asked; with a missing proof it is stopped, whatever the right, and the missing check is named.
-- [ ] E07-T02-C2: A right belongs to the kind of step and not to the tool: `gh issue create` and `devflow task start` need the same right, and an unknown writing command such as `gh api` is asked.
-- [ ] E07-T02-C3: The steps that are always the developer's are asked although every right is granted, and the steps that are always blocked are refused: force push, a direct commit or push to `main`, `develop` and `gh-pages`, and skipped hooks.
-- [ ] E07-T02-C4: A command that cannot be taken apart (an unknown program, a pipe into a shell, a substitution) is asked, never allowed.
+- [x] E07-T02-C1: A step with its right granted and a complete proof is allowed; with the right missing it is asked; with a missing proof it is stopped, whatever the right, and the missing check is named.
+- [x] E07-T02-C2: A right belongs to the kind of step and not to the tool: `gh issue create` and `devflow task start` need the same right, and an unknown writing command such as `gh api` is asked.
+- [x] E07-T02-C3: The steps that are always the developer's are asked although every right is granted, and the steps that are always blocked are refused: force push, a direct commit or push to `main`, `develop` and `gh-pages`, and skipped hooks.
+- [x] E07-T02-C4: A command that cannot be taken apart (an unknown program, a pipe into a shell, a substitution) is asked, never allowed.
 Out of scope: the format of the hook (T03)
 Documents: README (rights)
 

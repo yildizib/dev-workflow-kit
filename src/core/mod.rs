@@ -17,6 +17,7 @@ pub mod review;
 pub mod rights;
 pub mod secrets;
 pub mod standards;
+pub mod steps;
 pub mod sync;
 pub mod task_changes;
 pub mod tasks;
