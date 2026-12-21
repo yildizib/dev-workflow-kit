@@ -68,7 +68,7 @@ Out of scope: changes of the open epic (`epic update`, E05)
 Documents: README (plan)
 
 ## T09 review-corrections
-status: in_progress | issue: github#154 | branch: feature/E04-T09-review-corrections | pr: | depends: T08
+status: completed | issue: github#154 | branch: feature/E04-T09-review-corrections | pr: #155 (50b4a77) | depends: T08
 Goal: The two findings of the epic review are corrected.
 - [ ] E04-T09-C1: Every command between `product start` and the accepted plan names the next step, also `brainstorm close` and its refusal without a plan.
 - [ ] E04-T09-C2: `plan check` refuses when the approved plan is no longer there.
