@@ -1792,6 +1792,15 @@ class GrantsTest(Base):
                 self.assertTrue(found, "no protected list in " + hook)
                 self.assertEqual(sorted(n.replace("refs/heads/", "") for n in found.group(1).split("|")), names)
 
+    def test_E08_C7_glab_steps_are_asked_with_every_grant_and_mr_close_has_an_ask_rule(self):
+        self.assertIn("Bash(glab mr close:*)", self.settings()["permissions"]["ask"])
+        self.grants("grant", "all")
+        for c in ("glab mr close 5", "glab mr create --target-branch develop", "glab mr merge 3", "glab issue close 7",
+                  "glab issue create --title t", "glab mr note 3 -m hi", "glab issue update 7 --title t",
+                  "bash -c 'glab mr close 5'", "git push origin feature/7/x && glab mr close 5"):
+            with self.subTest(msg=c):
+                self.assertAsksIn(c, "A")
+
     def test_E08_C9_a_grant_never_opens_the_protected_branches(self):
         self.grants("grant", "all")
         for c in ("git push origin main", "git push origin --delete gh-pages", "git branch -D develop",
