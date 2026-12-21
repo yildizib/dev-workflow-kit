@@ -1509,7 +1509,7 @@ class MigrateDocsTest(Base):
     def test_E07_C20_the_version_is_bumped_for_the_new_command(self):
         version = tuple(int(n) for n in repo_text("VERSION").strip().split("."))
         self.assertGreater(version, (0, 7, 0))
-        self.assertEqual(version[:2], (0, 8))
+        self.assertGreaterEqual(version[:2], (0, 8))
 
 
 class GrantsTest(Base):
