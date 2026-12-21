@@ -27,7 +27,7 @@ Out of scope: closing the issue of the epic (E08)
 Documents: README (epic)
 
 ## T04 task-pull-request
-status: verified | issue: github#187 | branch: feature/E06-T04-task-pull-request | pr: | depends: T02
+status: completed | issue: github#187 | branch: feature/E06-T04-task-pull-request | pr: local (a8b249e) | depends: T02
 Goal: `devflow task finish` opens the pull request of the task, merges it and closes the issue.
 - [x] E06-T04-C1: Connected, it checks everything as before, pushes the branch, opens the pull request into the epic branch, merges it as one commit that is bound to the pushed head, and closes the issue.
 - [x] E06-T04-C2: The pull request number and the merge commit are written into the task, as a commit that touches only the plan folder, as before.
