@@ -8,8 +8,11 @@ use super::Exit;
 use super::show::{report, start};
 use crate::adapters::git::{self, GitError};
 use crate::adapters::project_files::{self, FileError};
-use crate::formats::date;
 use crate::formats::terms::Mistake;
+use crate::formats::{approval, date};
+
+/// What a command says, or why it is refused.
+pub type Answer = Result<Result<String, String>, DocumentError>;
 
 #[derive(Debug)]
 pub enum DocumentError {
@@ -69,6 +72,63 @@ pub fn with_place(file: &str, mistakes: Vec<Mistake>) -> Vec<String> {
     mistakes
         .map(|(line, message)| format!("{file}:{line}: {message}"))
         .collect()
+}
+
+/// A document that the developer approves, and the commands around it.
+pub struct Approved {
+    pub file: &'static str,
+    /// Writes the file.
+    pub start: &'static str,
+    /// Checks it, and records the approval with `--approved`.
+    pub check: &'static str,
+    /// What comes after the approval.
+    pub next: &'static str,
+}
+
+impl Approved {
+    /// Goes on after a check that found nothing wrong: records the approval, or says what is
+    /// next.
+    pub fn go_on(
+        &self,
+        root: &Path,
+        out: &mut dyn Write,
+        is_approved: bool,
+    ) -> Result<Exit, DocumentError> {
+        let Self {
+            file,
+            start,
+            check,
+            next,
+        } = self;
+        let Some(text) = project_files::text(root, file)? else {
+            writeln!(out, "\nNext step: `{start}` writes {file}.")?;
+            out.flush()?;
+            // What is not there cannot be approved.
+            return Ok(if is_approved {
+                Exit::Refused
+            } else {
+                Exit::Passed
+            });
+        };
+        if is_approved {
+            let today = today(root)?;
+            project_files::change(root, file, &approval::accept(&text, &today))?;
+            writeln!(
+                out,
+                "\nRecorded in {file}: approved by the developer on {today}.\n\nNext step: {next}"
+            )?;
+        } else if let Ok(Some(date)) = approval::read(&text) {
+            writeln!(out, "\nThe developer approved {file} on {date}.")?;
+        } else {
+            writeln!(
+                out,
+                "\nNext step: show {file} to the developer. When they approve it, record that with \
+                 `{check} --approved`."
+            )?;
+        }
+        out.flush()?;
+        Ok(Exit::Passed)
+    }
 }
 
 /// The date that is written into a document.

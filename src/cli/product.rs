@@ -4,11 +4,11 @@ use std::io::Write;
 use std::path::Path;
 
 use super::Exit;
-use super::documents::{DocumentError, document, finish, today, with_place};
+use super::documents::{Approved, DocumentError, document, finish, with_place};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::core::kit::PRODUCT;
-use crate::formats::{approval, product};
+use crate::formats::product;
 
 /// Writes the file with its questions.
 pub fn start(dir: &Path, out: &mut dyn Write) -> Result<Exit, DocumentError> {
@@ -41,37 +41,13 @@ pub fn check(dir: &Path, is_approved: bool, out: &mut dyn Write) -> Result<Exit,
     if !passed {
         return finish(out, passed, "devflow product check");
     }
-    let Some(text) = project_files::text(&root, PRODUCT)? else {
-        writeln!(out, "\nNext step: `devflow product start` writes it.")?;
-        out.flush()?;
-        // What is not there cannot be approved.
-        return Ok(if is_approved {
-            Exit::Refused
-        } else {
-            Exit::Passed
-        });
-    };
-    if is_approved {
-        let today = today(&root)?;
-        project_files::change(&root, PRODUCT, &approval::accept(&text, &today))?;
-        writeln!(
-            out,
-            "\nRecorded in {PRODUCT}: approved by the developer on {today}.\n\nNext step: commit it \
-             on a docs/ branch, and make the plan."
-        )?;
-    } else if let Ok(Some(date)) = approval::read(&text) {
-        writeln!(
-            out,
-            "\nThe developer approved it on {date}. After a change of the product they approve it \
-             again: `devflow product check --approved`."
-        )?;
-    } else {
-        writeln!(
-            out,
-            "\nNext step: show it to the developer. When they approve it, record that with \
-             `devflow product check --approved`."
-        )?;
-    }
-    out.flush()?;
-    Ok(Exit::Passed)
+    APPROVED.go_on(&root, out, is_approved)
 }
+
+const APPROVED: Approved = Approved {
+    file: PRODUCT,
+    start: "devflow product start",
+    check: "devflow product check",
+    next: "commit it on a docs/ branch. `devflow brainstorm new <topic>` opens a topic that is not \
+           clear yet, and `devflow plan new` starts the plan.",
+};

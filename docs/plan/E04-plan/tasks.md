@@ -50,7 +50,7 @@ Out of scope: writing the epics into the plan
 Documents: README (plan)
 
 ## T07 plan-new
-status: planned | issue: github#144 | branch: | pr: | depends: T02, T05
+status: in_progress | issue: github#144 | branch: feature/E04-T07-plan-new | pr: | depends: T02, T05
 Goal: `devflow plan new` starts the plan, and `devflow plan show` shows it.
 - [ ] E04-T07-C1: `plan new` is refused until the product is approved; then it writes a plan whose first epic is the skeleton.
 - [ ] E04-T07-C2: Only a plan that passes the check can be recorded as approved.
