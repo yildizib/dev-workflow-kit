@@ -21,7 +21,7 @@ Out of scope: proofs (E05), the list of changed files (E03)
 Documents: README (setup check)
 
 ## T03 setup-check-files
-status: in_progress | issue: github#101 | branch: feature/E02-T03-setup-check-files | pr: | depends: T02
+status: completed | issue: github#101 | branch: feature/E02-T03-setup-check-files | pr: #108 (21c0b7c) | depends: T02
 Goal: `devflow setup check` finds what is wrong with the files of the kit.
 - [ ] E02-T03-C1: A tracked file that an ignore rule names is reported and ends with exit code 1.
 - [ ] E02-T03-C2: A file that `AGENTS.md` refers to and that does not exist is reported and ends with exit code 1; `docs/session.md` is excepted.
