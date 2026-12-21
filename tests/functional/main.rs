@@ -2,6 +2,7 @@
 
 mod cli;
 mod hook_branches;
+mod hook_message;
 mod init;
 mod init_existing;
 mod own_kit;

@@ -113,6 +113,11 @@ not_applicable:
 - **On an epic branch** only changes in `docs/plan/` and a merge of `develop` pass.
 - **On every branch** a staged file that a `.gitignore` names is stopped.
 
+And a commit with the wrong message:
+
+- **On a task branch** (`feature/E03-T02-card`) the message starts with `E03-T02: `, on an epic or fix branch (`epic/E03-payment`, `hotfix/E09-crash`) with `E03: ` or `E09: `. Merges and the branches `docs/`, `pages/`, `kit/` and `release/` need no ID. A branch of no known kind is stopped, with the command that renames it.
+- **A commit of the AI agent** names its model on a line of its own, for example `AI-Anthropic-claude-opus-5-5`.
+
 Exit codes of every command: 0 passed, 1 something is not in order, 2 wrong use or an error of devflow itself.
 
 ## Limits

@@ -6,7 +6,7 @@ use crate::init::init;
 use crate::repository::TempDir;
 
 /// A new project whose hooks git calls on every branch, also on the one without the kit.
-fn project(name: &str) -> io::Result<TempDir> {
+pub fn project(name: &str) -> io::Result<TempDir> {
     let dir = TempDir::new(name)?;
     let (output, _) = init(&dir)?;
     assert_eq!(output.status.code(), Some(0), "{output:?}");
@@ -18,7 +18,7 @@ fn project(name: &str) -> io::Result<TempDir> {
     Ok(dir)
 }
 
-fn git(dir: &TempDir, args: &[&str]) -> io::Result<Output> {
+pub fn git(dir: &TempDir, args: &[&str]) -> io::Result<Output> {
     let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
     let mut command = dir.command("git", dir.path());
     command.args(name).args(args).output()
@@ -32,11 +32,23 @@ fn commit(dir: &TempDir, file: &str) -> io::Result<Output> {
     }
     fs::write(path, file)?;
     dir.git(&["add", "--force", file])?;
-    git(dir, &["commit", "--quiet", "--message=change"])
+    let branch = dir.git_answer(&["branch", "--show-current"])?;
+    let id = match branch.split_once('/') {
+        Some(("epic", _)) => "E01: ",
+        Some(("feature", _)) => "E01-T01: ",
+        _ => "",
+    };
+    let message = format!("--message={id}change");
+    git(dir, &["commit", "--quiet", &message])
 }
 
 /// The hook stopped git, said `expected`, and there is no new commit.
-fn assert_stopped(dir: &TempDir, output: &Output, expected: &str, head: &str) -> io::Result<()> {
+pub fn assert_stopped(
+    dir: &TempDir,
+    output: &Output,
+    expected: &str,
+    head: &str,
+) -> io::Result<()> {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let message = String::from_utf8_lossy(&output.stderr);
     assert!(message.contains(expected), "{message}");
@@ -176,6 +188,7 @@ fn a_hook_needs_a_name_it_knows() {
         (&["hook", "post-merge"], "unknown command 'hook post-merge'"),
         (&["hook", "pre-commit"], "no usable git repository"),
         (&["hook", "commit-msg", "a", "b"], "no such argument: 'b'"),
+        (&["hook", "commit-msg"], "needs the file with the message"),
     ] {
         let output = dir.devflow(dir.path(), args).unwrap();
         assert_eq!(output.status.code(), Some(2), "{output:?}");

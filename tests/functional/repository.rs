@@ -95,6 +95,7 @@ impl TempDir {
         // Set when the tests are started by a git hook.
         for name in [
             "DEVFLOW_HANDOVER",
+            "CLAUDE_CODE_CHILD_SESSION",
             "GIT_DIR",
             "GIT_WORK_TREE",
             "GIT_INDEX_FILE",

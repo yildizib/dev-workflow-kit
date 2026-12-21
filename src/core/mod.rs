@@ -4,3 +4,4 @@ pub mod checks;
 pub mod commit;
 pub mod epic;
 pub mod kit;
+pub mod message;

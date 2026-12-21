@@ -1,11 +1,15 @@
 //! `devflow hook <event>`: what the git hooks of a project call.
 
 use std::fmt;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::adapters::agent;
 use crate::adapters::git::{GitError, Repository};
 use crate::core::commit::{self, Content};
 use crate::core::kit::WORK;
+use crate::core::message;
 
 /// `pre-commit`: gives the reasons why the staged files must not be committed.
 pub fn pre_commit(dir: &Path) -> Result<Vec<String>, HookError> {
@@ -25,10 +29,22 @@ pub fn pre_commit(dir: &Path) -> Result<Vec<String>, HookError> {
 }
 
 /// `commit-msg`. For a merge without a conflict git calls this hook and not `pre-commit`.
-pub fn commit_msg(dir: &Path) -> Result<Vec<String>, HookError> {
+/// `file` holds the message.
+pub fn commit_msg(dir: &Path, file: &Path) -> Result<Vec<String>, HookError> {
     let repository = Repository::find(dir)?;
-    let staged = repository.staged()?;
-    place(&repository, &staged)
+    let mut reasons = place(&repository, &repository.staged()?)?;
+    let text = fs::read(dir.join(file)).map_err(|error| HookError::Message {
+        file: file.to_owned(),
+        error,
+    })?;
+    let refused = message::refused(
+        &String::from_utf8_lossy(&text),
+        repository.branch.as_deref(),
+        !repository.merged()?.is_empty(),
+        agent::is_running(),
+    );
+    reasons.extend(refused.iter().map(ToString::to_string));
+    Ok(reasons)
 }
 
 /// Whether the commit belongs on its branch.
@@ -54,6 +70,11 @@ fn place(repository: &Repository, staged: &[PathBuf]) -> Result<Vec<String>, Hoo
 #[derive(Debug)]
 pub enum HookError {
     Git(GitError),
+    /// The file with the message of the commit.
+    Message {
+        file: PathBuf,
+        error: io::Error,
+    },
     Text(fmt::Error),
 }
 
@@ -61,6 +82,9 @@ impl fmt::Display for HookError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Git(error) => error.fmt(f),
+            Self::Message { file, error } => {
+                write!(f, "{} could not be read: {error}", file.display())
+            }
             Self::Text(error) => error.fmt(f),
         }
     }
