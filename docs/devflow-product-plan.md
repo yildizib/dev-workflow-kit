@@ -525,6 +525,7 @@ devflow is one program, written in Rust with the standard library only. It needs
 
 - **The project's copy runs.** It lies in `.devflow/bin/devflow`. The git hooks call it, and the installed `devflow` command only finds the project and hands over to it. So every layer of a project runs the same version.
 - **Git ignores the copy**, because it is built for one platform. The tracked file `.devflow/version` names the version the project runs.
+- **Only a copy that devflow made itself runs.** devflow notes its hash in the git folder, where a clone or a pull brings nothing. The installed command and the git hooks compare it, and a program that came with the repository counts as missing (decision record 0002).
 - **A fresh clone has no copy and no active git hooks.** The first `devflow` command there (normally `session start`, which the agent's hook calls through the installed command) puts both in place: it copies itself when it has the named version and fetches that version otherwise.
 - **A git hook without the copy stops** and names the command that restores it. It never lets a step through unchecked.
 - **A worktree uses the copy of the main working copy**, because ignored files do not travel into a worktree.
