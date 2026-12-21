@@ -6,8 +6,9 @@ use std::path::Path;
 
 use super::Exit;
 use super::show::{report, start};
-use crate::adapters::git::GitError;
+use crate::adapters::git::{self, GitError};
 use crate::adapters::project_files::{self, FileError};
+use crate::formats::date;
 use crate::formats::terms::Mistake;
 
 #[derive(Debug)]
@@ -68,6 +69,11 @@ pub fn with_place(file: &str, mistakes: Vec<Mistake>) -> Vec<String> {
     mistakes
         .map(|(line, message)| format!("{file}:{line}: {message}"))
         .collect()
+}
+
+/// The date that is written into a document.
+pub fn today(root: &Path) -> Result<String, DocumentError> {
+    Ok(date::day(git::local_time(root)?))
 }
 
 /// Ends a check. `command` runs it again.

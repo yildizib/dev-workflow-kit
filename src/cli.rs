@@ -1,5 +1,6 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod brainstorm;
 mod documents;
 mod epic;
 mod handover;
@@ -19,6 +20,8 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use crate::core::secrets::review::Reading;
+use crate::formats::brainstorm::End;
+use documents::DocumentError;
 use secrets::SecretsError;
 
 const HELP: &str = "\
@@ -32,6 +35,13 @@ Commands:
   product start Write docs/product.md with a question for every part
   product check [--approved]
                 Show what is missing in it, or record that the developer approved it
+  brainstorm new <topic>
+                Write the file of a topic that has to be thought through
+  brainstorm list
+                Show the open and the closed topics
+  brainstorm close <topic> planned <epic IDs>
+  brainstorm close <topic> dropped <reason>
+                Write down how a topic ended
   plan check    Look for mistakes in the plan and its documents
   epic check    Look for mistakes in the documents of the open epic
   setup check   Check the files of devflow and run every check command once
@@ -100,6 +110,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let seconds = match command.as_str() {
         "setup" | "plan" | "epic" => "check",
         "product" => "start or check",
+        "brainstorm" => "new, list or close",
         "secrets" => "scan, review or allow",
         "hook" => "pre-commit, commit-msg or pre-push",
         _ => "",
@@ -122,6 +133,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "setup check"
             | "product start"
             | "product check"
+            | "brainstorm new"
+            | "brainstorm list"
+            | "brainstorm close"
             | "plan check"
             | "epic check"
             | "status"
@@ -137,7 +151,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let takes = match command.as_str() {
         // git names the file with the message.
-        "hook commit-msg" => 1,
+        "hook commit-msg" | "brainstorm new" => 1,
+        // The IDs or the reason, in as many words as it takes.
+        "brainstorm close" => usize::MAX,
         "product check" if rest.first().is_some_and(|word| word == "--approved") => 1,
         "secrets review" => 3,
         // The remote, by its name and its address.
@@ -175,6 +191,21 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },
+        _ if command.starts_with("brainstorm ") => {
+            let Some(result) = about_a_topic(&command, rest)? else {
+                return wrong_use(
+                    err,
+                    "it is `devflow brainstorm new <topic>`, `devflow brainstorm list`, and \
+                     `devflow brainstorm close <topic> planned <epic IDs>` or \
+                     `... <topic> dropped <reason>`",
+                );
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         _ if command.starts_with("secrets ") => {
             let Some(result) = about_secrets(&command, rest)? else {
                 return wrong_use(
@@ -238,6 +269,38 @@ fn about_secrets(command: &str, rest: &[OsString]) -> io::Result<Option<secrets:
         ("secrets allow", [finding, reason]) => secrets::allow(&dir, finding, reason),
         _ => return Ok(None),
     }))
+}
+
+/// `None` when the words after the command do not fit.
+fn about_a_topic(command: &str, rest: &[OsString]) -> io::Result<Option<brainstorm::Answer>> {
+    let dir = std::env::current_dir()?;
+    let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+    let words: Vec<&str> = words
+        .iter()
+        .flat_map(|word| word.split_whitespace())
+        .collect();
+    let end = match (command, &words[..]) {
+        ("brainstorm new", [topic]) => return Ok(Some(brainstorm::new(&dir, topic))),
+        ("brainstorm list", []) => return Ok(Some(brainstorm::list(&dir))),
+        ("brainstorm close", [_, "planned", ids @ ..]) => {
+            let ids = ids.iter().flat_map(|word| word.split(','));
+            let ids = ids.filter(|id| !id.is_empty()).map(str::parse);
+            let mut ids: Vec<_> = match ids.collect() {
+                Ok(ids) => ids,
+                Err(_) => return Ok(None),
+            };
+            ids.sort_unstable();
+            ids.dedup();
+            End::Planned(ids)
+        }
+        ("brainstorm close", [_, "dropped", reason @ ..]) => End::Dropped(reason.join(" ")),
+        _ => return Ok(None),
+    };
+    let is_empty = match &end {
+        End::Planned(ids) => ids.is_empty(),
+        End::Dropped(reason) => !reason.contains(|c: char| c.is_alphanumeric()),
+    };
+    Ok((!is_empty).then(|| brainstorm::close(&dir, words[0], &end)))
 }
 
 /// Shows why a gate stops the step.

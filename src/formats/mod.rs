@@ -2,9 +2,11 @@
 
 pub mod approval;
 pub mod block;
+pub mod brainstorm;
 pub mod config;
 pub mod date;
 pub mod decision;
+pub mod document;
 pub mod epic;
 pub mod guide;
 pub mod plan;

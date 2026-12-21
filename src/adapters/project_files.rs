@@ -6,8 +6,9 @@ use std::io::{self, ErrorKind};
 use std::path::Path;
 
 use super::written_files::WrittenFiles;
-use crate::core::kit::{CONFIG, DECISIONS, EPICS, PLAN};
+use crate::core::kit::{BRAINSTORMS, CONFIG, DECISIONS, EPICS, PLAN};
 use crate::core::standards::Record;
+use crate::formats::brainstorm;
 use crate::formats::config::{self, Config};
 use crate::formats::decision;
 use crate::formats::plan::{self, Epic, Plan};
@@ -71,6 +72,32 @@ pub fn records(root: &Path) -> Result<Vec<Record>, FileError> {
         }
     }
     Ok(records)
+}
+
+/// A file of a brainstorm.
+pub struct Topic {
+    /// Without its ending, for example `2026-12-21-payment`.
+    pub name: String,
+    pub text: String,
+}
+
+/// From the root of the repository.
+pub fn topic_file(name: &str) -> String {
+    format!("{BRAINSTORMS}/{name}.md")
+}
+
+/// Every topic, the oldest first; none when the folder does not exist.
+pub fn topics(root: &Path) -> Result<Vec<Topic>, FileError> {
+    let mut topics = Vec::new();
+    for file in names(root, BRAINSTORMS)? {
+        let name = file.strip_suffix(".md").unwrap_or_default();
+        if brainstorm::topic(name).is_some() {
+            let name = name.to_owned();
+            let text = text(root, &topic_file(&name))?;
+            topics.extend(text.map(|text| Topic { name, text }));
+        }
+    }
+    Ok(topics)
 }
 
 /// What lies in a folder, sorted; nothing when the folder does not exist.

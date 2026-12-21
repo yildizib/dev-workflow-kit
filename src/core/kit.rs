@@ -41,6 +41,9 @@ pub const INSTALL: &str = "kit/devflow-install";
 /// What is built, for whom, and what is out.
 pub const PRODUCT: &str = "docs/product.md";
 
+/// Holds a file for every topic that was thought through.
+pub const BRAINSTORMS: &str = "docs/brainstorm";
+
 /// The plan of a project.
 pub const PLAN: &str = "docs/plan/plan.md";
 

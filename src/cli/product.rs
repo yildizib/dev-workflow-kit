@@ -4,11 +4,11 @@ use std::io::Write;
 use std::path::Path;
 
 use super::Exit;
-use super::documents::{DocumentError, document, finish, with_place};
-use crate::adapters::git::{self, Repository};
+use super::documents::{DocumentError, document, finish, today, with_place};
+use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::core::kit::PRODUCT;
-use crate::formats::{approval, date, product};
+use crate::formats::{approval, product};
 
 /// Writes the file with its questions.
 pub fn start(dir: &Path, out: &mut dyn Write) -> Result<Exit, DocumentError> {
@@ -52,7 +52,7 @@ pub fn check(dir: &Path, is_approved: bool, out: &mut dyn Write) -> Result<Exit,
         });
     };
     if is_approved {
-        let today = date::day(git::local_time(&root)?);
+        let today = today(&root)?;
         project_files::change(&root, PRODUCT, &approval::accept(&text, &today))?;
         writeln!(
             out,

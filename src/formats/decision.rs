@@ -1,12 +1,13 @@
 //! The reader of decision records, and of the places where a document names them.
 
+use super::document;
+
 /// What a text names a decision record by, for example `0006`.
 const DIGITS: usize = 4;
 
 /// The status of a decision record: what follows `Status:` in the first line that has it.
 pub fn status(text: &str) -> Option<&str> {
-    let status = text.lines().find_map(|line| line.strip_prefix("Status:"))?;
-    Some(status.trim())
+    document::status(text).map(|(_, status)| status)
 }
 
 /// The number of a decision record, from the name of its file: `0006-code-structure.md`.
