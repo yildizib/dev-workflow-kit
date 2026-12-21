@@ -80,7 +80,7 @@ Out of scope: worktrees and parallel tasks
 Documents: README (task, status)
 
 ## T10 epic-update
-status: verified | issue: github#167 | branch: feature/E05-T10-epic-update | pr: | depends: T07
+status: completed | issue: github#167 | branch: feature/E05-T10-epic-update | pr: #179 (04bf8ee) | depends: T07
 Goal: `devflow epic update` makes a change of the open epic visible and records it.
 - [x] E05-T10-C1: It shows what differs from the approved tasks, which proofs drop and which tasks wait, and records the change with date and reason only once it is approved.
 - [x] E05-T10-C2: Only the changed criterion loses its proof and its tick; the others of the task keep theirs.
