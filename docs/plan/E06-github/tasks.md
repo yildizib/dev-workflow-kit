@@ -47,7 +47,7 @@ Out of scope: carrying anything (T06)
 Documents: README (sync)
 
 ## T06 sync-push
-status: verified | issue: github#189 | branch: feature/E06-T06-sync-push | pr: | depends: T04, T05
+status: completed | issue: github#189 | branch: feature/E06-T06-sync-push | pr: local (7e909fd) | depends: T04, T05
 Goal: `devflow sync push` catches up with what was pending.
 - [x] E06-T06-C1: It first looks whether the remote moved; when it did, it stops and shows what moved.
 - [x] E06-T06-C2: It pushes the branches, including those that received a local merge, opens the issues and pull requests that are pending, closes what is done, and writes the numbers back as a commit that touches only the plan folder.
