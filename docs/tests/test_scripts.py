@@ -2695,6 +2695,37 @@ class ReceiptGrantStateTest(Base):
         self.quick()
         self.assertIsNone(self.receipt())
 
+class FreezeGrantStateTest(Base):
+    """E16: --freeze ignores the local grant state of .claude/settings.json and nothing else."""
+
+    def frozen(self):
+        p = self.project("p")
+        self.set_conf("p", QUICK_TEST_CMD="true")
+        self.write("p/.claude/settings.json", "{}\n")
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-q", "-m", "conf", cwd=p)
+        return p
+
+    def freeze(self, p):
+        return self.run_cmd(".devflow/scripts/full_qa.sh", "--freeze", "E01", cwd=p)
+
+    def test_E16_C1_an_unstaged_settings_json_does_not_stop_the_freeze(self):
+        p = self.frozen()
+        self.write("p/.claude/settings.json", '{"permissions": {}}\n')
+        r = self.freeze(p)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("epic-E01-rc", self.git("tag", cwd=p))
+
+    def test_E16_C2_other_changes_still_stop_the_freeze(self):
+        p = self.frozen()
+        self.write("p/other.txt", "x\n")
+        self.assertNotEqual(self.freeze(p).returncode, 0)
+        os.remove(os.path.join(p, "other.txt"))
+        self.write("p/.claude/settings.json", '{"a": 1}\n')
+        self.git("add", ".claude/settings.json", cwd=p)
+        self.assertNotEqual(self.freeze(p).returncode, 0)
+        self.assertEqual(self.git("tag", cwd=p), "")
+
 
 if __name__ == "__main__":
     unittest.main()
