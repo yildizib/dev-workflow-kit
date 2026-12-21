@@ -1,4 +1,4 @@
-//! Reads a repository through the `git` command. Nothing here changes a repository.
+//! Reads and changes a repository through the `git` command.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -23,6 +23,8 @@ pub enum GitError {
         dir: PathBuf,
         reason: String,
     },
+    /// git does not know who makes a commit.
+    NoName,
     Failed {
         command: String,
         reason: String,
@@ -41,6 +43,11 @@ impl fmt::Display for GitError {
                  Run devflow inside the repository of your project.",
                 dir.display()
             ),
+            Self::NoName => write!(
+                f,
+                "git has no name or no email address for your commits. Set them with \
+                 `git config --global user.name` and `git config --global user.email`."
+            ),
             Self::Failed { command, reason } => write!(f, "`git {command}` failed: {reason}"),
         }
     }
@@ -49,6 +56,26 @@ impl fmt::Display for GitError {
 impl std::error::Error for GitError {}
 
 impl Repository {
+    /// Like `find`, but `None` when `dir` lies in no repository at all.
+    pub fn find_any(dir: &Path) -> Result<Option<Self>, GitError> {
+        match Self::find(dir) {
+            Err(GitError::NoRepository { reason, .. })
+                // With a `.git` here, git means a broken repository by the same words.
+                if reason.contains("not a git repository")
+                    && dir.join(".git").symlink_metadata().is_err() =>
+            {
+                Ok(None)
+            }
+            found => found.map(Some),
+        }
+    }
+
+    /// Makes an empty repository in `dir`.
+    pub fn create(dir: &Path) -> Result<Self, GitError> {
+        answer(dir, &["init", "--quiet"])?;
+        Self::find(dir)
+    }
+
     /// Finds the repository that `dir` belongs to; `dir` may be any folder inside it.
     pub fn find(dir: &Path) -> Result<Self, GitError> {
         let output = git(dir, &["rev-parse", "--show-toplevel"])?;
@@ -64,6 +91,221 @@ impl Repository {
             branch: branch(dir)?,
         })
     }
+
+    /// The files in git that a `.gitignore` of the project names. The rules this user has for
+    /// all projects do not count: the answer must be the same on every machine.
+    pub fn tracked_but_ignored(&self) -> Result<Vec<PathBuf>, GitError> {
+        let args = [
+            "ls-files",
+            "-z",
+            "--cached",
+            "--ignored",
+            "--exclude-per-directory=.gitignore",
+        ];
+        let output = answer(&self.root, &args)?;
+        let names = output.split(|byte| *byte == 0);
+        Ok(names
+            .filter(|name| !name.is_empty())
+            .map(|name| OsString::from_vec(name.to_vec()).into())
+            .collect())
+    }
+
+    /// The folder in which git looks for hooks.
+    pub fn hooks(&self) -> Result<PathBuf, GitError> {
+        let output = answer(&self.root, &["rev-parse", "--git-path", "hooks"])?;
+        // The answer can be relative to the folder git ran in.
+        Ok(self.root.join(OsString::from_vec(without_line_end(output))))
+    }
+
+    /// The git folder that all worktrees share. A clone or a pull brings nothing into it.
+    pub fn common_folder(&self) -> Result<PathBuf, GitError> {
+        self.git_folder("--git-common-dir")
+    }
+
+    fn git_folder(&self, kind: &str) -> Result<PathBuf, GitError> {
+        let output = answer(&self.root, &["rev-parse", "--path-format=absolute", kind])?;
+        Ok(PathBuf::from(OsString::from_vec(without_line_end(output))))
+    }
+
+    /// The top folder of the main working copy; for a worktree it is another one than `root`.
+    pub fn main_root(&self) -> Result<PathBuf, GitError> {
+        let common = self.common_folder()?;
+        // A submodule keeps its git folder elsewhere, but it is no worktree.
+        Ok(match common.parent() {
+            Some(main) if self.git_folder("--git-dir")? != common => main.to_owned(),
+            _ => self.root.clone(),
+        })
+    }
+
+    /// Whether any branch or tag has a commit, not only the one that is checked out.
+    pub fn has_commits(&self) -> Result<bool, GitError> {
+        let output = answer(&self.root, &["rev-list", "--max-count=1", "--all"])?;
+        Ok(!output.is_empty())
+    }
+
+    /// `origin`, or the first remote when none has this name.
+    pub fn remote(&self) -> Result<Option<String>, GitError> {
+        let output = answer(&self.root, &["remote"])?;
+        let names = String::from_utf8_lossy(&output);
+        let origin = names.lines().find(|name| *name == "origin");
+        Ok(origin.or(names.lines().next()).map(str::to_owned))
+    }
+
+    /// Whether nothing is changed, staged or new. Ignored files do not count.
+    pub fn is_clean(&self) -> Result<bool, GitError> {
+        let args = ["status", "--porcelain", "--untracked-files=normal"];
+        Ok(answer(&self.root, &args)?.is_empty())
+    }
+
+    /// The commit that `name` stands for, when there is one.
+    pub fn commit_of(&self, name: &str) -> Result<Option<String>, GitError> {
+        let name = format!("{name}^{{commit}}");
+        let output = git(&self.root, &["rev-parse", "--verify", "--quiet", &name])?;
+        let commit = String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned();
+        Ok(output.status.success().then_some(commit))
+    }
+
+    /// Makes `branch` without checking it out. It follows `start` when that is a remote branch.
+    pub fn add_branch(&self, branch: &str, start: &str) -> Result<(), GitError> {
+        answer(&self.root, &["branch", "--quiet", branch, start]).map(drop)
+    }
+
+    /// Makes `branch` and checks it out. No file is overwritten, not even an ignored one.
+    pub fn start_branch(&self, branch: &str, start: &str) -> Result<(), GitError> {
+        let args = [
+            "checkout",
+            "--quiet",
+            "--no-overwrite-ignore",
+            "--no-track",
+            "-b",
+            branch,
+            start,
+        ];
+        answer(&self.root, &args).map(drop)
+    }
+
+    /// Commits `files`, which hold every change of the working copy.
+    pub fn commit(&self, files: &[&str], message: &str) -> Result<(), GitError> {
+        answer(&self.root, &[&["add", "--force", "--"], files].concat())?;
+        answer(&self.root, &["commit", "--quiet", "--message", message]).map(drop)
+    }
+
+    /// Goes back to `before`, a branch or a commit, and deletes the branches in `made`.
+    /// The files must be as they were in the last commit; the index is brought back here.
+    pub fn go_back(&self, before: &str, made: &[String]) -> Result<(), GitError> {
+        answer(&self.root, &["reset", "--quiet"])?;
+        answer(&self.root, &["checkout", "--quiet", before, "--"])?;
+        for branch in made {
+            answer(&self.root, &["branch", "--quiet", "-D", branch])?;
+        }
+        Ok(())
+    }
+
+    /// Makes a branch with a history of its own, which starts with an empty commit.
+    pub fn add_empty_branch(&self, branch: &str) -> Result<(), GitError> {
+        let id = |output| String::from_utf8_lossy(&without_line_end(output)).into_owned();
+        // Its input is empty, and so is the tree.
+        let tree = id(answer(&self.root, &["mktree"])?);
+        let message = format!("Start {branch}");
+        let args = ["commit-tree", "-m", &message, &tree];
+        let commit = id(answer(&self.root, &args)?);
+        self.add_branch(branch, &commit)
+    }
+
+    /// Commits exactly `files` as the first commit of `work` and `main`, makes the empty branch
+    /// `pages` and checks out `work`. What was staged before stays staged and is not committed.
+    /// When a step fails, the branches and the checked out branch are as before.
+    pub fn first_commit(
+        &self,
+        files: &[&str],
+        message: &str,
+        [main, work, pages]: [&str; 3],
+    ) -> Result<(), GitError> {
+        let before = answer(&self.root, &["symbolic-ref", "HEAD"])?;
+        let before = String::from_utf8_lossy(&without_line_end(before)).into_owned();
+        let result = self.commit_and_branch(files, message, [main, work, pages]);
+        if result.is_err() {
+            // The first error is the one to report. A branch that was not made yet is no error.
+            for branch in [main, work, pages] {
+                let name = format!("refs/heads/{branch}");
+                let _ = git(&self.root, &["update-ref", "-d", &name]);
+            }
+            let _ = git(&self.root, &["symbolic-ref", "HEAD", &before]);
+        }
+        result
+    }
+
+    fn commit_and_branch(
+        &self,
+        files: &[&str],
+        message: &str,
+        [main, work, pages]: [&str; 3],
+    ) -> Result<(), GitError> {
+        let add = [&["add", "--force", "--"], files].concat();
+        let head = format!("refs/heads/{work}");
+        answer(&self.root, &["symbolic-ref", "HEAD", &head])?;
+
+        // An index of its own keeps what the developer has staged out of the commit.
+        let folder = answer(&self.root, &["rev-parse", "--absolute-git-dir"])?;
+        let folder = PathBuf::from(OsString::from_vec(without_line_end(folder)));
+        let index = folder.join("devflow-index");
+        let commit = ["commit", "--quiet", "--message", message];
+        let committed = [&add[..], &commit].into_iter().try_for_each(|args| {
+            let mut command = command(&self.root, args);
+            command.env("GIT_INDEX_FILE", &index);
+            succeed(command, args).map(drop)
+        });
+        // It can be missing when the first step failed.
+        let _ = std::fs::remove_file(&index);
+        committed?;
+
+        self.add_branch(main, work)?;
+        self.add_empty_branch(pages)?;
+        answer(&self.root, &add).map(drop)
+    }
+
+    /// Whether `commit` holds a file or folder at `path`. Without such a commit it does not.
+    pub fn holds(&self, commit: &str, path: &str) -> Result<bool, GitError> {
+        let output = git(&self.root, &["cat-file", "-e", &format!("{commit}:{path}")])?;
+        Ok(output.status.success())
+    }
+}
+
+/// Refuses when git has no name or address for commits, instead of letting it guess them.
+pub fn can_commit(dir: &Path) -> Result<(), GitError> {
+    for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
+        let output = git(dir, &["-c", "user.useConfigOnly=true", "var", who])?;
+        if !output.status.success() {
+            return Err(GitError::NoName);
+        }
+    }
+    Ok(())
+}
+
+/// The hash of a file as it lies there. `dir` is in the repository whose kind of hash is used.
+pub fn hash_of(dir: &Path, file: &Path) -> Result<String, GitError> {
+    let mut command = command(dir, &["hash-object", "--no-filters", "--"]);
+    command.arg(file);
+    let output = succeed(command, &["hash-object"])?;
+    Ok(String::from_utf8_lossy(&without_line_end(output)).into_owned())
+}
+
+/// What a command that has to work writes to stdout.
+fn answer(dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    succeed(command(dir, args), args)
+}
+
+fn succeed(mut command: Command, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    let output = command.output().map_err(GitError::NotStarted)?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    Err(GitError::Failed {
+        command: args.join(" "),
+        reason: reason(&output),
+    })
 }
 
 /// Asks for the name behind HEAD, so a branch without a commit is found too.
@@ -88,12 +330,14 @@ fn branch(dir: &Path) -> Result<Option<String>, GitError> {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<Output, GitError> {
-    Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .map_err(GitError::NotStarted)
+    command(dir, args).output().map_err(GitError::NotStarted)
+}
+
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    // Messages in one language, because `find_any` reads one.
+    command.env("LC_ALL", "C").arg("-C").arg(dir).args(args);
+    command
 }
 
 fn reason(output: &Output) -> String {

@@ -8,24 +8,25 @@ devflow is a workflow tool for a solo developer who builds a product with an AI 
 
 One program in Rust, standard library only, for macOS and Linux.
 
-## Rules
+## Rules of this project
 
-- One agent: no sub-agents, no parallel agents.
-- No direct commit or push to `main`, `develop` or `gh-pages`.
-- Work on the open epic and its tasks only. The criteria of a started task change only with the developer's approval.
-- Never claim a check passed without running it. Never write a proof by hand.
-- No secrets in code, documents or messages.
-- Everything in the repository is written in English.
+The rules in the devflow part below hold too.
+
 - devflow cannot run its own flow yet, so ask the developer before a commit, push, pull request or merge.
+- Work on the open epic and its tasks only. The criteria of a started task change only with the developer's approval.
+- Everything in the repository is written in English.
+- The devflow part below, `.devflow/hooks/` and `.devflow/version` are written from `src/core/kit/`. Change them there first; a test compares them.
 
 ## Build and run
 
 ```
 cargo build
-cargo run -- help
+DEVFLOW_HANDOVER=off cargo run -- help
 ```
 
-Every check has its command in `.devflow/config.yml`. Before a task is called done, all of them run and pass. Coverage needs `rustup component add llvm-tools` once.
+A devflow hands over to the copy `.devflow/bin/devflow` of the project it runs in. `DEVFLOW_HANDOVER=off` runs the program that was just built instead.
+
+Before a task is called done, every check passes: `DEVFLOW_HANDOVER=off cargo run -- setup check`. Coverage needs `rustup component add llvm-tools` once.
 
 - Unit tests: beside the code
 - Functional tests, which run the real program: `tests/functional/`
@@ -34,6 +35,25 @@ Every check has its command in `.devflow/config.yml`. Before a task is called do
 ## References
 
 - Design and rules of the flow: `docs/devflow-product-plan.md`
-- Releases and epics: `docs/plan/plan.md`; the open epic: `docs/plan/E01-skeleton/`
+- Releases and epics: `docs/plan/plan.md`; the open epic: `docs/plan/E02-install/`
 - Coding standards: `docs/coding-standards.md`
 - Decision records: `docs/architecture/adr/`
+
+<!-- devflow:start (written by devflow; the project part goes outside this block) -->
+## devflow
+
+This project is built with devflow, which checks every step.
+
+- One agent: no sub-agents, no parallel agents.
+- No commit or push to `main`, `develop` or `gh-pages`.
+- Never claim a check passed without running it. Never write a proof by hand.
+- No secrets in code, documents or messages.
+- When a right is missing, ask the developer.
+- Never edit the files of devflow by hand: `.devflow/version`, `.devflow/hooks/` and this part.
+
+Commands: `devflow status` shows where the project stands, `devflow setup check` what is missing.
+
+- Plan: `docs/plan/`
+- Where the work stopped: `docs/session.md`, when it exists
+- The command of every check: `.devflow/config.yml`
+<!-- devflow:end -->

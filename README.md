@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow status` works yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status` and `devflow setup check` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -61,6 +61,17 @@ cargo build --release
 
 ## Commands
 
+`devflow init` sets devflow up in a project. It writes the configuration, the git hooks, a `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the folders for documents, and it names the next steps.
+
+- **A new project** (no repository yet, or no commits): it makes the first commit, with exactly these files, and the branches `main` and `develop` from it. `gh-pages` is empty and has a history of its own, because it holds only published pages. You are on `develop` afterwards. A file of devflow that exists already stops it.
+- **A project with commits**: it needs a working copy without changes. It makes one commit on the branch `kit/devflow-install`, which you merge into `develop` with a pull request, and adds the permanent branches that are missing, `gh-pages` as an empty one. Your `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line; devflow only adds its own part.
+
+Every project runs its own devflow. `init` puts a copy of the program into `.devflow/bin/`, which git ignores, and `.devflow/version` names its version. The installed `devflow` hands every command except `help` and `--version` over to this copy. When the copy is missing, for example after a clone, the installed program puts it back if it has the named version, and refuses otherwise. Worktrees use the copy of the main working copy.
+
+Only a copy that devflow made itself runs. devflow notes its hash in the git folder (`.git/devflow/program`), where a clone or a pull brings nothing. The commands and the git hooks compare it, and a program that came with the repository counts as missing.
+
+A project that has devflow or a plan in `docs/plan/plan.md` already is refused. `init` never pushes. When it cannot finish, it takes everything back. The git hooks are not switched on yet.
+
 `devflow status` shows where the project stands: the branch, the releases with their epics, and the tasks of the open epic. It works from any folder of the repository and changes nothing. It reads the plan from `docs/plan/plan.md` and the tasks from `docs/plan/<epic>/tasks.md`; a line it does not understand is reported with file and line.
 
 ```
@@ -75,6 +86,28 @@ Tasks of E02 payment
   T01 card-storage  completed
   T02 card-form     in_progress
 ```
+
+`devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
+
+- a file of devflow that is missing, with the command that restores it
+- a file in git that `.gitignore` names
+- a file or folder that `AGENTS.md` refers to and that does not exist; it looks at links and at paths in `code`
+- git hooks that are switched off; this is only shown and refuses nothing
+
+Then it runs every check command of `.devflow/config.yml` once, from the root of the repository, and shows which ones pass. A command that fails shows its output; the others still run. Every check needs a command, or a reason why the project does not have it:
+
+```yaml
+setup: npm ci
+checks:
+  lint: npx eslint .
+  tests: npm test
+not_applicable:
+  screen: a command-line tool has no screens
+```
+
+`setup` is optional and runs first. The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage` and `dependency_scan`. The file takes plain values only; a command that needs quotes goes into a script.
+
+Exit codes of every command: 0 passed, 1 something is not in order, 2 wrong use or an error of devflow itself.
 
 ## Limits
 

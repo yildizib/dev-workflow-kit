@@ -1,5 +1,11 @@
 //! Functional tests: they run the real program.
 
 mod cli;
+mod init;
+mod init_existing;
+mod own_kit;
+mod program_copy;
 mod repository;
+mod setup;
 mod status;
+mod trusted_copy;
