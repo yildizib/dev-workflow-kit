@@ -10,7 +10,7 @@ Out of scope: opening anything on GitHub
 Documents: README (configuration, sync)
 
 ## T02 task-issue
-status: verified | issue: github#185 | branch: feature/E06-T02-task-issue | pr: | depends: T01
+status: completed | issue: github#185 | branch: feature/E06-T02-task-issue | pr: local (fa4a345) | depends: T01
 Goal: `devflow task start` opens the issue of the task.
 - [x] E06-T02-C1: Connected, it opens an issue with the goal and the criteria of the task and writes `github#<number>` into the `issue:` field, in the commit that starts the task.
 - [x] E06-T02-C2: Local only or offline, the task starts all the same and its `issue:` field says `pending`.
