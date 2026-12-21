@@ -168,7 +168,7 @@ def check_simple(words, state):
     elif name == "gh":
         check_gh(args, state.cwd)
     elif name == "glab":
-        check_group(name, args)
+        check_glab(args, state.cwd)
     for j, word in enumerate(words[i:-1], i):
         if os.path.basename(word) == "grants.py" and words[j + 1] in ("grant", "revoke"):
             block("only the user changes permissions. Show them the command to run in their own terminal.")
@@ -221,7 +221,7 @@ def opened(cwd, kind):
 
 
 def created(command):
-    """Kinds ('pr', 'issue') that the command creates with gh."""
+    """Kinds ('pr', 'issue') that the command creates with gh or glab (glab calls a PR a mr)."""
     kinds = set()
     try:
         parts = list(segments(HEREDOC.sub(drop_heredoc, command.replace("\\\n", " "))))
@@ -232,8 +232,11 @@ def created(command):
         args, i = words[1:], 0
         while i < len(args) and args[i].startswith("-"):
             i += 2 if args[i] in ("-R", "--repo") else 1
-        if words and os.path.basename(words[0]) == "gh" and args[i:i + 2] in (["pr", "create"], ["issue", "create"]):
+        tool = os.path.basename(words[0]) if words else ""
+        if tool == "gh" and args[i:i + 2] in (["pr", "create"], ["issue", "create"]):
             kinds.add(args[i])
+        elif tool == "glab" and args[i:i + 2] in (["mr", "create"], ["issue", "create"]):
+            kinds.add("pr" if args[i] == "mr" else "issue")
     return kinds
 
 
@@ -252,7 +255,7 @@ def record_opened(data, command):
         store = {}
     entry = store.setdefault(session, {})
     for kind in kinds:
-        numbers = {int(n) for n in re.findall(r"/%s/(\d+)\b" % ("pull" if kind == "pr" else "issues"), text)}
+        numbers = {int(n) for n in re.findall(r"/%s/(\d+)\b" % ("(?:pull|merge_requests)" if kind == "pr" else "issues"), text)}
         entry[kind] = sorted(set(entry.get(kind, [])) | numbers)
     try:
         with open(path + ".tmp", "w", encoding="utf-8") as f:
@@ -327,6 +330,48 @@ def check_gh(args, cwd):
                 ask_reason = "gh %s %s: %s." % (words[j], words[j + 1], missing)
             return
     check_group("gh", args)
+
+
+GLAB_EDIT_OPTIONS = {"--title", "-t", "--description", "-d"}
+GLAB_NOTE_OPTIONS = {"--message", "-m"}
+
+
+def check_glab(args, cwd):
+    """glab steps with a grant need the same proof as gh; merge, close and the rest are always asked."""
+    global ask_reason
+    words = [a for a in args if not a.startswith("-")]
+    checks = {("issue", "create"): glab_issue_create, ("mr", "create"): glab_mr_create,
+              ("mr", "update"): lambda a, c: covered(a, c, "pr", GLAB_EDIT_OPTIONS),
+              ("mr", "note"): lambda a, c: covered(a, c, "pr", GLAB_NOTE_OPTIONS),
+              ("issue", "update"): lambda a, c: covered(a, c, "issue", GLAB_EDIT_OPTIONS),
+              ("issue", "note"): lambda a, c: covered(a, c, "issue", GLAB_NOTE_OPTIONS)}
+    needs_grant = {("mr", "update"), ("mr", "note"), ("issue", "update"), ("issue", "note")}
+    for j in range(len(words) - 1):
+        proof = checks.get((words[j], words[j + 1]))
+        if proof:
+            if tuple(args[:2]) != (words[j], words[j + 1]) or any(re.match(r"-R|--repo", a) for a in args):
+                missing = "the command names another repository"
+            elif (words[j], words[j + 1]) in needs_grant and not granted("glab %s %s" % (words[j], words[j + 1])):
+                missing = "this step is not granted (.devflow/scripts/grants.py)"
+            else:
+                missing = proof(args[2:], cwd)
+            if missing:
+                ask_reason = "glab %s %s: %s." % (words[j], words[j + 1], missing)
+            return
+    check_group("glab", args)
+
+
+def glab_issue_create(args, cwd):
+    if not re.search(r"acceptance criteria", option(args, "--description", "-d") or "", re.I):
+        return "the issue text has no acceptance criteria"
+
+
+def glab_mr_create(args, cwd):
+    if option(args, "--target-branch", "-b") != "develop":
+        return "the target branch is not explicitly develop"
+    if option(args, "--source-branch", "-s"):
+        return "the MR is for another branch than the current one"
+    return pr_create(["--base", "develop"], cwd)
 
 
 def issue_create(args, cwd):
@@ -464,7 +509,7 @@ def check_api(tool, args):
             delete = delete or a.split("=")[-1].lstrip("-X").upper() == "DELETE"
         elif a in ("-f", "-F", "--field", "--raw-field", "--input") or re.match(r"--(field|raw-field|input)=|-[fF].", a):
             writes = True
-    if delete and any(re.search(r"git/refs/heads/(%s)$" % "|".join(map(re.escape, PROTECTED)), a) for a in args):
+    if delete and any(re.search(r"(?:git/refs/heads|repository/branches)/(%s)$" % "|".join(map(re.escape, PROTECTED)), a) for a in args):
         block("%s are never deleted." % ", ".join(PROTECTED))
     if writes:
         ask("%s api changes data on the remote system." % tool)

@@ -137,7 +137,7 @@ git checkout -b feature/42/message-pagination
 glab mr create --target-branch develop --title "#42 Message pagination" --description "Closes #42"
 ```
 
-Note: The `gh` commands are in use; the `glab` commands were written from documentation and have not been tried. Flag names may change between versions; verify with `gh <command> --help` / `glab <command> --help`.
+Note: The `gh` commands are in use; the `glab` commands were written from documentation and have not been tried; the glab grants read the output of `glab issue create` and `glab mr create` the same way, and are untried against a real GitLab. Flag names may change between versions; verify with `gh <command> --help` / `glab <command> --help`.
 
 ## 10. Enforcement: git hooks and Claude Code guard
 
@@ -161,19 +161,19 @@ The guard asks anyway when the proof is missing:
 
 | Permission | Step | Proof |
 |---|---|---|
-| `issue-open` | `gh issue create` | The text has acceptance criteria |
-| `pr-open` | `gh pr create` | `--base develop`, nothing uncommitted, last commit pushed, quick-layer receipt for it |
+| `issue-open` | `gh issue create`, `glab issue create` | The text has acceptance criteria |
+| `pr-open` | `gh pr create`, `glab mr create` | `--base develop`, nothing uncommitted, last commit pushed, quick-layer receipt for it |
 | `pr-merge` | `gh pr merge` | The PR targets `develop`, every check is green, quick-layer receipt for its last commit; its task file says `completed` with the PR number; the squash message keeps the `AI-Model` lines; it does not change the agent's own rules |
 | `issue-close` | `gh issue close` | A merged PR from the branch `feature/<issue-no>/...` |
 | `push` | `git push` | One feature branch to `origin`, no force, delete, tag or second ref; never `main`, `develop` or `gh-pages` |
 | `pr-close` | `gh pr close` | An open, unmerged PR into `develop` that this session opened; no `--delete-branch` |
-| `pr-edit` | `gh pr edit`, `gh pr comment` | A PR that this session opened; only title and body options |
-| `issue-edit` | `gh issue edit`, `gh issue comment` | An issue that this session opened; only title and body options |
+| `pr-edit` | `gh pr edit`, `gh pr comment`, `glab mr update`, `glab mr note` | A PR that this session opened; only title and body options |
+| `issue-edit` | `gh issue edit`, `gh issue comment`, `glab issue update`, `glab issue note` | An issue that this session opened; only title and body options |
 | `cleanup` | `.devflow/scripts/cleanup.sh --apply` | Branches: listed before and merge confirmed. Worktrees: full QA finished. Files and images: named in `qa.conf` |
 
 **Merge hold.** A PR that changes what steers or checks the agent is always asked, also with a grant: `AGENTS.md`, `CLAUDE.md`, `.devflow/`, `docs/skills/`, `.claude/`, `.github/`.
 
-Without `QUICK_TEST_CMD` there is no receipt, so PRs are always asked. The remote branch is deleted with `gh pr merge --delete-branch`. Tags, releases and merging into `main` are always asked. Force push, committing or pushing to `main`, `develop` or `gh-pages`, and deleting them (locally or on the remote) stay blocked, with or without a grant. `glab` steps (`glab mr create`, `merge`, `close`, `glab issue create`, `close`, `update`, `note`) are always asked, with every grant: the proofs read `gh` output, so GitLab has no grants yet. The opened PRs and issues are recorded per session in `devflow-opened.json` inside the git directory. The agent cannot change the grants: the guard blocks `grant` and `revoke`, and editing `.claude/` is asked. This catches mistakes, not determined evasion.
+Without `QUICK_TEST_CMD` there is no receipt, so PRs are always asked. The remote branch is deleted with `gh pr merge --delete-branch`. Tags, releases and merging into `main` are always asked. Force push, committing or pushing to `main`, `develop` or `gh-pages`, and deleting them (locally or on the remote) stay blocked, with or without a grant. `glab issue create`, `glab mr create`, `glab mr update`, `glab mr note`, `glab issue update` and `glab issue note` follow the grants `issue-open`, `pr-open`, `pr-edit` and `issue-edit` with the same proofs (the merge request targets `develop` with `--target-branch`). `glab mr merge`, `glab mr close`, `glab issue close` and `glab release` are always asked. The opened PRs and issues are recorded per session in `devflow-opened.json` inside the git directory. The agent cannot change the grants: the guard blocks `grant` and `revoke`, and editing `.claude/` is asked. This catches mistakes, not determined evasion.
 
 **Proof of testing.** When `QUICK_TEST_CMD` is set in `.devflow/qa.conf`, `pre-commit` accepts a commit only if `.devflow/scripts/quick.sh` was green on exactly the content being committed. A green run on a clean tree saves a receipt (the fingerprint of the staged content, `git write-tree`) in the git directory, one per worktree; the hook only compares, it never runs tests. Daily order: `git add`, `.devflow/scripts/quick.sh`, `git commit`. Details:
 

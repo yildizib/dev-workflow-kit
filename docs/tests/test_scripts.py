@@ -1825,8 +1825,9 @@ class GrantsTest(Base):
 
     def test_E08_C1_E08_C2_the_new_grants_change_only_their_rules(self):
         expected = {"push": {"Bash(git push:*)"}, "pr-close": {"Bash(gh pr close:*)"},
-                    "pr-edit": {"Bash(gh pr edit:*)", "Bash(gh pr comment:*)"},
-                    "issue-edit": {"Bash(gh issue edit:*)", "Bash(gh issue comment:*)"}}
+                    "pr-edit": {"Bash(gh pr edit:*)", "Bash(gh pr comment:*)", "Bash(glab mr update:*)", "Bash(glab mr note:*)"},
+                    "issue-edit": {"Bash(gh issue edit:*)", "Bash(gh issue comment:*)", "Bash(glab issue update:*)",
+                                   "Bash(glab issue note:*)"}}
         self.assertNotRegex(self.grants(tty=False).stdout, r"(?m)^commit")  # no ask rule, so nothing to grant
         for name, rules in expected.items():
             with self.subTest(name):
@@ -1923,6 +1924,75 @@ class GrantsTest(Base):
                   "bash -c 'glab mr close 5'", "git push origin feature/7/x && glab mr close 5"):
             with self.subTest(msg=c):
                 self.assertAsksIn(c, "A")
+
+    def glab_session(self):
+        self.opened("A", "glab mr create --target-branch develop --title t --description d", "https://gitlab.com/o/r/-/merge_requests/5\n")
+        self.opened("A", "glab issue create --title t --description d", "https://gitlab.com/o/r/-/issues/7\n")
+
+    def test_E13_C1_E13_C2_a_granted_glab_edit_is_silent_for_what_this_session_opened(self):
+        self.glab_session()
+        mine = ("glab mr note 5 -m hi", "glab mr update 5 --title new", "glab issue note 7 -m hi",
+                "glab issue update 7 --description d")
+        self.grants("grant", "pr-edit", "issue-edit")
+        for c in mine:
+            with self.subTest(msg="granted, opened here " + c):
+                self.assertSilentIn(c, "A")
+                self.assertAsksIn(c, "B")  # another session opened nothing
+
+    def test_E13_C2_a_granted_glab_create_needs_its_proof(self):
+        self.grants("grant", "issue-open", "pr-open")
+        issue = "glab issue create --title t --description '## Acceptance criteria'"
+        self.assertSilent(issue)
+        self.assertAsks("glab issue create --title t --description 'something'")
+        self.assertAsks("glab issue create --title t")
+        self.assertAsks("glab issue create -R other/repo --title t --description 'acceptance criteria'")
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", "#7 grants", cwd=self.p)
+        self.git("push", "-q", "origin", "feature/7/x", cwd=self.p)
+        mr = "glab mr create --target-branch develop --title t --description d"
+        self.assertAsks(mr)  # no receipt yet
+        self.receipt()
+        self.assertSilent(mr)
+        self.assertSilent("glab mr create -b develop --title t")
+        self.write("p/new", "1")
+        self.assertAsks(mr)  # uncommitted changes
+
+    def test_E13_C3_without_the_grant_or_the_proof_glab_is_asked(self):
+        self.glab_session()
+        for c in ("glab mr note 5 -m hi", "glab issue update 7 --title t"):
+            self.assertAsksIn(c, "A")  # no grant
+        self.grants("grant", "pr-edit", "issue-edit")
+        for c in ("glab mr note 6 -m hi", "glab issue update 8 --title t", "glab mr update 5 --assignee me",
+                  "glab -R o/r mr note 5 -m hi", "glab mr update 5 --target-branch main"):
+            with self.subTest(msg=c):
+                self.assertAsksIn(c, "A")
+        self.grants("grant", "all")
+        for c in ("glab mr merge 5", "glab mr close 5", "glab issue close 7", "glab release create v1"):
+            with self.subTest(msg=c):
+                self.assertAsksIn(c, "A")
+
+    def test_E13_C4_glab_never_opens_the_protected_branches(self):
+        self.grants("grant", "all")
+        self.receipt()
+        for c in ("glab mr create --target-branch main --title t", "glab mr create --target-branch gh-pages --title t",
+                  "glab mr create --title t", "glab mr create -b develop --source-branch other --title t"):
+            with self.subTest(msg=c):
+                self.assertAsks(c)
+        for branch in ("main", "develop", "gh-pages"):
+            with self.subTest(msg=branch):
+                self.assertEqual(self.guard("glab api -X DELETE projects/1/repository/branches/" + branch).returncode, 2)
+        self.assertEqual(self.guard("glab api --method=DELETE projects/o%2Fr/repository/branches/main").returncode, 2)
+
+    def test_E13_C5_settings_grants_and_docs_name_the_same_glab_rules(self):
+        grants = repo_text(".devflow", "scripts", "grants.py")
+        ask = self.settings()["permissions"]["ask"]
+        docs = repo_text(".devflow", "workflow", "git-workflow.md")
+        for rule in ("glab issue create", "glab mr create", "glab mr update", "glab mr note", "glab issue update", "glab issue note"):
+            with self.subTest(msg=rule):
+                self.assertIn("Bash(%s:*)" % rule, grants)
+                self.assertIn("Bash(%s:*)" % rule, ask)
+                self.assertIn(rule, docs)
+        self.assertNotIn("always asked, with every grant", docs)
 
     def test_E08_C9_a_grant_never_opens_the_protected_branches(self):
         self.grants("grant", "all")
