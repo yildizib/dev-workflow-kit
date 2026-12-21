@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # No direct commit to main/develop, the branch name must follow the rule, the secrets and privacy scans must pass.
 cd "$(git rev-parse --show-toplevel)" || exit 1
-branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || echo HEAD)  # also right before the first commit
 case "$branch" in
   main|develop|gh-pages)
-    echo "BLOCKED: no direct commits to $branch. Open an issue, work on a feature/<issue-no>/<description> branch, merge via PR." >&2; exit 1 ;;
+    # The very first commit of a new repository has to land on its first branch (E06-C9).
+    if git rev-parse -q --verify HEAD >/dev/null 2>&1; then
+      echo "BLOCKED: no direct commits to $branch. Open an issue, work on a feature/<issue-no>/<description> branch, merge via PR." >&2; exit 1
+    fi
+    branch=HEAD ;;
 esac
 # Detached HEAD (e.g. during a rebase) has no branch name to check; the secrets scan still runs.
 if [ "$branch" != HEAD ] && ! echo "$branch" | grep -Eq '^(feature/[0-9]+/[a-z0-9][a-z0-9-]*|hotfix/[0-9]+/[a-z0-9][a-z0-9-]*|release/[0-9][A-Za-z0-9._-]*)$'; then
@@ -27,7 +31,8 @@ if [ -n "${QUICK_TEST_CMD:-}" ]; then
   done
   if [ "$replaying" = 0 ] && git -c core.quotePath=false diff --cached --name-only | grep -Eqv '\.md$|^\.devflow/(version|manifest\.tsv)$|^docs/plan/'; then
     receipt="$(git rev-parse --absolute-git-dir)/devflow-quick-receipt"
-    if [ "$(cat "$receipt" 2>/dev/null)" != "$(git write-tree 2>/dev/null)" ] || [ ! -f "$receipt" ]; then
+    tree=$(git write-tree 2>/dev/null)  # empty while the index has conflicts: an empty receipt must not match that
+    if [ -z "$tree" ] || [ ! -f "$receipt" ] || [ "$(cat "$receipt" 2>/dev/null)" != "$tree" ]; then
       echo "BLOCKED: .devflow/scripts/quick.sh has not passed on exactly this content. Run: git add <everything you commit>; .devflow/scripts/quick.sh; then commit again. (Unstaged or untracked files prevent the receipt: set them aside.)" >&2; exit 1
     fi
   fi

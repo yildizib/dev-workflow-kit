@@ -119,6 +119,19 @@ class GuardTest(Base):
         self.assertBlocked("cd %s && git commit -m x" % self.main, self.feature)
         self.assertBlocked("git -C %s commit -m x" % self.main, self.feature)
 
+    def test_E12_C2_a_cd_in_a_subshell_does_not_leak_out(self):
+        self.assertAllowed("(cd %s); git commit -m x" % self.main, self.feature)
+        self.assertAllowed("(cd %s && ls) && git commit -m x" % self.main, self.feature)
+        self.assertBlocked("(cd %s); git commit -m x" % self.feature, self.main)
+        self.assertBlocked("(cd %s; git commit -m x)" % self.main, self.feature)
+        self.assertAllowed("x=$(cd %s && pwd); git commit -m x" % self.main, self.feature)
+
+    def test_E12_C5_backticks_are_data_in_single_quotes_and_heredocs_but_run_in_double_quotes(self):
+        self.assertAllowed("echo 'a `git commit -m x` b'", self.main)
+        self.assertAllowed("cat <<'EOF'\nuse `git commit -m x`\nEOF", self.main)
+        self.assertAllowed("echo \"it's \\`git commit -m x\\`\"", self.main)
+        self.assertBlocked("echo \"run `git commit -m x`\"", self.main)
+
     def test_branch_switch_earlier_in_the_same_command_counts(self):
         self.assertAllowed("git switch -c feature/2/b && git commit -m x", self.main)
         self.assertBlocked("git switch main && git commit -m x", self.feature)
@@ -372,6 +385,50 @@ class HooksTest(Base):
                 r = self.run_cmd(".devflow/scripts/hooks/pre-push", "origin", "url", cwd=p, stdin="refs/heads/x a %s b\n" % ref)
                 self.assertEqual(r.returncode, rc)
 
+
+    def unborn(self, name, branch):
+        """A repository without any commit, on the given branch."""
+        p = self.path(name)
+        os.makedirs(p)
+        self.git("init", "-q", "-b", branch, ".", cwd=p)
+        return p
+
+    def test_E12_C1_the_branch_name_rule_applies_before_the_first_commit(self):
+        hook = os.path.join(REPO, ".devflow", "scripts", "hooks", "pre-commit")
+        p = self.unborn("u-bad", "wip/3/x")
+        r = self.run_cmd(hook, cwd=p)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("branch name violates", r.stdout)
+
+    def test_E12_C1_commit_msg_needs_the_issue_number_before_the_first_commit(self):
+        hook = os.path.join(REPO, ".devflow", "scripts", "hooks", "commit-msg")
+        p = self.unborn("u-feature", "feature/7/x")
+        msg = self.write("u-feature-msg", "no number\n")
+        self.assertEqual(self.run_cmd(hook, msg, cwd=p).returncode, 1)
+        self.write("u-feature-msg", "#7 ok\n")
+        self.assertEqual(self.run_cmd(hook, msg, cwd=p).returncode, 0)
+
+    def test_E12_C3_an_empty_receipt_never_matches_an_unwritable_tree(self):
+        p = self.project("p")
+        self.set_conf("p", QUICK_TEST_CMD="true")
+        self.git("switch", "-q", "-c", "feature/7/x", cwd=p)
+        blob = self.git("hash-object", "-w", "--stdin", cwd=p) if False else self.run_cmd("git", "hash-object", "-w", "--stdin", cwd=p, stdin="x\n").stdout.strip()
+        self.run_cmd("git", "update-index", "--index-info", cwd=p, check=True, stdin="100644 %s 1\tconflict.py\n100644 %s 2\tconflict.py\n" % (blob, blob))
+        self.assertEqual(self.run_cmd("git", "write-tree", cwd=p).returncode != 0, True)
+        open(os.path.join(p, ".git", "devflow-quick-receipt"), "w").close()
+        r = self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p)
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_E12_C4_the_staged_scan_wins_over_the_history_scan(self):
+        p = self.project("p")
+        self.git("switch", "-q", "-c", "feature/7/x", cwd=p)
+        for conf, rc in ((dict(SECRETS_CMD="false", SECRETS_STAGED_CMD="true"), 0),
+                         (dict(SECRETS_CMD="true", SECRETS_STAGED_CMD="false"), 1),
+                         (dict(SECRETS_CMD="false"), 1)):
+            with self.subTest(conf):
+                self.set_conf("p", **conf)
+                self.assertEqual(self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p).returncode, rc)
+                self.git("checkout", "--", ".devflow/qa.conf", cwd=p)
 
     def test_E08_C9_hooks_protect_gh_pages_and_refuse_deletions(self):
         p = self.project("p")
