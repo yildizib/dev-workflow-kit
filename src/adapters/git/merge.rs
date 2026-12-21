@@ -37,6 +37,42 @@ impl Repository {
         self.fed(&["commit-tree", &tree, "-p", parent], message.as_bytes())
     }
 
+    /// A commit with the whole content of `of` and these parents, the first one being the branch
+    /// that it is merged into. No branch has it yet.
+    pub fn merge_commit(
+        &self,
+        of: &str,
+        parents: &[&str],
+        message: &str,
+    ) -> Result<String, GitError> {
+        let tree = self.content(of)?;
+        let mut args = vec!["commit-tree", &tree];
+        for parent in parents {
+            args.extend(["-p", parent]);
+        }
+        self.fed(&args, message.as_bytes())
+    }
+
+    /// Merges `branch` into the branch that is checked out, with a merge commit and without a
+    /// hook. A merge that has a conflict is taken back, and nothing is changed.
+    pub fn merge_in(&self, branch: &str, message: &str) -> Result<(), GitError> {
+        let args = [
+            "-c",
+            "core.hooksPath=/dev/null",
+            "merge",
+            "--quiet",
+            "--no-ff",
+            "--message",
+            message,
+            branch,
+        ];
+        let merged = answer(&self.root, &args).map(drop);
+        if merged.is_err() {
+            let _ = git(&self.root, &["merge", "--abort"]);
+        }
+        merged
+    }
+
     /// The ID of the content of `commit` with other texts in some of its files.
     pub fn content_with(&self, commit: &str, files: &[(&str, &str)]) -> Result<String, GitError> {
         let index = self.own_folder()?.join("devflow-index");

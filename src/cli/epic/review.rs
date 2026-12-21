@@ -8,6 +8,7 @@ use crate::cli::documents::{Answer, DocumentError, today};
 use crate::cli::task::{self, OnEpic, add_debt, seal};
 use crate::core::kit::WORK;
 use crate::core::{review as rules, tasks};
+use crate::formats::plan::Epic;
 use crate::formats::review::{self, Review, State};
 
 /// What the reviewer says.
@@ -55,11 +56,8 @@ pub(super) fn ready(repository: &Repository) -> Result<Result<OnEpic, String>, D
 }
 
 /// The file with the review of the epic.
-pub(super) fn file(on: &OnEpic) -> String {
-    format!(
-        "{}/proofs/epic-review.md",
-        project_files::epic_folder(&on.epic)
-    )
+pub(super) fn file(epic: &Epic) -> String {
+    format!("{}/proofs/epic-review.md", project_files::epic_folder(epic))
 }
 
 /// The lines of the section of `epic.md` with this heading.
@@ -98,7 +96,7 @@ pub fn show(dir: &Path) -> Answer {
     let criteria = section(&about, "## Epic criteria").join("\n  ");
     let state = match (
         code(&repository)?,
-        project_files::text(&repository.root, &file(&on))?,
+        project_files::text(&repository.root, &file(&on.epic))?,
     ) {
         (Ok(now), Some(text)) => match review::read(&text) {
             Some(review) => rules::problem_of("epic", Some(&review), &now, true)
@@ -133,7 +131,7 @@ pub fn record(dir: &Path, reading: Reading) -> Answer {
         Err(reason) => return Ok(Err(reason)),
     };
     let name = format!("{}-review", on.epic.id);
-    let file = file(&on);
+    let file = file(&on.epic);
     let text = project_files::text(root, &file)?;
     if text.is_some() && !seal::holds(&repository, &name, &file)? {
         return Ok(Err(format!(
@@ -186,10 +184,10 @@ pub fn record(dir: &Path, reading: Reading) -> Answer {
 /// Why the epic is not reviewed for this code; `None` when it is.
 pub(super) fn problem(
     repository: &Repository,
-    on: &OnEpic,
+    epic: &Epic,
     now: &str,
 ) -> Result<Option<String>, DocumentError> {
-    let text = project_files::text(&repository.root, &file(on))?;
+    let text = project_files::text(&repository.root, &file(epic))?;
     let review = text.as_deref().and_then(review::read);
     Ok(rules::problem_of("epic", review.as_ref(), now, true))
 }

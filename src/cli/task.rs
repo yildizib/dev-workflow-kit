@@ -21,7 +21,7 @@ use crate::formats::tasks::{self, Task};
 pub use on_epic::OnEpic;
 
 pub use clean::{clean, leftovers};
-pub use finish::finish;
+pub use finish::{finish, trailers};
 pub use next::{next, next_step};
 pub use review::{Reading, add_debt, record as record_review, show as show_review};
 pub use start::{block, start, unblock};

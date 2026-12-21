@@ -14,7 +14,7 @@ const TASK_BRANCH: &str = "feature/E02-T01-card";
 /// The stand-in `gh`. `GH_MODE` says what goes wrong: `down` (no answer), `nocreate` (no pull
 /// request can be opened), `nomerge`, `noclose`. It keeps what it knows in `GH_STATE` and
 /// merges in the bare repository `GH_REMOTE` as GitHub does: one commit with the tree of the head.
-const GH: &str = r#"#!/bin/sh
+pub const GH: &str = r#"#!/bin/sh
 printf '%s|' "$@" >> "$GH_LOG"; echo >> "$GH_LOG"
 S="$GH_STATE"; mkdir -p "$S"
 key() { echo "$1" | tr / _; }
@@ -93,7 +93,7 @@ fn project(name: &str, config: &str, remote: bool, issue: &str) -> io::Result<Te
     Ok(dir)
 }
 
-fn devflow(dir: &TempDir, mode: &str, args: &[&str]) -> io::Result<(Option<i32>, String)> {
+pub fn devflow(dir: &TempDir, mode: &str, args: &[&str]) -> io::Result<(Option<i32>, String)> {
     let bin = dir.path().join("bin");
     let mut command = dir.command(env!("CARGO_BIN_EXE_devflow"), dir.path());
     for who in ["AUTHOR", "COMMITTER"] {
@@ -128,11 +128,11 @@ fn work(dir: &TempDir) -> io::Result<()> {
     dir.commit_all()
 }
 
-fn calls(dir: &TempDir) -> String {
+pub fn calls(dir: &TempDir) -> String {
     fs::read_to_string(dir.path().join(".git/gh.log")).unwrap_or_default()
 }
 
-fn remote(dir: &TempDir, args: &[&str]) -> io::Result<String> {
+pub fn remote(dir: &TempDir, args: &[&str]) -> io::Result<String> {
     let address = dir.path().join("remote.git").display().to_string();
     let args = [&["--git-dir", &address][..], args].concat();
     dir.git_answer(&args)

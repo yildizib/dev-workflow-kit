@@ -167,7 +167,7 @@ fn ready(repository: &Repository) -> Result<Result<Ready, String>, DocumentError
 }
 
 /// The tags of the models and the other authors in the messages of the task, each once.
-fn trailers(texts: &[String]) -> String {
+pub fn trailers(texts: &[String]) -> String {
     let is_author = |line: &&str| line.to_ascii_lowercase().starts_with("co-authored-by: ");
     let lines = || {
         texts

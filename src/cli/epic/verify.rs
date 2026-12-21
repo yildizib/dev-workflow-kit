@@ -115,7 +115,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         criteria: rows,
         checks: outcome.checks.clone(),
     };
-    let reviewed = review::problem(&repository, &on, &code)?;
+    let reviewed = review::problem(&repository, &on.epic, &code)?;
     let mut text = proof::write_by("epic", &proof);
     text += &match outcome.problems.is_empty() {
         true => "\n## Result\n\nverified\n".to_owned(),

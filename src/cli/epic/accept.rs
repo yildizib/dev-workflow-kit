@@ -47,7 +47,7 @@ pub fn accept(dir: &Path) -> Answer {
              `devflow epic verify`."
         )));
     }
-    if let Some(problem) = review::problem(&repository, &on, &code)? {
+    if let Some(problem) = review::problem(&repository, &on.epic, &code)? {
         return Ok(Err(format!(
             "{problem}. The review comes before the acceptance."
         )));

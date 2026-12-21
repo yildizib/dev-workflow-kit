@@ -149,6 +149,30 @@ pub fn squash_pull_request(
     succeeded(dir, &args).map(drop)
 }
 
+/// Merges the pull request with a merge commit, only while its head is still `head_commit`.
+pub fn merge_pull_request(
+    dir: &Path,
+    number: u64,
+    head_commit: &str,
+    subject: &str,
+    body: &str,
+) -> Result<(), String> {
+    let number = number.to_string();
+    let args = [
+        "pr",
+        "merge",
+        &number,
+        "--merge",
+        "--match-head-commit",
+        head_commit,
+        "--subject",
+        subject,
+        "--body",
+        body,
+    ];
+    succeeded(dir, &args).map(drop)
+}
+
 /// What GitHub says about an issue.
 pub fn issue_state(dir: &Path, number: u64) -> Result<Issue, String> {
     let number = number.to_string();

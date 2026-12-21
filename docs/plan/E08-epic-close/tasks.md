@@ -42,13 +42,13 @@ Out of scope: the merge (T04)
 Documents: README (epic close)
 
 ## T04 epic-close
-status: planned | issue: github#205 | branch: | pr: | depends: T03
+status: verified | issue: github#205 | branch: feature/E08-T04-epic-close | pr: | depends: T03
 Goal: An accepted epic is merged into `develop` as one unit and its branch is cleaned up.
-- [ ] E08-T04-C1: `devflow epic close` stops when the proof or the acceptance does not match the code, and names what to run again.
-- [ ] E08-T04-C2: It takes the current `develop` in; when that brings code, review, verify and acceptance are asked again.
-- [ ] E08-T04-C3: It sets the epic to `completed` in `plan.md` as the last commit, touching only the plan folder.
-- [ ] E08-T04-C4: It merges into `develop` with a merge commit, by pull request with GitHub and locally without, closes the epic issue and cleans up the branch.
-- [ ] E08-T04-C5: `devflow status` reports an epic that says `completed` without a merge.
+- [x] E08-T04-C1: `devflow epic close` stops when the proof or the acceptance does not match the code, and names what to run again.
+- [x] E08-T04-C2: It takes the current `develop` in; when that brings code, review, verify and acceptance are asked again.
+- [x] E08-T04-C3: It sets the epic to `completed` in `plan.md` as the last commit, touching only the plan folder.
+- [x] E08-T04-C4: It merges into `develop` with a merge commit, by pull request with GitHub and locally without, closes the epic issue and cleans up the branch.
+- [x] E08-T04-C5: `devflow status` reports an epic that says `completed` without a merge.
 Out of scope: releases
 Documents: README (epic close)
 

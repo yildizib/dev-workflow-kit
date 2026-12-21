@@ -5,6 +5,7 @@ mod claude_hooks;
 mod cli;
 mod epic;
 mod epic_accept;
+mod epic_close;
 mod epic_issue;
 mod epic_review;
 mod epic_start;
