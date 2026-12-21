@@ -117,6 +117,20 @@ impl Repository {
         Ok(self.root.join(OsString::from_vec(without_line_end(output))))
     }
 
+    /// The top folder of the main working copy; for a worktree it is another one than `root`.
+    pub fn main_root(&self) -> Result<PathBuf, GitError> {
+        let folder = |kind| {
+            let output = answer(&self.root, &["rev-parse", "--path-format=absolute", kind])?;
+            Ok(PathBuf::from(OsString::from_vec(without_line_end(output))))
+        };
+        let common = folder("--git-common-dir")?;
+        // A submodule keeps its git folder elsewhere, but it is no worktree.
+        Ok(match common.parent() {
+            Some(main) if folder("--git-dir")? != common => main.to_owned(),
+            _ => self.root.clone(),
+        })
+    }
+
     /// Whether any branch or tag has a commit, not only the one that is checked out.
     pub fn has_commits(&self) -> Result<bool, GitError> {
         let output = answer(&self.root, &["rev-list", "--max-count=1", "--all"])?;

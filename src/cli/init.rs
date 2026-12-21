@@ -8,6 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::adapters::git::{self, GitError, Repository};
+use crate::adapters::program::Copy;
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::written_files::WrittenFiles;
 use crate::core::kit::{self, BRANCHES, CONFIG, HOOKS, INSTALL, PAGES, PLAN, WORK};
@@ -22,7 +23,7 @@ pub enum InitError {
     },
     /// The working copy has changes that are not committed.
     Changes,
-    /// `.devflow` exists already.
+    /// The files of devflow are there already.
     HasDevflow,
     HasPlan,
     /// The branch of an earlier install exists still.
@@ -64,7 +65,7 @@ impl fmt::Display for InitError {
             ),
             Self::HasDevflow => write!(
                 f,
-                "this project has devflow already (.devflow exists). \
+                "this project has devflow already. \
                  Run `devflow setup check` to see what is missing."
             ),
             Self::HasPlan => write!(
@@ -129,7 +130,8 @@ pub fn run(dir: &Path) -> Result<String, InitError> {
         let root = repository.root.clone();
         return Err(InitError::NotAtRoot { root });
     }
-    if project_files::exists(dir, ".devflow")? {
+    // Not `.devflow` itself: an install that was given up leaves the copy of the program there.
+    if project_files::exists(dir, kit::VERSION)? || project_files::exists(dir, CONFIG)? {
         return Err(InitError::HasDevflow);
     }
     if project_files::exists(dir, PLAN)? {
@@ -158,10 +160,12 @@ fn new(dir: &Path, found: Option<Repository>) -> Result<String, InitError> {
     // From here on something is written, and an error has to take it back.
     let is_new = found.is_none();
     let mut written = WrittenFiles::default();
+    let copy = Copy::of(dir);
+    let had_copy = copy.exists();
     match set_up(dir, found, &files, &mut written) {
         Ok(repository) => report(&repository),
         Err(error) => {
-            let mut left = written.undo();
+            let mut left = take_back(written, &copy, had_copy);
             let folder = dir.join(".git");
             if is_new && folder.exists() && fs::remove_dir_all(&folder).is_err() {
                 left.push(folder);
@@ -169,6 +173,23 @@ fn new(dir: &Path, found: Option<Repository>) -> Result<String, InitError> {
             Err(with_left(error, left))
         }
     }
+}
+
+/// Gives what could not be brought back.
+fn take_back(written: WrittenFiles, copy: &Copy, had_copy: bool) -> Vec<PathBuf> {
+    let is_left = !had_copy && copy.exists() && copy.remove().is_err();
+    let mut left = written.undo();
+    if is_left {
+        left.push(copy.path());
+    }
+    left
+}
+
+fn put_copy(copy: &Copy) -> Result<(), InitError> {
+    copy.put().map_err(|error| InitError::NotWritten {
+        file: copy.path().display().to_string(),
+        error,
+    })
 }
 
 fn with_left(error: InitError, left: Vec<PathBuf>) -> InitError {
@@ -204,6 +225,7 @@ fn set_up(
                 error,
             })?;
     }
+    put_copy(&Copy::of(dir))?;
     let paths: Vec<_> = files.iter().map(|file| file.path).collect();
     repository.first_commit(&paths, "Set up devflow", BRANCHES)?;
     Ok(repository)

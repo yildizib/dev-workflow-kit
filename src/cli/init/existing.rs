@@ -3,8 +3,9 @@
 use std::fmt::Write;
 use std::fs;
 
-use super::{InitError, with_left};
+use super::{InitError, put_copy, take_back, with_left};
 use crate::adapters::git::{self, Repository};
+use crate::adapters::program::Copy;
 use crate::adapters::project_files;
 use crate::adapters::written_files::WrittenFiles;
 use crate::core::kit::{self, BRANCHES, CONFIG, GUIDE, HOOKS, INSTALL, PAGES, PLAN, WORK};
@@ -57,10 +58,17 @@ pub fn run(repository: &Repository) -> Result<String, InitError> {
     // From here on something is written, and an error has to take it back.
     let mut made = Vec::new();
     let mut written = WrittenFiles::default();
-    match set_up(repository, &missing, &files, &mut made, &mut written) {
+    let copy = Copy::of(&repository.main_root()?);
+    let had_copy = copy.exists();
+    let result = set_up(repository, &missing, &files, &mut made, &mut written);
+    let result = result.and_then(|changed| {
+        put_copy(&copy)?;
+        Ok(repository.commit(&changed, "Set up devflow")?)
+    });
+    match result {
         Ok(()) => report(repository, remote.as_deref(), &missing),
         Err(error) => {
-            let mut left = written.undo();
+            let mut left = take_back(written, &copy, had_copy);
             if !made.is_empty() && repository.go_back(&before, &made).is_err() {
                 left.extend(made.into_iter().map(Into::into));
             }
@@ -125,13 +133,14 @@ fn is_link_to_guide(repository: &Repository, path: &str) -> bool {
     path != GUIDE && real(path).is_some() && real(path) == real(GUIDE)
 }
 
+/// Makes the branches and writes the files. Gives the files that belong into the commit.
 fn set_up(
     repository: &Repository,
     missing: &[Missing],
     files: &[kit::File],
     made: &mut Vec<String>,
     written: &mut WrittenFiles,
-) -> Result<(), InitError> {
+) -> Result<Vec<&'static str>, InitError> {
     let root = &repository.root;
     for Missing { branch, start } in missing {
         match start {
@@ -181,8 +190,7 @@ fn set_up(
             _ => {}
         }
     }
-    repository.commit(&changed, "Set up devflow")?;
-    Ok(())
+    Ok(changed)
 }
 
 fn report(

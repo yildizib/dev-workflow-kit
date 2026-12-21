@@ -3,6 +3,7 @@
 mod cli;
 mod init;
 mod init_existing;
+mod program_copy;
 mod repository;
 mod setup;
 mod status;

@@ -22,8 +22,10 @@ One program in Rust, standard library only, for macOS and Linux.
 
 ```
 cargo build
-cargo run -- help
+DEVFLOW_HANDOVER=off cargo run -- help
 ```
+
+A devflow hands over to the copy in `.devflow/bin/` of the project it runs in. `DEVFLOW_HANDOVER=off` runs the program that was just built instead.
 
 Every check has its command in `.devflow/config.yml`. Before a task is called done, all of them run and pass. Coverage needs `rustup component add llvm-tools` once.
 
