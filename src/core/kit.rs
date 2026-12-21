@@ -41,6 +41,12 @@ pub const INSTALL: &str = "kit/devflow-install";
 /// The plan of a project.
 pub const PLAN: &str = "docs/plan/plan.md";
 
+/// The rules for the code of a project, written from its decision records.
+pub const STANDARDS: &str = "docs/coding-standards.md";
+
+/// The folder of the decision records.
+pub const DECISIONS: &str = "docs/architecture/adr";
+
 const IGNORE: &str = ".gitignore";
 /// The guide of Claude Code; it only names the other one.
 pub const CLAUDE: &str = "CLAUDE.md";

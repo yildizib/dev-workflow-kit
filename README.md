@@ -89,13 +89,15 @@ Tasks of E02 payment
   T02 card-form     in_progress
 ```
 
-`devflow plan check` looks for mistakes in the plan, `docs/plan/plan.md`, and names all of them with file and line in one run:
+`devflow plan check` looks for mistakes in the plan, `docs/plan/plan.md`, and in the documents it stands on. It names all of them with file and line in one run:
 
 - a line it does not understand, a wrong ID, name or status, and an ID that is used twice
 - an epic without its goal (`Goal:`) or its limits (`Out of scope:`), and a release without its list `Must have:`
 - a dependency on an epic that is not in the plan, or epics that wait for each other: `E02 -> E04 -> E03 -> E02`
+- coding standards (`docs/coding-standards.md`) that name no decision record, or one that is missing or not in force. They name them like this: `Based on the decision records 0001 and 0002.` A record is the file `docs/architecture/adr/0001-<name>.md` with the line `Status: accepted (<date>)`
+- a file or folder that `AGENTS.md` refers to and that does not exist
 
-A plan that is not written yet is no mistake; the command says so and passes.
+A document that is not written yet is no mistake; the command says so and goes on.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 

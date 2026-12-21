@@ -2,6 +2,7 @@
 
 pub mod block;
 pub mod config;
+pub mod decision;
 pub mod guide;
 pub mod plan;
 pub mod tasks;

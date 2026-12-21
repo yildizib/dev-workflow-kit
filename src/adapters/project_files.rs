@@ -5,8 +5,10 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use crate::core::kit::{CONFIG, GUIDE, PLAN};
+use crate::core::kit::{CONFIG, DECISIONS, PLAN};
+use crate::core::standards::Record;
 use crate::formats::config::{self, Config};
+use crate::formats::decision;
 use crate::formats::plan::{self, Epic, Plan};
 use crate::formats::tasks::{self, Task};
 use crate::formats::terms::ReadError;
@@ -39,11 +41,6 @@ pub fn config(root: &Path) -> Result<Option<Config>, FileError> {
         .transpose()
 }
 
-/// The text of the agent guide; `None` when there is none.
-pub fn guide(root: &Path) -> Result<Option<String>, FileError> {
-    text(root, GUIDE)
-}
-
 /// Whether there is a file or folder at `path`, seen from the root of the repository.
 pub fn exists(root: &Path, path: &str) -> Result<bool, FileError> {
     match fs::metadata(root.join(path)) {
@@ -56,6 +53,30 @@ pub fn exists(root: &Path, path: &str) -> Result<bool, FileError> {
             error,
         }),
     }
+}
+
+/// Every decision record, in the order of the names; none when the folder does not exist.
+pub fn records(root: &Path) -> Result<Vec<Record>, FileError> {
+    let unreadable = |error| FileError::Unreadable {
+        file: DECISIONS.to_owned(),
+        error,
+    };
+    let folder = match fs::read_dir(root.join(DECISIONS)) {
+        Ok(folder) => folder,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unreadable(error)),
+    };
+    let mut records = Vec::new();
+    for entry in folder {
+        let file = entry.map_err(unreadable)?.file_name();
+        let file = file.to_string_lossy().into_owned();
+        if decision::number(&file).is_some() {
+            let path = format!("{DECISIONS}/{file}");
+            records.extend(text(root, &path)?.map(|text| Record { file, text }));
+        }
+    }
+    records.sort_by(|a, b| a.file.cmp(&b.file));
+    Ok(records)
 }
 
 /// `None` when the repository has no plan yet.

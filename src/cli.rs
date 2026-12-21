@@ -26,7 +26,7 @@ Usage: devflow <command>
 Commands:
   help          Show this text
   init          Set devflow up in this project
-  plan check    Look for mistakes in the plan
+  plan check    Look for mistakes in the plan and its documents
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
