@@ -1,6 +1,7 @@
 //! Functional tests: they run the real program.
 
 mod cli;
+mod epic;
 mod hook_branches;
 mod hook_checks;
 mod hook_message;

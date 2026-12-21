@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use crate::core::kit::{CONFIG, DECISIONS, PLAN};
+use crate::core::kit::{CONFIG, DECISIONS, EPICS, PLAN};
 use crate::core::standards::Record;
 use crate::formats::config::{self, Config};
 use crate::formats::decision;
@@ -57,26 +57,37 @@ pub fn exists(root: &Path, path: &str) -> Result<bool, FileError> {
 
 /// Every decision record, in the order of the names; none when the folder does not exist.
 pub fn records(root: &Path) -> Result<Vec<Record>, FileError> {
-    let unreadable = |error| FileError::Unreadable {
-        file: DECISIONS.to_owned(),
-        error,
-    };
-    let folder = match fs::read_dir(root.join(DECISIONS)) {
-        Ok(folder) => folder,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(unreadable(error)),
-    };
     let mut records = Vec::new();
-    for entry in folder {
-        let file = entry.map_err(unreadable)?.file_name();
-        let file = file.to_string_lossy().into_owned();
+    for file in names(root, DECISIONS)? {
         if decision::number(&file).is_some() {
             let path = format!("{DECISIONS}/{file}");
             records.extend(text(root, &path)?.map(|text| Record { file, text }));
         }
     }
-    records.sort_by(|a, b| a.file.cmp(&b.file));
     Ok(records)
+}
+
+/// What lies in a folder, sorted; nothing when the folder does not exist.
+fn names(root: &Path, folder: &str) -> Result<Vec<String>, FileError> {
+    let unreadable = |error| FileError::Unreadable {
+        file: folder.to_owned(),
+        error,
+    };
+    let entries = match fs::read_dir(root.join(folder)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unreadable(error)),
+    };
+    let name = |entry: io::Result<fs::DirEntry>| {
+        Ok(entry
+            .map_err(unreadable)?
+            .file_name()
+            .to_string_lossy()
+            .into_owned())
+    };
+    let mut names = entries.map(name).collect::<Result<Vec<_>, _>>()?;
+    names.sort();
+    Ok(names)
 }
 
 /// `None` when the repository has no plan yet.
@@ -96,7 +107,22 @@ pub fn tasks(root: &Path, epic: &Epic) -> Result<Option<Vec<Task>>, FileError> {
 
 /// From the root of the repository.
 pub fn tasks_file(epic: &Epic) -> String {
-    format!("docs/plan/{}-{}/tasks.md", epic.id, epic.name)
+    format!("{}/tasks.md", epic_folder(epic))
+}
+
+pub fn epic_folder(epic: &Epic) -> String {
+    format!("{EPICS}/{}-{}", epic.id, epic.name)
+}
+
+/// The folders that carry the ID of the epic with another name than the plan gives it.
+pub fn misnamed_folders(root: &Path, epic: &Epic) -> Result<Vec<String>, FileError> {
+    let start = format!("{}-", epic.id);
+    let folders = names(root, EPICS)?.into_iter();
+    let folders = folders.filter(|name| name.starts_with(&start));
+    let folders = folders.map(|name| format!("{EPICS}/{name}"));
+    Ok(folders
+        .filter(|folder| *folder != epic_folder(epic))
+        .collect())
 }
 
 /// The text of any file, from the root of the repository; `None` when it does not exist.

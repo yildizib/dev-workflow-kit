@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow plan check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow plan check`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -98,6 +98,12 @@ Tasks of E02 payment
 - a file or folder that `AGENTS.md` refers to and that does not exist
 
 A document that is not written yet is no mistake; the command says so and goes on.
+
+`devflow epic check` does the same for the open epic, in its folder `docs/plan/<epic>/`:
+
+- an `epic.md` without `Goal:`, `Out of scope:` or a point under `## Epic criteria`, and a heading or a folder with another name than the plan gives the epic
+- a task without `Goal:`, `Out of scope:`, `Documents:` (`none` when it changes none) or a criterion, and a criterion that belongs to another task
+- an ID that is used twice, a dependency on a task that is not in the epic, and tasks that wait for each other
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 

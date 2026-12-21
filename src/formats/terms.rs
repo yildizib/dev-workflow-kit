@@ -88,6 +88,9 @@ impl FromStr for Status {
     }
 }
 
+/// A line, counted from 1, and what is wrong there.
+pub type Mistake = (usize, String);
+
 /// Why a file was refused, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadError {
