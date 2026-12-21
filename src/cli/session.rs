@@ -92,6 +92,13 @@ fn facts_now(repository: &Repository) -> Result<(Where, Option<OnEpic>), Documen
     Ok((found, Some(on)))
 }
 
+/// Whether `session stop` was run in this session: the file is there and carries its number.
+pub fn was_stopped(repository: &Repository) -> Result<bool, DocumentError> {
+    let state = read_state(repository)?;
+    let file = project_files::text(&repository.root, FILE)?;
+    Ok(file.is_some_and(|text| number_of(&text) == Some(state.number)))
+}
+
 /// Writes `docs/session.md` from git and the plan. `notes` is what the agent adds.
 pub fn stop(dir: &Path, notes: &str) -> Answer {
     let repository = Repository::find(dir)?;

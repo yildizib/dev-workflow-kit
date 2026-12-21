@@ -158,7 +158,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "product" => "start or check",
         "brainstorm" => "new, list or close",
         "secrets" => "scan, review or allow",
-        "hook" => "pre-commit, commit-msg, pre-push or pre-tool-use",
+        "hook" => {
+            "pre-commit, commit-msg, pre-push, pre-tool-use, post-tool-use, stop, session-start or session-end"
+        }
         "sync" => "status or push",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
@@ -215,6 +217,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "hook commit-msg"
             | "hook pre-push"
             | "hook pre-tool-use"
+            | "hook post-tool-use"
+            | "hook stop"
+            | "hook session-start"
+            | "hook session-end"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
@@ -492,6 +498,18 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             }
         }
         "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
+        "hook post-tool-use" | "hook stop" | "hook session-start" | "hook session-end" => {
+            let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
+            let dir = std::env::current_dir()?;
+            let said = match command.as_str() {
+                "hook post-tool-use" => hook::post_tool_use(&dir, &event),
+                "hook stop" => hook::stop(&dir, &event),
+                "hook session-start" => hook::session_start(&dir, &event),
+                _ => hook::session_end(&dir, &event),
+            };
+            write!(out, "{said}")?;
+            return Ok(Exit::Passed);
+        }
         "hook pre-tool-use" => {
             // Claude Code gives the event on the standard input and reads the answer from the
             // standard output; a decision is no failure, so the exit code stays 0.

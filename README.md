@@ -191,6 +191,15 @@ How a step of the agent is decided (the hook of Claude Code asks this, see below
 - **Asked**: changing or removing a command of `.devflow/config.yml`, marking a check as not applicable, changing a value of the project, the coding standards after they were approved, and the project part of `AGENTS.md`. A command may be filled in where there is none.
 - **Left alone**: everything else, also a file with the same name somewhere else, such as `examples/.devflow/version`; only the place from the root of the project counts, and `..` and links are followed. A file outside the project is no business of devflow.
 
+The other events of Claude Code have a hook each, and each answers in its format and never fails a session:
+
+- `devflow hook session-start` (SessionStart) runs `devflow session start` and hands its text to the agent: where the work stopped, the notes, the status and the next step.
+- `devflow hook session-end` (SessionEnd) runs `devflow session stop` when the agent did not run it in this session, so that the facts are written whatever happens; it keeps the notes of an agent that did stop.
+- `devflow hook post-tool-use` (PostToolUse) answers after a command that opens or merges a pull request, `devflow task finish` or `devflow sync push`: what it left is removed by `devflow task clean`, no new task starts before, and the next step is named.
+- `devflow hook stop` (Stop) looks at the task of the branch. A task that has work, and no proof that is valid for the code of `HEAD`, is not done: the agent is told so once, with the command that is missing. When it was told already (`stop_hook_active`), when nothing is missing, and on a branch that is no task branch, the agent may stop.
+
+An event that cannot be read, and a folder that is no project, are answered with nothing.
+
 `devflow session stop` writes `docs/session.md`, so that a new session or a new agent continues from one file without being told anything. The script writes the facts: the branch, the open epic and task, what was done (the commits of this session), what is left (the open tasks, the cleanup, what waits for sync), where the work stopped (what is not committed or not pushed), the checks (whether the proof is valid for the code of `HEAD`, and its results), what waits for you (manual criteria, a blocked task, the acceptance of an epic) and the next step as one command. The file is overwritten at every stop and git ignores it: it describes one working copy at one moment, and everything that lasts is in the plan, the proofs and git.
 
 The agent adds what no script can know, a line each time, through the same command: `devflow session stop "tried the card route; ruled it out because the bank refuses it"`. The notes stand in a part of their own at the end of the file. A stop without a note keeps the notes of this session; a new session does not carry the old ones.

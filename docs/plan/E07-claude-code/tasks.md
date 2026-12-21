@@ -48,11 +48,11 @@ Out of scope: the events of Claude Code (T06)
 Documents: README (session)
 
 ## T06 hook-events
-status: planned | issue: github#197 | branch: | pr: | depends: T03, T05
+status: verified | issue: github#197 | branch: feature/E07-T06-hook-events | pr: | depends: T03, T05
 Goal: The other events of Claude Code are answered.
-- [ ] E07-T06-C1: SessionStart runs `session start` and SessionEnd runs `session stop` when it was not run.
-- [ ] E07-T06-C2: PostToolUse after a pull request, a merge or `task finish` reminds of the cleanup and names the next step.
-- [ ] E07-T06-C3: Stop names what is missing when a task is called done without its proof, and lets the agent stop when nothing is.
+- [x] E07-T06-C1: SessionStart runs `session start` and SessionEnd runs `session stop` when it was not run.
+- [x] E07-T06-C2: PostToolUse after a pull request, a merge or `task finish` reminds of the cleanup and names the next step.
+- [x] E07-T06-C3: Stop names what is missing when a task is called done without its proof, and lets the agent stop when nothing is.
 Out of scope: the decisions of PreToolUse (T03, T04)
 Documents: README (hook)
 
