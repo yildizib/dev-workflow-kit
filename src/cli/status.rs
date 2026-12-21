@@ -59,6 +59,7 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
     let branch = branch.as_deref().unwrap_or("none (detached HEAD)");
     let mut out = format!("Repository: {}\nBranch: {branch}\n", root.display());
     out += &code(&repository)?;
+    out += &format!("{}\n", super::claude::enforcement(&repository)?);
 
     let Some(plan) = project_files::plan(root)? else {
         let next = match project_files::exists(root, PRODUCT)? {

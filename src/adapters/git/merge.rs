@@ -14,6 +14,18 @@ impl Repository {
         Ok(texts.filter(|text| !text.is_empty()).collect())
     }
 
+    /// The last `count` commits of the branch that is checked out, the oldest first, each as its
+    /// short ID and its subject.
+    pub fn recent(&self, count: usize) -> Result<Vec<String>, GitError> {
+        let limit = format!("--max-count={count}");
+        let args = ["log", &limit, "--no-show-signature", "--format=%h %s"];
+        let found = answer(&self.root, &args)?;
+        let found = String::from_utf8_lossy(&found).into_owned();
+        let mut lines: Vec<String> = found.lines().map(str::to_owned).collect();
+        lines.reverse();
+        Ok(lines)
+    }
+
     /// A commit with the whole content of `of` that follows `parent`. No branch has it yet.
     pub fn commit_content(
         &self,

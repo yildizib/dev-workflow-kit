@@ -1,6 +1,7 @@
 //! Functional tests: they run the real program.
 
 mod brainstorm;
+mod claude_hooks;
 mod cli;
 mod epic;
 mod epic_issue;
@@ -8,11 +9,15 @@ mod epic_start;
 mod epic_update;
 mod fingerprint;
 mod hook_branches;
+mod hook_bypass;
 mod hook_checks;
+mod hook_edit;
+mod hook_events;
 mod hook_message;
 mod hook_push;
 mod hook_push_proof;
 mod hook_secrets;
+mod hook_tool;
 mod hooks;
 mod init;
 mod init_existing;
@@ -22,6 +27,8 @@ mod plan;
 mod product;
 mod program_copy;
 mod repository;
+mod rights;
+mod session;
 mod setup;
 mod status;
 mod sync_differences;

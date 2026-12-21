@@ -9,6 +9,7 @@ pub mod decision;
 pub mod document;
 pub mod epic;
 pub mod guide;
+pub mod json;
 pub mod plan;
 pub mod product;
 pub mod proof;

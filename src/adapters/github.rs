@@ -180,6 +180,25 @@ pub fn pull_state(dir: &Path, number: u64) -> Result<Pull, String> {
     }
 }
 
+/// The branch that a pull request merges into.
+pub fn pull_request_base(dir: &Path, number: u64) -> Result<String, String> {
+    let number = number.to_string();
+    let args = [
+        "pr",
+        "view",
+        &number,
+        "--json",
+        "baseRefName",
+        "--jq",
+        ".baseRefName",
+    ];
+    let said = succeeded(dir, &args)?;
+    match said.trim() {
+        "" => Err("`gh` named no branch".to_owned()),
+        base => Ok(base.to_owned()),
+    }
+}
+
 pub fn close_issue(dir: &Path, number: u64, comment: &str) -> Result<(), String> {
     let number = number.to_string();
     succeeded(dir, &["issue", "close", &number, "--comment", comment]).map(drop)

@@ -1,7 +1,9 @@
 //! `devflow hook <event>`: what the git hooks of a project call.
 
 mod checks;
+mod events;
 mod pre_push;
+mod pre_tool_use;
 mod proof;
 
 use std::fmt;
@@ -18,7 +20,9 @@ use crate::core::commit::{self, Content};
 use crate::core::kit::{CONFIG, WORK};
 use crate::core::message;
 
+pub use events::{post_tool_use, session_end, session_start, stop};
 pub use pre_push::pre_push;
+pub use pre_tool_use::pre_tool_use;
 
 /// `pre-commit`: gives the reasons why the staged files must not be committed.
 pub fn pre_commit(dir: &Path, out: &mut dyn Write) -> Result<Vec<String>, HookError> {

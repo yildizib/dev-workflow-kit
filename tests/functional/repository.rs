@@ -63,6 +63,18 @@ impl TempDir {
         command.args(args).output()
     }
 
+    /// The command `devflow` with these arguments, in the folder of the project, not started yet.
+    pub fn devflow_command(&self, args: &[&str]) -> Command {
+        let mut command = self.command(env!("CARGO_BIN_EXE_devflow"), &self.path);
+        for who in ["AUTHOR", "COMMITTER"] {
+            command
+                .env(format!("GIT_{who}_NAME"), "Test")
+                .env(format!("GIT_{who}_EMAIL"), "test@example.com");
+        }
+        command.args(args);
+        command
+    }
+
     pub fn devflow(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
         self.command(env!("CARGO_BIN_EXE_devflow"), dir)
             .args(args)

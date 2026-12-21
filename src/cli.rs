@@ -1,6 +1,7 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
 mod brainstorm;
+mod claude;
 mod documents;
 mod epic;
 mod handover;
@@ -9,7 +10,9 @@ mod hooks;
 mod init;
 mod plan;
 mod product;
+mod rights;
 mod secrets;
+mod session;
 mod setup;
 mod show;
 mod status;
@@ -76,9 +79,17 @@ Commands:
   task clean    List and delete what the finished tasks left: their branches and the
                 temporary files
   task next     Name the task that comes next
+  session start Show where the work stopped, compare it with the real state, and name the next step
+  session stop [<note>]
+                Write docs/session.md; the agent adds a note of what no script knows
+  rights show   Show what the agent may do without asking, and what no right opens
+  rights grant|revoke <group>[:<right>]
+                Let the agent do a kind of step without asking; only the developer can
   sync status   Say whether GitHub is connected, what waits and where the plan and GitHub differ
   sync push [AI-<vendor>-<model>]
                 Carry what waits to GitHub and write the numbers back
+  setup claude [--remove]
+                Write the hooks of devflow into .claude/settings.json, or take only them out
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -86,7 +97,7 @@ Commands:
                 Show the staged changes to read them, and record the result
   secrets allow <finding> <reason>
                 Release a false alarm; only the developer can
-  hook <name>   Check a commit or a push; the git hooks of the project call it
+  hook <name>   Check a commit or a push, or answer an event of the agent's tool; the hooks call it
   --version     Show the version
 ";
 
@@ -143,15 +154,19 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
     let seconds = match command.as_str() {
-        "setup" => "check",
+        "setup" => "check or claude",
         "epic" => "start, check or update",
         "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
         "secrets" => "scan, review or allow",
-        "hook" => "pre-commit, commit-msg or pre-push",
+        "hook" => {
+            "pre-commit, commit-msg, pre-push, pre-tool-use, post-tool-use, stop, session-start or session-end"
+        }
         "sync" => "status or push",
+        "rights" => "show, grant or revoke",
+        "session" => "start or stop",
         _ => "",
     };
     if !seconds.is_empty() {
@@ -170,6 +185,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "-V"
             | "init"
             | "setup check"
+            | "setup claude"
             | "product start"
             | "product check"
             | "brainstorm new"
@@ -192,6 +208,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "task next"
             | "sync status"
             | "sync push"
+            | "session start"
+            | "session stop"
+            | "rights show"
+            | "rights grant"
+            | "rights revoke"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -199,18 +220,23 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "hook pre-commit"
             | "hook commit-msg"
             | "hook pre-push"
+            | "hook pre-tool-use"
+            | "hook post-tool-use"
+            | "hook stop"
+            | "hook session-start"
+            | "hook session-end"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
     }
     let takes = match command.as_str() {
         // git names the file with the message.
-        "hook commit-msg" | "brainstorm new" | "task start" | "sync push" => 1,
+        "hook commit-msg" | "brainstorm new" | "task start" | "sync push" | "rights grant"
+        | "rights revoke" | "setup claude" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" | "epic update" | "task block" | "task review" => {
-            usize::MAX
-        }
+        "brainstorm close" | "plan change" | "epic update" | "task block" | "task review"
+        | "session stop" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -359,6 +385,61 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "setup claude" => {
+            let remove = match rest.first().map(|word| word.to_string_lossy().into_owned()) {
+                None => false,
+                Some(word) if word == "--remove" => true,
+                Some(word) => {
+                    return wrong_use(
+                        err,
+                        &format!("'setup claude' takes `--remove` or nothing, not '{word}'"),
+                    );
+                }
+            };
+            match claude::install(&std::env::current_dir()?, remove) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "session start" | "session stop" => {
+            let dir = std::env::current_dir()?;
+            // The notes of the agent: one line, whatever the words are.
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let note = words
+                .join(" ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let result = match command.as_str() {
+                "session start" => session::start(&dir),
+                _ => session::stop(&dir, &note),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "rights show" | "rights grant" | "rights revoke" => {
+            let dir = std::env::current_dir()?;
+            let word = rest.first().map(|word| word.to_string_lossy().into_owned());
+            let result = match (command.as_str(), word) {
+                ("rights show", _) => rights::show(&dir),
+                (_, None) => {
+                    return wrong_use(
+                        err,
+                        &format!("it is `devflow {command} <group>` or `<group>:<right>`"),
+                    );
+                }
+                (_, Some(word)) => rights::change(&dir, command == "rights grant", &word),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         "sync push" => {
             let tag = rest.first().map(|word| word.to_string_lossy().into_owned());
             match sync::push(&std::env::current_dir()?, tag.as_deref()) {
@@ -438,6 +519,29 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             }
         }
         "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
+        "hook post-tool-use" | "hook stop" | "hook session-start" | "hook session-end" => {
+            let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
+            let dir = std::env::current_dir()?;
+            let said = match command.as_str() {
+                "hook post-tool-use" => hook::post_tool_use(&dir, &event),
+                "hook stop" => hook::stop(&dir, &event),
+                "hook session-start" => hook::session_start(&dir, &event),
+                _ => hook::session_end(&dir, &event),
+            };
+            write!(out, "{said}")?;
+            return Ok(Exit::Passed);
+        }
+        "hook pre-tool-use" => {
+            // Claude Code gives the event on the standard input and reads the answer from the
+            // standard output; a decision is no failure, so the exit code stays 0.
+            let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
+            write!(
+                out,
+                "{}",
+                hook::pre_tool_use(&std::env::current_dir()?, &event)
+            )?;
+            return Ok(Exit::Passed);
+        }
         "hook pre-push" => {
             let Some(remote) = rest.first() else {
                 return wrong_use(err, "'hook pre-push' needs the name of the remote");
