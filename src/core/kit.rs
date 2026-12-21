@@ -44,7 +44,8 @@ pub const INSTALL: &str = "kit/devflow-install";
 pub const PLAN: &str = "docs/plan/plan.md";
 
 const IGNORE: &str = ".gitignore";
-const CLAUDE: &str = "CLAUDE.md";
+/// The guide of Claude Code; it only names the other one.
+pub const CLAUDE: &str = "CLAUDE.md";
 const IMPORT: &str = "@AGENTS.md";
 
 const HOOK: &str = include_str!("kit/hook.sh");

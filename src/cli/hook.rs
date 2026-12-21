@@ -1,18 +1,21 @@
 //! `devflow hook <event>`: what the git hooks of a project call.
 
+mod commit_checks;
+
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::adapters::agent;
 use crate::adapters::git::{GitError, Repository};
+use crate::adapters::project_files::FileError;
 use crate::core::commit::{self, Content};
-use crate::core::kit::WORK;
+use crate::core::kit::{CONFIG, WORK};
 use crate::core::message;
 
 /// `pre-commit`: gives the reasons why the staged files must not be committed.
-pub fn pre_commit(dir: &Path) -> Result<Vec<String>, HookError> {
+pub fn pre_commit(dir: &Path, out: &mut dyn Write) -> Result<Vec<String>, HookError> {
     let repository = Repository::find(dir)?;
     let staged = repository.staged()?;
     let mut reasons = place(&repository, &staged)?;
@@ -24,6 +27,10 @@ pub fn pre_commit(dir: &Path) -> Result<Vec<String>, HookError> {
             .to_owned();
         commit::list(&mut text, &ignored)?;
         reasons.push(text);
+    }
+    // What is refused anyway needs no slow check.
+    if reasons.is_empty() {
+        reasons = commit_checks::run(&repository, &staged, out)?;
     }
     Ok(reasons)
 }
@@ -70,6 +77,14 @@ fn place(repository: &Repository, staged: &[PathBuf]) -> Result<Vec<String>, Hoo
 #[derive(Debug)]
 pub enum HookError {
     Git(GitError),
+    File(FileError),
+    NoConfiguration,
+    /// A command of the configuration.
+    NotRun {
+        command: String,
+        error: io::Error,
+    },
+    Output(io::Error),
     /// The file with the message of the commit.
     Message {
         file: PathBuf,
@@ -82,6 +97,15 @@ impl fmt::Display for HookError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Git(error) => error.fmt(f),
+            Self::File(error) => error.fmt(f),
+            Self::NoConfiguration => write!(
+                f,
+                "{CONFIG} is not among the staged files of this branch, so nobody knows how to \
+                 check the code. `git checkout HEAD -- {CONFIG}` brings it back; without one, \
+                 run `devflow init`."
+            ),
+            Self::NotRun { command, error } => write!(f, "`{command}` could not be run: {error}"),
+            Self::Output(error) => write!(f, "the result could not be written: {error}"),
             Self::Message { file, error } => {
                 write!(f, "{} could not be read: {error}", file.display())
             }
@@ -93,6 +117,18 @@ impl fmt::Display for HookError {
 impl From<GitError> for HookError {
     fn from(error: GitError) -> Self {
         Self::Git(error)
+    }
+}
+
+impl From<FileError> for HookError {
+    fn from(error: FileError) -> Self {
+        Self::File(error)
+    }
+}
+
+impl From<io::Error> for HookError {
+    fn from(error: io::Error) -> Self {
+        Self::Output(error)
     }
 }
 

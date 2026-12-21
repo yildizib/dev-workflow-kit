@@ -128,6 +128,64 @@ impl Repository {
         Ok(names(&answer(&self.root, &args)?))
     }
 
+    /// Whether the working copy is what is staged: no change and no new file beside it.
+    pub fn is_as_staged(&self) -> Result<bool, GitError> {
+        let args = ["diff", "--quiet", "--no-ext-diff"];
+        let output = git(&self.root, &args)?;
+        match output.status.code() {
+            Some(0) => {}
+            Some(1) => return Ok(false),
+            _ => {
+                return Err(GitError::Failed {
+                    command: args.join(" "),
+                    reason: reason(&output),
+                });
+            }
+        }
+        let args = ["ls-files", "--others", "--exclude-standard"];
+        Ok(answer(&self.root, &args)?.is_empty())
+    }
+
+    /// Brings the staged files into a working copy of their own, and gives its folder and
+    /// whether it is new. It stays in the git folder, so the next time only the changed files
+    /// are written, and what the commands of the project left there is used again.
+    pub fn staged_copy(&self) -> Result<(PathBuf, bool), GitError> {
+        let tree = answer(&self.root, &["write-tree"])?;
+        let tree = String::from_utf8_lossy(&without_line_end(tree)).into_owned();
+        let folder = self.git_folder("--git-dir")?.join("devflow/staged");
+        let is_new = !folder.join(".git").exists();
+        if is_new {
+            match fs::remove_dir_all(&folder) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    let file = folder;
+                    return Err(GitError::Unreadable { file, error });
+                }
+                _ => {}
+            }
+            let args = [
+                // The hooks of the project have nothing to do with it.
+                "-c",
+                "core.hooksPath=/dev/null",
+                "worktree",
+                "add",
+                "--quiet",
+                "--force",
+                "--detach",
+                "--no-checkout",
+            ];
+            let mut command = command(&self.root, &args);
+            command.arg(&folder).env_remove("GIT_INDEX_FILE");
+            succeed(command, &["worktree", "add"])?;
+        }
+        let args = ["read-tree", "--reset", "-u", &tree];
+        let mut command = command(&folder, &args);
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
+            command.env_remove(name);
+        }
+        succeed(command, &args)?;
+        Ok((folder, is_new))
+    }
+
     /// The commits that are being merged; empty when no merge is going on.
     pub fn merged(&self) -> Result<Vec<String>, GitError> {
         let output = answer(&self.root, &["rev-parse", "--git-path", "MERGE_HEAD"])?;
