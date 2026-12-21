@@ -2,6 +2,7 @@
 
 mod checks;
 mod pre_push;
+mod pre_tool_use;
 mod proof;
 
 use std::fmt;
@@ -19,6 +20,7 @@ use crate::core::kit::{CONFIG, WORK};
 use crate::core::message;
 
 pub use pre_push::pre_push;
+pub use pre_tool_use::pre_tool_use;
 
 /// `pre-commit`: gives the reasons why the staged files must not be committed.
 pub fn pre_commit(dir: &Path, out: &mut dyn Write) -> Result<Vec<String>, HookError> {

@@ -13,6 +13,7 @@ mod hook_message;
 mod hook_push;
 mod hook_push_proof;
 mod hook_secrets;
+mod hook_tool;
 mod hooks;
 mod init;
 mod init_existing;

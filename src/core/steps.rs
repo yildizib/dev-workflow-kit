@@ -434,11 +434,16 @@ fn gh(rest: &[&str], context: &Context<'_>) -> Step {
         ("pr", Some("merge")) => {
             found.rights = vec![Right::PullRequestMerge];
             found.needs_proof = true;
-            if context
-                .pull_request_base
-                .is_some_and(|base| base == "main" || base == "gh-pages")
-            {
-                found.developer = Some("merging into `main` and `gh-pages`");
+            match context.pull_request_base {
+                Some("main" | "gh-pages") => {
+                    found.developer = Some("merging into `main` and `gh-pages`");
+                }
+                // What it merges into must be known, or it could be one of them.
+                None => {
+                    found.developer =
+                        Some("the branch that the pull request merges into is not known");
+                }
+                Some(_) => {}
             }
         }
         ("pr", Some("view" | "list" | "status" | "diff" | "checks")) => {}

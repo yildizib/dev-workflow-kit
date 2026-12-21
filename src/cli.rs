@@ -90,7 +90,7 @@ Commands:
                 Show the staged changes to read them, and record the result
   secrets allow <finding> <reason>
                 Release a false alarm; only the developer can
-  hook <name>   Check a commit or a push; the git hooks of the project call it
+  hook <name>   Check a commit or a push, or answer an event of the agent's tool; the hooks call it
   --version     Show the version
 ";
 
@@ -154,7 +154,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "product" => "start or check",
         "brainstorm" => "new, list or close",
         "secrets" => "scan, review or allow",
-        "hook" => "pre-commit, commit-msg or pre-push",
+        "hook" => "pre-commit, commit-msg, pre-push or pre-tool-use",
         "sync" => "status or push",
         "rights" => "show, grant or revoke",
         _ => "",
@@ -207,6 +207,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "hook pre-commit"
             | "hook commit-msg"
             | "hook pre-push"
+            | "hook pre-tool-use"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
@@ -466,6 +467,17 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             }
         }
         "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
+        "hook pre-tool-use" => {
+            // Claude Code gives the event on the standard input and reads the answer from the
+            // standard output; a decision is no failure, so the exit code stays 0.
+            let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
+            write!(
+                out,
+                "{}",
+                hook::pre_tool_use(&std::env::current_dir()?, &event)
+            )?;
+            return Ok(Exit::Passed);
+        }
         "hook pre-push" => {
             let Some(remote) = rest.first() else {
                 return wrong_use(err, "'hook pre-push' needs the name of the remote");

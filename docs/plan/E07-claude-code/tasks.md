@@ -20,11 +20,11 @@ Out of scope: the format of the hook (T03)
 Documents: README (rights)
 
 ## T03 hook-shell
-status: planned | issue: github#194 | branch: | pr: | depends: T02
+status: verified | issue: github#194 | branch: feature/E07-T03-hook-shell | pr: | depends: T02
 Goal: `devflow hook pre-tool-use` answers Claude Code before every shell command.
-- [ ] E07-T03-C1: It reads the event as Claude Code gives it, writes the model to `.git/devflow/agent/<session id>` as decision record 0007 says, and answers `allow`, `ask` or `deny` with a reason that names the next step.
-- [ ] E07-T03-C2: Its decisions are the ones of T02; input that cannot be read, a tool that is not known, and a missing model are never allowed.
-- [ ] E07-T03-C3: The tools that start a sub-agent are denied, because there is one agent.
+- [x] E07-T03-C1: It reads the event as Claude Code gives it, writes the model to `.git/devflow/agent/<session id>` as decision record 0007 says, and answers `allow`, `ask` or `deny` with a reason that names the next step.
+- [x] E07-T03-C2: Its decisions are the ones of T02; input that cannot be read, a tool that is not known, and a missing model are never allowed.
+- [x] E07-T03-C3: The tools that start a sub-agent are denied, because there is one agent.
 - [ ] E07-T03-C4 [epic]: An agent session is walked through the hook from `task start` to `task finish` with the rights granted, and a step without its right is asked on the way.
 Out of scope: edits of files (T04)
 Documents: README (hook)
