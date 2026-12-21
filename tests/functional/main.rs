@@ -22,6 +22,7 @@ mod plan;
 mod product;
 mod program_copy;
 mod repository;
+mod rights;
 mod setup;
 mod status;
 mod sync_differences;

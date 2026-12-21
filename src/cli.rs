@@ -9,6 +9,7 @@ mod hooks;
 mod init;
 mod plan;
 mod product;
+mod rights;
 mod secrets;
 mod setup;
 mod show;
@@ -76,6 +77,9 @@ Commands:
   task clean    List and delete what the finished tasks left: their branches and the
                 temporary files
   task next     Name the task that comes next
+  rights show   Show what the agent may do without asking, and what no right opens
+  rights grant|revoke <group>[:<right>]
+                Let the agent do a kind of step without asking; only the developer can
   sync status   Say whether GitHub is connected, what waits and where the plan and GitHub differ
   sync push [AI-<vendor>-<model>]
                 Carry what waits to GitHub and write the numbers back
@@ -152,6 +156,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "secrets" => "scan, review or allow",
         "hook" => "pre-commit, commit-msg or pre-push",
         "sync" => "status or push",
+        "rights" => "show, grant or revoke",
         _ => "",
     };
     if !seconds.is_empty() {
@@ -192,6 +197,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "task next"
             | "sync status"
             | "sync push"
+            | "rights show"
+            | "rights grant"
+            | "rights revoke"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -205,7 +213,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let takes = match command.as_str() {
         // git names the file with the message.
-        "hook commit-msg" | "brainstorm new" | "task start" | "sync push" => 1,
+        "hook commit-msg" | "brainstorm new" | "task start" | "sync push" | "rights grant"
+        | "rights revoke" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
         "brainstorm close" | "plan change" | "epic update" | "task block" | "task review" => {
@@ -352,6 +361,25 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 "task clean" => task::clean(&dir, out),
                 "task next" => task::next(&dir),
                 _ => task::unblock(&dir),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "rights show" | "rights grant" | "rights revoke" => {
+            let dir = std::env::current_dir()?;
+            let word = rest.first().map(|word| word.to_string_lossy().into_owned());
+            let result = match (command.as_str(), word) {
+                ("rights show", _) => rights::show(&dir),
+                (_, None) => {
+                    return wrong_use(
+                        err,
+                        &format!("it is `devflow {command} <group>` or `<group>:<right>`"),
+                    );
+                }
+                (_, Some(word)) => rights::change(&dir, command == "rights grant", &word),
             };
             match result {
                 Ok(Ok(text)) => text,

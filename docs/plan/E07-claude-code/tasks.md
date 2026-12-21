@@ -1,11 +1,11 @@
 # E07 claude-code: tasks
 
 ## T01 rights
-status: planned | issue: github#192 | branch: | pr: | depends: none
+status: verified | issue: github#192 | branch: feature/E07-T01-rights | pr: | depends: none
 Goal: The developer grants and revokes rights, and devflow remembers them in the clone.
-- [ ] E07-T01-C1: `devflow rights grant|revoke <group>` and `devflow rights show` work on the four groups (issue, pull request, git, cleanup) and their rights; the file lies in `.git/devflow/`, is not committed and leaves the working tree clean.
-- [ ] E07-T01-C2: Granting and revoking are the developer's step: a command of the agent is refused, and without an interactive terminal that asks, nothing is changed.
-- [ ] E07-T01-C3: `devflow rights show` also names what is always the developer's and what is always blocked, so nobody believes that a right opens them.
+- [x] E07-T01-C1: `devflow rights grant|revoke <group>` and `devflow rights show` work on the four groups (issue, pull request, git, cleanup) and their rights; the file lies in `.git/devflow/`, is not committed and leaves the working tree clean.
+- [x] E07-T01-C2: Granting and revoking are the developer's step: a command of the agent is refused, and without an interactive terminal that asks, nothing is changed.
+- [x] E07-T01-C3: `devflow rights show` also names what is always the developer's and what is always blocked, so nobody believes that a right opens them.
 Out of scope: deciding a step (T02)
 Documents: README (rights)
 

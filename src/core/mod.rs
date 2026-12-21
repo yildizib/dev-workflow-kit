@@ -14,6 +14,7 @@ pub mod message;
 pub mod plan;
 pub mod push;
 pub mod review;
+pub mod rights;
 pub mod secrets;
 pub mod standards;
 pub mod sync;

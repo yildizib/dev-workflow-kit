@@ -179,6 +179,10 @@ A step that fails stops the rest: what was done stays done, is committed, and is
 
 `devflow task next` names what comes next: the open task, the cleanup, the first task that waits for no other one, or that the epic is ready to close. `devflow status` ends with the same line.
 
+`devflow rights` is what you let the agent do without asking. A right belongs to a kind of step, not to a tool, and there are four groups: `issue` (`open`, `update`, `close`), `pull-request` (`open`, `update`, `close`, `merge`), `git` (`commit`, `push`, `pull`) and `cleanup` (`delete`). `devflow rights show` lists every right as granted or not granted, and also what no right opens: the steps that are always yours (tags, releases, merging into `main` and `gh-pages`, the approval of tasks, the acceptance of an epic, manual criteria, medium and large plan changes, check commands, the release of a secret finding, rights themselves), and the steps that are always blocked (force push, direct commits and pushes to `main`, `develop` and `gh-pages`, skipped hooks, hand edits of rights, proofs, locked criteria, the kit and the hooks).
+
+`devflow rights grant git` or `devflow rights grant git:push` grants a group or one right, and `devflow rights revoke ...` takes it back. Only you can: run it in a terminal of your own, where it asks you to type `yes`. A command of the agent is refused, and so is a terminal that cannot ask; nothing is changed then. The rights lie in `.git/devflow/rights` of the clone, so they are not committed, they do not make the working tree dirty, and they do not travel to another machine.
+
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 
 - a file of devflow that is missing, with the command that restores it
