@@ -39,7 +39,7 @@ Out of scope: shell commands (T03)
 Documents: README (hook)
 
 ## T05 session
-status: verified | issue: github#196 | branch: feature/E07-T05-session | pr: | depends: none
+status: completed | issue: github#196 | branch: feature/E07-T05-session | pr: local (060ba67) | depends: none
 Goal: A new session continues from one file.
 - [x] E07-T05-C1: `devflow session stop` writes `docs/session.md` with the facts that a script knows (the branch, the open epic and task, what was done, what is left, where the work stopped, the checks, what waits for the developer, the next step as one command), overwrites it every time, and git ignores it.
 - [x] E07-T05-C2: The agent adds its notes through the same command, and they stay in a part of their own.
