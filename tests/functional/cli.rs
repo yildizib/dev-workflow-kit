@@ -1,5 +1,3 @@
-//! Runs the real program.
-
 use std::io;
 use std::process::{Command, Output};
 

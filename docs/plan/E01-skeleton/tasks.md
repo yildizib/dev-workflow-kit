@@ -10,7 +10,7 @@ Out of scope: reading any project file
 Documents: README (how to build), `AGENTS.md` (first version: product, language, how to start, references)
 
 ## T02 check-commands
-status: planned | issue: | branch: | pr: | depends: T01
+status: in_progress | issue: | branch: feature/E01-T02-check-commands | pr: | depends: T01
 Goal: Every check of this project has a command that runs, from the first code on.
 - [ ] E01-T02-C1: A `use` line against the direction of the layers turns the tests red.
 - [ ] E01-T02-C2 [manual]: The commands for format, lint, unused imports, compile, build, tests, architecture rules, functional tests and coverage are in `.devflow/config.yml`, and each ran once; the developer sees the output.
