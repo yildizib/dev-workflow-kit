@@ -1,5 +1,8 @@
 //! What the configuration says about every check.
 
+use std::path::Path;
+
+use super::kit::{CLAUDE, GUIDE};
 use crate::formats::config::{Check, Config};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +23,22 @@ pub fn settings(config: &Config) -> impl Iterator<Item = (Check, Setting<'_>)> {
         .map(|check| (check, setting(config, check)))
 }
 
+/// The quick checks that run before every commit, in their order.
+pub fn of_a_commit(config: &Config) -> impl Iterator<Item = (Check, Setting<'_>)> {
+    settings(config).filter(|(check, _)| {
+        matches!(
+            check,
+            Check::Format | Check::Lint | Check::UnusedImports | Check::Compile
+        )
+    })
+}
+
+/// Whether a file, seen from the root of the repository, counts for the fingerprint
+/// (decision record 0005). The others are documents, which no check command looks at.
+pub fn is_code(file: &Path) -> bool {
+    !file.starts_with("docs") && ![GUIDE, CLAUDE].iter().any(|name| file == Path::new(name))
+}
+
 fn setting(config: &Config, check: Check) -> Setting<'_> {
     if let Some(reason) = config.not_applicable.get(&check) {
         return Setting::NotApplicable(reason);
@@ -34,6 +53,21 @@ fn setting(config: &Config, check: Check) -> Setting<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn e03_t03_c3_only_documents_are_no_code() {
+        for (file, expected) in [
+            ("docs/plan/plan.md", false),
+            ("AGENTS.md", false),
+            ("CLAUDE.md", false),
+            ("README.md", true),
+            ("src/docs/a.rs", true),
+            ("docs.rs", true),
+            (".devflow/config.yml", true),
+        ] {
+            assert_eq!(is_code(Path::new(file)), expected, "{file}");
+        }
+    }
 
     #[test]
     fn every_check_has_a_setting() {

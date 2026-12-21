@@ -118,6 +118,11 @@ And a commit with the wrong message:
 - **On a task branch** (`feature/E03-T02-card`) the message starts with `E03-T02: `, on an epic or fix branch (`epic/E03-payment`, `hotfix/E09-crash`) with `E03: ` or `E09: `. Merges and the branches `docs/`, `pages/`, `kit/` and `release/` need no ID. A branch of no known kind is stopped, with the command that renames it.
 - **A commit of the AI agent** names its model on a line of its own, for example `AI-Anthropic-claude-opus-5-5`.
 
+And a commit whose code does not pass the quick checks: `format`, `lint`, `unused_imports` and `compile`. No test runs. A commit of documents only (`docs/`, `AGENTS.md`, `CLAUDE.md`) and one on a `pages/` branch run none of them.
+
+- **They see what is staged.** When there are other changes or new files that are not staged, the staged files are checked in a copy, `.git/devflow/staged`, and your files stay as they are. The `setup` command prepares the copy when it is new, and once more when a check fails there. git lists the copy as a worktree.
+- **They get the names of the staged files** as `"$@"`, for example `lint: npx eslint "$@"`. There is no name when `devflow setup check` runs them, or when there are too many files; the command must check the whole project then.
+
 Exit codes of every command: 0 passed, 1 something is not in order, 2 wrong use or an error of devflow itself.
 
 ## Limits

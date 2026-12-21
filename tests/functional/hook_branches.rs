@@ -7,9 +7,25 @@ use crate::repository::TempDir;
 
 /// A new project whose hooks git calls on every branch, also on the one without the kit.
 pub fn project(name: &str) -> io::Result<TempDir> {
+    project_with(name, ["true"; 4])
+}
+
+/// Its commands for the checks of a commit: format, lint, unused imports and compile.
+pub fn project_with(name: &str, commands: [&str; 4]) -> io::Result<TempDir> {
     let dir = TempDir::new(name)?;
     let (output, _) = init(&dir)?;
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let config = dir.path().join(".devflow/config.yml");
+    let mut text = fs::read_to_string(&config)?;
+    let names = ["format", "lint", "unused_imports", "compile"];
+    for (name, command) in names.iter().zip(commands) {
+        text = text.replace(
+            &format!("\n  {name}:\n"),
+            &format!("\n  {name}: {command}\n"),
+        );
+    }
+    fs::write(config, text)?;
+    dir.commit_all()?;
     fs::create_dir_all(dir.path().join(".git/hooks"))?;
     for hook in ["pre-commit", "commit-msg"] {
         let kit = dir.path().join(".devflow/hooks").join(hook);

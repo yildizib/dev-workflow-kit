@@ -4,6 +4,7 @@ mod handover;
 mod hook;
 mod init;
 mod setup;
+mod show;
 mod status;
 
 use std::ffi::OsString;
@@ -119,7 +120,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },
-        "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?), err),
+        "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
         "hook commit-msg" => {
             let Some(file) = rest.first() else {
                 return wrong_use(err, "'hook commit-msg' needs the file with the message");

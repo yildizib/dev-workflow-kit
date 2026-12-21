@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::Exit;
+use super::show::{self, start};
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
@@ -175,29 +176,11 @@ fn report(out: &mut dyn Write, name: &str, problems: &[String]) -> io::Result<bo
     Ok(problems.is_empty())
 }
 
-/// Shows the name before the result, so that a slow command can be seen running.
-fn start(out: &mut dyn Write, name: &str) -> io::Result<()> {
-    write!(out, "  {name:15}  ")?;
-    out.flush()
-}
-
-/// Gives whether the command passed.
+/// Gives whether the command passed. Without named files it checks the whole project.
 fn run(root: &Path, command: &str, out: &mut dyn Write) -> Result<bool, SetupError> {
-    let finished = shell::run(root, command).map_err(|error| SetupError::NotRun {
+    let finished = shell::run(root, command, &[]).map_err(|error| SetupError::NotRun {
         command: command.to_owned(),
         error,
     })?;
-    if finished.status.success() {
-        writeln!(out, "passed")?;
-        return Ok(true);
-    }
-    writeln!(out, "failed ({}): {command}", finished.status)?;
-    for line in finished.output.split_inclusive(|byte| *byte == b'\n') {
-        out.write_all(b"    ")?;
-        out.write_all(line)?;
-    }
-    if !finished.output.is_empty() && !finished.output.ends_with(b"\n") {
-        writeln!(out)?;
-    }
-    Ok(false)
+    Ok(show::result(out, command, &finished)?)
 }
