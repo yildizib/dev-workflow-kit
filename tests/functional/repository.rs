@@ -75,6 +75,14 @@ impl TempDir {
         Ok(())
     }
 
+    /// Makes a script the copy of devflow, with the note that devflow itself put it there.
+    pub fn trusted_copy(&self, text: &str) -> io::Result<()> {
+        let path = ".devflow/bin/devflow";
+        self.script(path, text)?;
+        let hash = self.git_answer(&["hash-object", "--no-filters", path])?;
+        fs::write(self.path.join(".git/devflow/program"), hash)
+    }
+
     /// A command in `dir` that sees nothing of the settings of the user.
     pub fn command(&self, program: &str, dir: &Path) -> Command {
         let mut command = Command::new(program);

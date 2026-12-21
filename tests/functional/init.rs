@@ -256,7 +256,7 @@ fn a_hook_stops_without_the_program_and_calls_it_when_it_is_there() {
     assert!(message.contains("nothing could be checked"), "{message}");
 
     let program = "#!/bin/sh\nprintf '%s|' \"$@\"\nexit 7\n";
-    dir.script(".devflow/bin/devflow", program).unwrap();
+    dir.trusted_copy(program).unwrap();
     let output = hook().unwrap();
     assert_eq!(output.status.code(), Some(7), "{output:?}");
     assert_eq!(output.stdout, b"hook|commit-msg|a file|");

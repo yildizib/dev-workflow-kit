@@ -117,16 +117,22 @@ impl Repository {
         Ok(self.root.join(OsString::from_vec(without_line_end(output))))
     }
 
+    /// The git folder that all worktrees share. A clone or a pull brings nothing into it.
+    pub fn common_folder(&self) -> Result<PathBuf, GitError> {
+        self.git_folder("--git-common-dir")
+    }
+
+    fn git_folder(&self, kind: &str) -> Result<PathBuf, GitError> {
+        let output = answer(&self.root, &["rev-parse", "--path-format=absolute", kind])?;
+        Ok(PathBuf::from(OsString::from_vec(without_line_end(output))))
+    }
+
     /// The top folder of the main working copy; for a worktree it is another one than `root`.
     pub fn main_root(&self) -> Result<PathBuf, GitError> {
-        let folder = |kind| {
-            let output = answer(&self.root, &["rev-parse", "--path-format=absolute", kind])?;
-            Ok(PathBuf::from(OsString::from_vec(without_line_end(output))))
-        };
-        let common = folder("--git-common-dir")?;
+        let common = self.common_folder()?;
         // A submodule keeps its git folder elsewhere, but it is no worktree.
         Ok(match common.parent() {
-            Some(main) if folder("--git-dir")? != common => main.to_owned(),
+            Some(main) if self.git_folder("--git-dir")? != common => main.to_owned(),
             _ => self.root.clone(),
         })
     }
@@ -276,6 +282,14 @@ pub fn can_commit(dir: &Path) -> Result<(), GitError> {
         }
     }
     Ok(())
+}
+
+/// The hash of a file as it lies there. `dir` is in the repository whose kind of hash is used.
+pub fn hash_of(dir: &Path, file: &Path) -> Result<String, GitError> {
+    let mut command = command(dir, &["hash-object", "--no-filters", "--"]);
+    command.arg(file);
+    let output = succeed(command, &["hash-object"])?;
+    Ok(String::from_utf8_lossy(&without_line_end(output)).into_owned())
 }
 
 /// What a command that has to work writes to stdout.
