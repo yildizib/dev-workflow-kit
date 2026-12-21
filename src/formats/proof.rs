@@ -79,6 +79,55 @@ fn row<'a>(text: &'a str, criterion: &str) -> Option<&'a str> {
     text.lines().find(|line| line.starts_with(&start))
 }
 
+/// Whether the proof of an epic says that everything it ran is green.
+pub fn is_verified(text: &str) -> bool {
+    let mut lines = text.lines().skip_while(|line| *line != "## Result");
+    lines.nth(2) == Some("verified")
+}
+
+/// The criteria that nobody answered yet: their label and what they say.
+pub fn open_rows(text: &str) -> Vec<(String, String)> {
+    let rows = text.lines().filter_map(|line| {
+        let cells: Vec<&str> = line
+            .strip_prefix("| ")?
+            .strip_suffix(" |")?
+            .split(" | ")
+            .collect();
+        match cells[..] {
+            [label, shows, _, "open"] if label.contains("-C") => {
+                Some((label.to_owned(), shows.to_owned()))
+            }
+            _ => None,
+        }
+    });
+    rows.collect()
+}
+
+/// The proof of an epic with the acceptance of the developer in the place of an earlier one.
+pub fn with_acceptance(text: &str, date: &str, fingerprint: &str) -> String {
+    let start = text.find("\n## Acceptance\n").unwrap_or(text.len());
+    format!(
+        "{}\n## Acceptance\n\nAccepted by the developer on {date}.\n\nAccepted code: {fingerprint}\n",
+        text[..start].trim_end_matches('\n').to_owned() + "\n"
+    )
+}
+
+/// The fingerprint of the code that the developer accepted.
+pub fn accepted_code(text: &str) -> Option<&str> {
+    let mut lines = text.lines().skip_while(|line| *line != "## Acceptance");
+    lines
+        .find_map(|line| line.strip_prefix("Accepted code: "))
+        .map(str::trim)
+}
+
+/// The demo part of a proof.
+pub fn demo(text: &str) -> Option<String> {
+    let start = text.find("\n## Demo\n")? + 1;
+    let rest = &text[start..];
+    let end = rest[1..].find("\n## ").map_or(rest.len(), |at| at + 2);
+    Some(rest[..end].to_owned())
+}
+
 /// Text that stays in its cell of a table.
 fn cell(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -178,5 +227,31 @@ mod tests {
         )));
         assert!(!checks_passed(&table("")));
         assert!(!checks_passed("# t\n\nno table\n"));
+    }
+
+    #[test]
+    fn e08_t03_c1_the_proof_of_an_epic_knows_its_result_its_open_rows_and_its_acceptance() {
+        let text = "# E02 x: proof\n\nFingerprint: abc\n\n## Criteria\n\n\
+                    | Criterion | What it shows | Tests | Result |\n|---|---|---|---|\n\
+                    | E02-T01-C1 | a | t | green |\n\
+                    | E02-T01-C2 [manual] | It is so. |  | open |\n\n\
+                    ## Result\n\nverified\n\n## Demo\n\nStep one.\n";
+        assert!(is_verified(text));
+        assert!(!is_verified(
+            &text.replace("\nverified\n", "\nnot verified: x\n")
+        ));
+        assert!(!is_verified("# nothing\n"));
+        assert_eq!(
+            open_rows(text),
+            vec![("E02-T01-C2 [manual]".to_owned(), "It is so.".to_owned())]
+        );
+        assert_eq!(demo(text).as_deref(), Some("## Demo\n\nStep one.\n"));
+        assert_eq!(accepted_code(text), None);
+        let accepted = with_acceptance(text, "2026-12-22", "abc");
+        assert_eq!(accepted_code(&accepted), Some("abc"));
+        // A second acceptance takes the place of the first.
+        let again = with_acceptance(&accepted, "2026-12-23", "def");
+        assert_eq!(again.matches("## Acceptance").count(), 1, "{again}");
+        assert_eq!(accepted_code(&again), Some("def"));
     }
 }

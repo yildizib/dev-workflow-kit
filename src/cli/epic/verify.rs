@@ -85,7 +85,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let mut rows = Vec::new();
     for task in &done {
         for criterion in &task.criteria {
-            let row = row(&on, task, criterion, &outcome.tests);
+            let row = row(root, &on, task, criterion, &outcome.tests)?;
             writeln!(out, "  {}  {}", row.criterion, row.result)?;
             for test in row.tests.iter().filter(|_| row.result == "red") {
                 writeln!(out, "    failed: {test}")?;
@@ -117,6 +117,13 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     };
     let reviewed = review::problem(&repository, &on, &code)?;
     let mut text = proof::write_by("epic", &proof);
+    text += &match outcome.problems.is_empty() {
+        true => "\n## Result\n\nverified\n".to_owned(),
+        false => format!(
+            "\n## Result\n\nnot verified: {}\n",
+            outcome.problems.join(", ")
+        ),
+    };
     text += &demo(
         &on,
         &config,
@@ -188,23 +195,37 @@ fn coverage_of(
     }))
 }
 
-fn row(on: &OnEpic, task: &Task, criterion: &Criterion, tests: &[TestResult]) -> Row {
+fn row(
+    root: &Path,
+    on: &OnEpic,
+    task: &Task,
+    criterion: &Criterion,
+    tests: &[TestResult],
+) -> Result<Row, DocumentError> {
     let id = criteria::id(on.epic.id, task.id, criterion.number);
     let label = criteria::label(on.epic.id, task.id, criterion);
     let (tests, result) = match criterion.proof {
-        ProofKind::Manual => (Vec::new(), "open"),
+        // The developer answered it when the task was finished.
+        ProofKind::Manual => {
+            let file = project_files::proof_file(&on.epic, task.id);
+            let proof = project_files::text(root, &file)?.unwrap_or_default();
+            match proof::result(&proof, &label) {
+                Some("yes") => (Vec::new(), "yes"),
+                _ => (Vec::new(), "open"),
+            }
+        }
         ProofKind::Task | ProofKind::Epic => match criteria::result(&id, tests) {
             criteria::Result::Green(tests) => (tests, "green"),
             criteria::Result::Red(tests) => (tests, "red"),
             criteria::Result::Empty => (Vec::new(), "empty"),
         },
     };
-    Row {
+    Ok(Row {
         criterion: label,
         shows: criterion.text.clone(),
         tests: tests.into_iter().map(ToOwned::to_owned).collect(),
         result: result.to_owned(),
-    }
+    })
 }
 
 /// The part of the proof that a person follows: how to start it, what was tried and what came
