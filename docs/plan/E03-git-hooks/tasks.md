@@ -62,7 +62,7 @@ Out of scope: the hooks of the agent (E07)
 Documents: a decision record, README (init), product document (14)
 
 ## T08 hooks-of-this-repository
-status: planned | issue: github#125 | branch: | pr: | depends: T07
+status: in_progress | issue: github#125 | branch: feature/E03-T08-hooks-of-this-repository | pr: | depends: T07
 Goal: The commits of devflow itself go through its hooks.
 - [ ] E03-T08-C1 [epic]: `devflow setup check` is green here and shows the hooks as switched on.
 - [ ] E03-T08-C2: A commit and a push of this repository run through the hooks in a trial, one that is accepted and one that is refused.

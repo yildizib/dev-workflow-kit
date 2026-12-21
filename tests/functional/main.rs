@@ -9,6 +9,7 @@ mod hook_secrets;
 mod hooks;
 mod init;
 mod init_existing;
+mod own_hooks;
 mod own_kit;
 mod program_copy;
 mod repository;
