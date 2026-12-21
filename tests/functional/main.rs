@@ -2,4 +2,5 @@
 
 mod cli;
 mod repository;
+mod setup;
 mod status;

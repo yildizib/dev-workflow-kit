@@ -1,5 +1,5 @@
 # The checks of this project: docs/devflow-product-plan.md, section 13.
-# Until devflow reads this file (E02), the commands are run by hand.
+# `devflow setup check` runs every command once.
 
 checks:
   format: cargo fmt --check

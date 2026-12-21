@@ -4,13 +4,13 @@ use std::fmt::{self, Write};
 use std::path::Path;
 
 use crate::adapters::git::{GitError, Repository};
-use crate::adapters::plan_files::{self, PlanFileError};
+use crate::adapters::project_files::{self, FileError};
 use crate::core::epic;
 
 #[derive(Debug)]
 pub enum StatusError {
     Git(GitError),
-    Plan(PlanFileError),
+    Plan(FileError),
     Text(fmt::Error),
 }
 
@@ -30,8 +30,8 @@ impl From<GitError> for StatusError {
     }
 }
 
-impl From<PlanFileError> for StatusError {
-    fn from(error: PlanFileError) -> Self {
+impl From<FileError> for StatusError {
+    fn from(error: FileError) -> Self {
         Self::Plan(error)
     }
 }
@@ -48,8 +48,8 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
     let branch = branch.as_deref().unwrap_or("none (detached HEAD)");
     let mut out = format!("Repository: {}\nBranch: {branch}\n", root.display());
 
-    let Some(plan) = plan_files::plan(&root)? else {
-        let file = plan_files::PLAN;
+    let Some(plan) = project_files::plan(&root)? else {
+        let file = project_files::PLAN;
         write!(
             out,
             "\nNo plan yet: {file} does not exist.\n\
@@ -69,7 +69,7 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
 
     for epic in epic::open(&plan) {
         writeln!(out, "\nTasks of {} {}", epic.id, epic.name)?;
-        match plan_files::tasks(&root, epic)? {
+        match project_files::tasks(&root, epic)? {
             Some(tasks) => {
                 let rows = tasks.iter().map(|task| {
                     let name = format!("{} {}", task.id, task.name);
@@ -80,7 +80,7 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
             None => writeln!(
                 out,
                 "  none yet: {} does not exist",
-                plan_files::tasks_file(epic)
+                project_files::tasks_file(epic)
             )?,
         }
     }
