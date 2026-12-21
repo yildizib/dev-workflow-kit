@@ -40,7 +40,7 @@ Out of scope: the agent hooks (E07)
 Documents: README (init)
 
 ## T05 init-existing-repository
-status: in_progress | issue: github#103 | branch: feature/E02-T05-init-existing-repository | pr: | depends: T04
+status: completed | issue: github#103 | branch: feature/E02-T05-init-existing-repository | pr: #110 (6fd047c) | depends: T04
 Goal: `devflow init` adds devflow to a project that already has code.
 - [ ] E02-T05-C1: It works on the branch `kit/devflow-install`, leaves the existing branches where they are, creates the missing permanent ones and names the pull request into `develop`.
 - [ ] E02-T05-C2: An existing `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line; devflow adds only its own part, between two marker lines where the file has them.
