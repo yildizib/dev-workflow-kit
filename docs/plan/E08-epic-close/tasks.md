@@ -23,12 +23,12 @@ Out of scope: the medium QA (T02)
 Documents: README (epic close)
 
 ## T02 epic-verify
-status: planned | issue: github#203 | branch: | pr: | depends: T01
+status: verified | issue: github#203 | branch: feature/E08-T02-epic-verify | pr: | depends: T01
 Goal: The medium QA runs on a frozen copy of the epic branch and leaves a proof with a demo.
-- [ ] E08-T02-C1: `devflow epic verify` runs every check command and the tests of all task criteria on a frozen copy of the epic branch, and a failed check is named.
-- [ ] E08-T02-C2: Every `[epic]` criterion must have turned green, and the coverage threshold holds on the code the epic changed.
-- [ ] E08-T02-C3: `proofs/epic.md` lists every criterion with its result and carries the fingerprint, and a demo part that says how to start it and what was tried.
-- [ ] E08-T02-C4: A red result names the failures so they can become tasks of the epic.
+- [x] E08-T02-C1: `devflow epic verify` runs every check command and the tests of all task criteria on a frozen copy of the epic branch, and a failed check is named.
+- [x] E08-T02-C2: Every `[epic]` criterion must have turned green, and the coverage threshold holds on the code the epic changed.
+- [x] E08-T02-C3: `proofs/epic.md` lists every criterion with its result and carries the fingerprint, and a demo part that says how to start it and what was tried.
+- [x] E08-T02-C4: A red result names the failures so they can become tasks of the epic.
 Out of scope: the acceptance (T03)
 Documents: README (epic close)
 

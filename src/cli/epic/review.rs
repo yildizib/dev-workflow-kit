@@ -19,7 +19,7 @@ pub enum Reading<'a> {
 }
 
 /// The epic that is checked out, when its tasks are all closed and nothing is left to clean.
-fn ready(repository: &Repository) -> Result<Result<OnEpic, String>, DocumentError> {
+pub(super) fn ready(repository: &Repository) -> Result<Result<OnEpic, String>, DocumentError> {
     let on = repository.branch.as_deref().unwrap_or_default();
     if OnEpic::open(repository)?.as_deref() != Some(on) {
         let message = "this is not the branch of the open epic. `devflow status` shows which epic \
@@ -55,7 +55,7 @@ fn ready(repository: &Repository) -> Result<Result<OnEpic, String>, DocumentErro
 }
 
 /// The file with the review of the epic.
-fn file(on: &OnEpic) -> String {
+pub(super) fn file(on: &OnEpic) -> String {
     format!(
         "{}/proofs/epic-review.md",
         project_files::epic_folder(&on.epic)
@@ -73,7 +73,7 @@ fn section(text: &str, heading: &str) -> Vec<String> {
 }
 
 /// The fingerprint of the code of the epic branch, when everything is committed.
-fn code(repository: &Repository) -> Result<Result<String, String>, DocumentError> {
+pub(super) fn code(repository: &Repository) -> Result<Result<String, String>, DocumentError> {
     match repository.commit_of("HEAD")? {
         Some(commit) if repository.uncommitted_code()?.is_empty() => {
             Ok(Ok(repository.fingerprint(&commit)?.to_string()))
@@ -181,4 +181,15 @@ pub fn record(dir: &Path, reading: Reading) -> Answer {
         ),
     };
     Ok(Ok(format!("Recorded in {file}.\n\n{next}\n")))
+}
+
+/// Why the epic is not reviewed for this code; `None` when it is.
+pub(super) fn problem(
+    repository: &Repository,
+    on: &OnEpic,
+    now: &str,
+) -> Result<Option<String>, DocumentError> {
+    let text = project_files::text(&repository.root, &file(on))?;
+    let review = text.as_deref().and_then(review::read);
+    Ok(rules::problem_of("epic", review.as_ref(), now, true))
 }

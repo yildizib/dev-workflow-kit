@@ -326,7 +326,12 @@ impl Repository {
     /// whether it is new. It stays in the git folder, so the next time only the changed files
     /// are written, and what the commands of the project left there is used again.
     pub fn copy_of(&self, content: &str) -> Result<(PathBuf, bool), GitError> {
-        let folder = self.own_folder()?.join("devflow/staged");
+        self.copy_in("staged", content)
+    }
+
+    /// The same in the folder `devflow/<name>`: each use has a copy of its own.
+    pub fn copy_in(&self, name: &str, content: &str) -> Result<(PathBuf, bool), GitError> {
+        let folder = self.own_folder()?.join("devflow").join(name);
         let is_new = !folder.join(".git").exists();
         if is_new {
             match fs::remove_dir_all(&folder) {

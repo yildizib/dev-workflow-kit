@@ -75,6 +75,7 @@ Commands:
   epic review clean
   epic review finding open|fixed|debt <what>
                 Write the review of the epic into its review proof
+  epic verify   Run the checks on a frozen copy of the epic and write the proof of the epic
   task review   Show what a review of the task has to read
   task review clean
   task review finding open|fixed|debt <what>
@@ -159,7 +160,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut rest = rest;
     let seconds = match command.as_str() {
         "setup" => "check or claude",
-        "epic" => "start, check, update or review",
+        "epic" => "start, check, update, review or verify",
         "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
         "product" => "start or check",
@@ -203,6 +204,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "epic check"
             | "epic update"
             | "epic review"
+            | "epic verify"
             | "task start"
             | "task block"
             | "task unblock"
@@ -512,6 +514,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "epic verify" => match epic::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
         "task verify" => match task::verify(&std::env::current_dir()?, out) {
             Ok(Ok(exit)) => return Ok(exit),
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),

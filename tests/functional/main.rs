@@ -8,6 +8,7 @@ mod epic_issue;
 mod epic_review;
 mod epic_start;
 mod epic_update;
+mod epic_verify;
 mod fingerprint;
 mod hook_branches;
 mod hook_bypass;

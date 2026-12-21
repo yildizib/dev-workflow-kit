@@ -617,7 +617,7 @@ fn devflow(rest: &[&str]) -> Step {
             found.rights = vec![Right::GitPush, Right::IssueOpen, Right::IssueClose]
         }
         ("task", Some("verify" | "review" | "block" | "unblock" | "next"))
-        | ("epic", Some("check" | "update" | "review"))
+        | ("epic", Some("check" | "update" | "review" | "verify"))
         | ("sync", Some("status"))
         | ("rights", Some("show"))
         | ("session", Some("start" | "stop"))

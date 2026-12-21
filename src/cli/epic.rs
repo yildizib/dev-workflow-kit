@@ -4,6 +4,7 @@ mod issue;
 mod review;
 mod start;
 mod update;
+mod verify;
 
 use std::io::Write;
 use std::path::Path;
@@ -22,6 +23,7 @@ use crate::formats::plan::Epic;
 pub use review::{Reading, record as record_review, show as show_review};
 pub use start::{approve, start};
 pub use update::update;
+pub use verify::verify;
 
 /// Reports every mistake in the documents of the open epic in one run.
 pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, DocumentError> {

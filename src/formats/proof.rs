@@ -26,8 +26,13 @@ pub struct Row {
 }
 
 pub fn write(proof: &Proof) -> String {
+    write_by("task", proof)
+}
+
+/// The proof as `devflow <kind> verify` writes it: `task` or `epic`.
+pub fn write_by(kind: &str, proof: &Proof) -> String {
     let mut text = format!(
-        "# {}: proof\n\nWritten by `devflow task verify` on {}. It is never edited by hand.\n\n\
+        "# {}: proof\n\nWritten by `devflow {kind} verify` on {}. It is never edited by hand.\n\n\
          {FINGERPRINT} {}\n\n## Criteria\n\n\
          | Criterion | What it shows | Tests | Result |\n|---|---|---|---|\n",
         proof.title, proof.date, proof.fingerprint
