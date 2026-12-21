@@ -1,7 +1,7 @@
 ---
 id: E14
 title: Quick layer checks only what changed
-status: in_progress
+status: completed
 issue: 49
 ---
 ## Goal
