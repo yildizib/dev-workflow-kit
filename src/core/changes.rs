@@ -1,6 +1,7 @@
 //! What differs between two plans, and whether the difference is written down (product document,
 //! 6.7).
 
+use super::entries::{self, Entry};
 use crate::formats::document;
 use crate::formats::plan::{self, Epic, Plan, Release};
 use crate::formats::terms::{EpicId, Mistake, Status};
@@ -200,17 +201,14 @@ fn difference(field: &str, old: &str, new: &str) -> Option<String> {
 
 /// The epics that wait for `id`, also through another one, in the order of the plan.
 fn waiting(plan: &Plan, id: EpicId) -> Vec<EpicId> {
-    let mut found = vec![id];
-    loop {
-        let next = epics(plan).map(|(epic, _)| epic).find(|epic| {
-            !found.contains(&epic.id) && epic.depends.iter().any(|id| found.contains(id))
-        });
-        let Some(next) = next else { break };
-        found.push(next.id);
-    }
-    let all = epics(plan).map(|(epic, _)| epic.id);
-    all.filter(|other| *other != id && found.contains(other))
-        .collect()
+    let entries: Vec<_> = epics(plan)
+        .map(|(epic, _)| Entry {
+            id: epic.id,
+            line: epic.line,
+            depends: &epic.depends,
+        })
+        .collect();
+    entries::waiting(&entries, id)
 }
 
 /// `none`, or the IDs as the plan writes them.

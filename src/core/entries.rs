@@ -62,6 +62,19 @@ pub fn repeated(names: impl Iterator<Item = (usize, String)>, place: &str) -> Ve
     mistakes
 }
 
+/// The entries that wait for `id`, also through another one, in their order.
+pub fn waiting<Id: Copy + Eq>(entries: &[Entry<Id>], id: Id) -> Vec<Id> {
+    let mut found = vec![id];
+    while let Some(next) = entries.iter().find(|entry| {
+        !found.contains(&entry.id) && entry.depends.iter().any(|id| found.contains(id))
+    }) {
+        found.push(next.id);
+    }
+    let all = entries.iter().map(|entry| entry.id);
+    all.filter(|other| *other != id && found.contains(other))
+        .collect()
+}
+
 fn find<'a, 'b, Id: Copy + Eq>(entries: &'a [Entry<'b, Id>], id: Id) -> Option<&'a Entry<'b, Id>> {
     entries.iter().find(|entry| entry.id == id)
 }

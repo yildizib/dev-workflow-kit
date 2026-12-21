@@ -1,8 +1,7 @@
 //! The rules of the tasks of an epic that no single line shows.
 
-use super::criteria;
 use super::entries::{self, Entry};
-use crate::formats::tasks::{self, Criterion, ProofKind, Task, TaskId};
+use crate::formats::tasks::{self, Task, TaskId};
 use crate::formats::terms::{EpicId, Mistake, Status};
 
 /// Everything that is wrong in the text of the `tasks.md` of `epic`, in the order of its lines.
@@ -141,56 +140,6 @@ pub fn can_start(
         ));
     }
     Ok(())
-}
-
-/// The criteria of started tasks that are not as the developer approved them. A tick is no
-/// change; it says only that the criterion is proven.
-pub fn unlocked(epic: EpicId, approved: &[Task], now: &[Task]) -> Vec<Mistake> {
-    let mut mistakes = Vec::new();
-    for old in approved {
-        let Some(new) = now.iter().find(|task| task.id == old.id) else {
-            mistakes.push((1, format!("task {} was approved and is gone", old.id)));
-            continue;
-        };
-        if new.status == Status::Planned {
-            continue;
-        }
-        let name = |criterion: &Criterion| criteria::id(epic, old.id, criterion.number);
-        for before in &old.criteria {
-            let after = new.criteria.iter().find(|c| c.number == before.number);
-            let (line, what) = match after {
-                None => (new.line, "was removed".to_owned()),
-                Some(after) if after.proof != before.proof => (
-                    after.line,
-                    format!("was {} and is {}", mark(before.proof), mark(after.proof)),
-                ),
-                Some(after) if after.text != before.text => {
-                    (after.line, format!("said '{}'", before.text))
-                }
-                Some(_) => continue,
-            };
-            mistakes.push((line, format!("criterion {} {what}", name(before))));
-        }
-        for after in &new.criteria {
-            if !old.criteria.iter().any(|c| c.number == after.number) {
-                let message = format!("criterion {} is new", name(after));
-                mistakes.push((after.line, message));
-            }
-        }
-    }
-    for (_, message) in &mut mistakes {
-        *message += "; the criteria of a started task change only with the approval of the \
-                     developer";
-    }
-    mistakes
-}
-
-const fn mark(proof: ProofKind) -> &'static str {
-    match proof {
-        ProofKind::Task => "without a mark",
-        ProofKind::Epic => "[epic]",
-        ProofKind::Manual => "[manual]",
-    }
 }
 
 #[cfg(test)]
@@ -405,60 +354,5 @@ what is this
         assert_eq!(next(&text.replace("planned", "cancelled"), &[]), "close");
         let stuck = task("T01", "cancelled", "none", "") + &task("T02", "planned", "T01", "");
         assert!(next(&stuck, &[]).contains("E03-T02 depends on"));
-    }
-
-    #[test]
-    fn e05_t05_c2_every_change_of_a_locked_criterion_is_found() {
-        let criteria = "- [ ] E03-T01-C1: a\n- [ ] E03-T01-C2 [epic]: b\n";
-        let approved = task("T01", "planned", "none", criteria);
-        let found = |status: &str, criteria: &str| {
-            let now = task("T01", status, "none", criteria);
-            unlocked("E03".parse().unwrap(), &read(&approved), &read(&now))
-        };
-        assert_eq!(found("in_progress", criteria), []);
-        assert_eq!(found("in_progress", &criteria.replace("[ ]", "[x]")), []);
-        for (from, to, line, what) in [
-            (": a", ": less", 3, "E03-T01-C1 said 'a'"),
-            (
-                "C1:",
-                "C1 [manual]:",
-                3,
-                "E03-T01-C1 was without a mark and is [manual]",
-            ),
-            (
-                " [epic]",
-                "",
-                4,
-                "E03-T01-C2 was [epic] and is without a mark",
-            ),
-            ("- [ ] E03-T01-C1: a\n", "", 1, "E03-T01-C1 was removed"),
-            (
-                ": b\n",
-                ": b\n- [ ] E03-T01-C3: c\n",
-                5,
-                "E03-T01-C3 is new",
-            ),
-        ] {
-            let changed = criteria.replace(from, to);
-            for status in [
-                "in_progress",
-                "blocked",
-                "verified",
-                "completed",
-                "cancelled",
-            ] {
-                let mistakes = found(status, &changed);
-                assert_eq!(mistakes.len(), 1, "{mistakes:?}");
-                assert_eq!(mistakes[0].0, line, "{mistakes:?}");
-                assert!(mistakes[0].1.contains(what), "{mistakes:?}");
-            }
-            // The lock begins with the start.
-            assert_eq!(found("planned", &changed), []);
-        }
-        let gone = unlocked("E03".parse().unwrap(), &read(&approved), &[]);
-        assert!(
-            gone[0].1.contains("T01 was approved and is gone"),
-            "{gone:?}"
-        );
     }
 }
