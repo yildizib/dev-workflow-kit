@@ -31,7 +31,7 @@ Commands:
                 Show the staged changes to read them, and record the result
   secrets allow <finding> <reason>
                 Release a false alarm; only the developer can
-  hook <name>   Check a commit; the git hooks of the project call it
+  hook <name>   Check a commit or a push; the git hooks of the project call it
   --version     Show the version
 ";
 
@@ -90,7 +90,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let seconds = match command.as_str() {
         "setup" => "check",
         "secrets" => "scan, review or allow",
-        "hook" => "pre-commit or commit-msg",
+        "hook" => "pre-commit, commit-msg or pre-push",
         _ => "",
     };
     if !seconds.is_empty() {
@@ -115,6 +115,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "secrets allow"
             | "hook pre-commit"
             | "hook commit-msg"
+            | "hook pre-push"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
@@ -123,7 +124,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         // git names the file with the message.
         "hook commit-msg" => 1,
         "secrets review" => 3,
-        "secrets allow" => 2,
+        // The remote, by its name and its address.
+        "secrets allow" | "hook pre-push" => 2,
         _ => 0,
     };
     if let Some(extra) = rest.get(takes) {
@@ -153,6 +155,16 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             }
         }
         "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
+        "hook pre-push" => {
+            let Some(remote) = rest.first() else {
+                return wrong_use(err, "'hook pre-push' needs the name of the remote");
+            };
+            let dir = std::env::current_dir()?;
+            let pushed = io::read_to_string(io::stdin().lock())?;
+            // git leaves its own output free for programs that read it.
+            let result = hook::pre_push(&dir, &remote.to_string_lossy(), &pushed, err);
+            return hooked(result, err);
+        }
         "hook commit-msg" => {
             let Some(file) = rest.first() else {
                 return wrong_use(err, "'hook commit-msg' needs the file with the message");

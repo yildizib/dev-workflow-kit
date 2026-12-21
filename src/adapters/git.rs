@@ -16,6 +16,16 @@ pub struct Repository {
     pub branch: Option<String>,
 }
 
+/// One content of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blob {
+    /// The commit that brings it; `None` when it is only staged.
+    pub commit: Option<String>,
+    /// From the root of the repository.
+    pub file: PathBuf,
+    id: String,
+}
+
 #[derive(Debug)]
 pub enum GitError {
     NotStarted(io::Error),
@@ -128,9 +138,8 @@ impl Repository {
         Ok(names(&answer(&self.root, &args)?))
     }
 
-    /// Calls `each` with every staged file and its staged content. A deleted one has none, and
-    /// the content of a submodule lies in another repository.
-    pub fn each_staged(&self, mut each: impl FnMut(&Path, &[u8])) -> Result<(), GitError> {
+    /// Every staged file with its content.
+    pub fn staged_blobs(&self) -> Result<Vec<Blob>, GitError> {
         let args = [
             "diff",
             "--cached",
@@ -139,22 +148,69 @@ impl Repository {
             "--no-abbrev",
             "--no-renames",
             "--no-relative",
-            "--diff-filter=ACMT",
-            "--ignore-submodules=all",
         ];
-        let staged = answer(&self.root, &args)?;
-        // `:<old mode> <new mode> <old id> <new id> <status>`, and then the name.
-        let mut fields = staged.split(|byte| *byte == 0);
-        let mut files = Vec::new();
-        while let (Some(entry), Some(name)) = (fields.next(), fields.next()) {
-            let entry = String::from_utf8_lossy(entry);
-            let id = entry.split(' ').nth(3).unwrap_or_default().to_owned();
-            files.push((PathBuf::from(OsString::from_vec(name.to_vec())), id));
-        }
-        if files.is_empty() {
+        Ok(blobs(&answer(&self.root, &args)?))
+    }
+
+    /// Every file that the commits up to `commit` bring and that `remote` does not have yet, as
+    /// the last fetch saw it. Without a name it is every remote. `known` is a commit that the
+    /// remote has for sure. A merge brings only what none of its parents had.
+    pub fn new_blobs(
+        &self,
+        commit: &str,
+        remote: Option<&str>,
+        known: Option<&str>,
+    ) -> Result<Vec<Blob>, GitError> {
+        let remotes = match remote {
+            Some(name) => format!("--remotes={name}"),
+            None => "--remotes".to_owned(),
+        };
+        let mut args = vec![
+            "-c",
+            "log.showRoot=true",
+            "-c",
+            "log.showSignature=false",
+            "log",
+            "--format=%H",
+            "--raw",
+            "-z",
+            "-c",
+            "--no-abbrev",
+            "--no-renames",
+            "--no-relative",
+            commit,
+            "--not",
+            &remotes,
+        ];
+        args.extend(known);
+        args.push("--");
+        Ok(blobs(&answer(&self.root, &args)?))
+    }
+
+    /// Whether the commit is here; a remote can name one that was never fetched.
+    pub fn has(&self, commit: &str) -> Result<bool, GitError> {
+        self.holds(commit, "")
+    }
+
+    /// Every file that differs between two commits.
+    pub fn changed(&self, from: &str, to: &str) -> Result<Vec<PathBuf>, GitError> {
+        let args = [
+            "diff-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            from,
+            to,
+        ];
+        Ok(names(&answer(&self.root, &args)?))
+    }
+
+    /// Calls `each` with every blob and its content.
+    pub fn read(&self, blobs: &[Blob], mut each: impl FnMut(&Blob, &[u8])) -> Result<(), GitError> {
+        if blobs.is_empty() {
             return Ok(());
         }
-
         let args = ["cat-file", "--batch"];
         let mut child = command(&self.root, &args)
             .stdin(Stdio::piped())
@@ -165,11 +221,11 @@ impl Repository {
         let mut result = Ok(());
         if let (Some(mut ask), Some(answers)) = (child.stdin.take(), child.stdout.take()) {
             let mut answers = BufReader::new(answers);
-            for (file, id) in &files {
-                match object(&mut ask, &mut answers, id) {
-                    Ok(content) => each(file, &content),
+            for blob in blobs {
+                match object(&mut ask, &mut answers, &blob.id) {
+                    Ok(content) => each(blob, &content),
                     Err(error) => {
-                        let file = file.clone();
+                        let file = blob.file.clone();
                         result = Err(GitError::Unreadable { file, error });
                         break;
                     }
@@ -200,13 +256,13 @@ impl Repository {
         answer(&self.root, &args)
     }
 
-    /// The staged text of one file, from the root of the repository.
-    pub fn staged_file(&self, path: &str) -> Result<Option<String>, GitError> {
-        // Without a commit before the colon git looks among the staged files.
-        if !self.holds("", path)? {
+    /// The text of one file in a commit, or among the staged files when `commit` is empty.
+    pub fn file_in(&self, commit: &str, path: &str) -> Result<Option<String>, GitError> {
+        if !self.holds(commit, path)? {
             return Ok(None);
         }
-        let text = answer(&self.root, &["cat-file", "blob", &format!(":{path}")])?;
+        let name = format!("{commit}:{path}");
+        let text = answer(&self.root, &["cat-file", "blob", &name])?;
         Ok(Some(String::from_utf8_lossy(&text).into_owned()))
     }
 
@@ -233,11 +289,17 @@ impl Repository {
         Ok(answer(&self.root, &args)?.is_empty())
     }
 
-    /// Brings the staged files into a working copy of their own, and gives its folder and
+    /// The ID of the whole content of a commit, comparable with `staged_content`.
+    pub fn content(&self, commit: &str) -> Result<String, GitError> {
+        let name = format!("{commit}^{{tree}}");
+        let tree = answer(&self.root, &["rev-parse", "--verify", &name])?;
+        Ok(String::from_utf8_lossy(&without_line_end(tree)).into_owned())
+    }
+
+    /// Brings a whole content into a working copy of its own, and gives its folder and
     /// whether it is new. It stays in the git folder, so the next time only the changed files
     /// are written, and what the commands of the project left there is used again.
-    pub fn staged_copy(&self) -> Result<(PathBuf, bool), GitError> {
-        let tree = self.staged_content()?;
+    pub fn copy_of(&self, content: &str) -> Result<(PathBuf, bool), GitError> {
         let folder = self.own_folder()?.join("devflow/staged");
         let is_new = !folder.join(".git").exists();
         if is_new {
@@ -263,7 +325,7 @@ impl Repository {
             command.arg(&folder).env_remove("GIT_INDEX_FILE");
             succeed(command, &["worktree", "add"])?;
         }
-        let args = ["read-tree", "--reset", "-u", &tree];
+        let args = ["read-tree", "--reset", "-u", content];
         let mut command = command(&folder, &args);
         for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
             command.env_remove(name);
@@ -478,6 +540,40 @@ pub fn hash_of(dir: &Path, file: &Path) -> Result<String, GitError> {
     command.arg(file);
     let output = succeed(command, &["hash-object"])?;
     Ok(String::from_utf8_lossy(&without_line_end(output)).into_owned())
+}
+
+/// Reads the raw output of `git diff` or `git log`. Deleted files have no content, and the
+/// content of a submodule lies in another repository.
+fn blobs(raw: &[u8]) -> Vec<Blob> {
+    let mut blobs = Vec::new();
+    let mut commit = None;
+    let mut fields = raw.split(|byte| *byte == 0);
+    while let Some(field) = fields.next() {
+        let field = String::from_utf8_lossy(field);
+        let field = field.trim_start_matches('\n');
+        if !field.starts_with(':') {
+            if !field.is_empty() {
+                commit = Some(field.to_owned());
+            }
+            continue;
+        }
+        // One colon, mode and ID for each version before, then the mode and the ID of the new
+        // one, and the status. The modes come first. The name is the next field.
+        let Some(name) = fields.next() else { break };
+        let before = field.chars().take_while(|char| *char == ':').count();
+        let parts: Vec<_> = field.split(' ').collect();
+        let (Some(mode), Some(id)) = (parts.get(before), parts.get(2 * before + 1)) else {
+            continue;
+        };
+        if *mode != "160000" && id.contains(|digit| digit != '0') {
+            blobs.push(Blob {
+                commit: commit.clone(),
+                file: PathBuf::from(OsString::from_vec(name.to_vec())),
+                id: (*id).to_owned(),
+            });
+        }
+    }
+    blobs
 }
 
 /// Asks a running `git cat-file --batch` for one object.

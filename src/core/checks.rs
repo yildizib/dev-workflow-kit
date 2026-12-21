@@ -23,14 +23,16 @@ pub fn settings(config: &Config) -> impl Iterator<Item = (Check, Setting<'_>)> {
         .map(|check| (check, setting(config, check)))
 }
 
-/// The quick checks that run before every commit, in their order.
-pub fn of_a_commit(config: &Config) -> impl Iterator<Item = (Check, Setting<'_>)> {
-    settings(config).filter(|(check, _)| {
-        matches!(
-            check,
-            Check::Format | Check::Lint | Check::UnusedImports | Check::Compile
-        )
-    })
+/// Whether a check is quick enough for every commit.
+pub fn of_a_commit(check: Check) -> bool {
+    use Check::{Compile, Format, Lint, UnusedImports};
+    matches!(check, Format | Lint | UnusedImports | Compile)
+}
+
+/// Whether a check belongs to a task. The slow ones run for the whole epic.
+pub fn of_a_task(check: Check) -> bool {
+    use Check::{Architecture, Build, Tests};
+    of_a_commit(check) || matches!(check, Build | Tests | Architecture)
 }
 
 /// Whether a file, seen from the root of the repository, counts for the fingerprint

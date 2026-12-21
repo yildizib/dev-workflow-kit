@@ -1,6 +1,7 @@
 //! `devflow hook <event>`: what the git hooks of a project call.
 
-mod commit_checks;
+mod checks;
+mod pre_push;
 
 use std::fmt;
 use std::fs;
@@ -14,6 +15,8 @@ use crate::adapters::project_files::FileError;
 use crate::core::commit::{self, Content};
 use crate::core::kit::{CONFIG, WORK};
 use crate::core::message;
+
+pub use pre_push::pre_push;
 
 /// `pre-commit`: gives the reasons why the staged files must not be committed.
 pub fn pre_commit(dir: &Path, out: &mut dyn Write) -> Result<Vec<String>, HookError> {
@@ -35,7 +38,7 @@ pub fn pre_commit(dir: &Path, out: &mut dyn Write) -> Result<Vec<String>, HookEr
     }
     // What is refused anyway needs no slow check.
     if reasons.is_empty() {
-        reasons = commit_checks::run(&repository, &staged, out)?;
+        reasons = checks::of_a_commit(&repository, &staged, out)?;
     }
     Ok(reasons)
 }
@@ -97,6 +100,8 @@ pub enum HookError {
         error: io::Error,
     },
     Text(fmt::Error),
+    /// What git says about a push.
+    Push(String),
 }
 
 impl fmt::Display for HookError {
@@ -107,8 +112,7 @@ impl fmt::Display for HookError {
             Self::Secrets(error) => error.fmt(f),
             Self::NoConfiguration => write!(
                 f,
-                "{CONFIG} is not among the staged files of this branch, so nobody knows how to \
-                 check the code. `git checkout HEAD -- {CONFIG}` brings it back; without one, \
+                "{CONFIG} is not in what is checked, so nobody knows how to check the code. `git checkout HEAD -- {CONFIG}` brings it back; without one, \
                  run `devflow init`."
             ),
             Self::NotRun { command, error } => write!(f, "`{command}` could not be run: {error}"),
@@ -117,6 +121,7 @@ impl fmt::Display for HookError {
                 write!(f, "{} could not be read: {error}", file.display())
             }
             Self::Text(error) => error.fmt(f),
+            Self::Push(line) => write!(f, "git described the push in an unknown way: '{line}'"),
         }
     }
 }

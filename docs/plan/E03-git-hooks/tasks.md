@@ -44,7 +44,7 @@ Out of scope: the rights of the agent (E07)
 Documents: README (secrets)
 
 ## T06 push-checks
-status: planned | issue: github#123 | branch: | pr: | depends: T03, T04
+status: in_progress | issue: github#123 | branch: feature/E03-T06-push-checks | pr: | depends: T03, T04
 Goal: `devflow hook pre-push` checks what fits the branch.
 - [ ] E03-T06-C1: A push to `main`, `develop` or `gh-pages` is refused, whatever branch is checked out; the first push that creates them on the remote is accepted.
 - [ ] E03-T06-C2: On a task or fix branch the checks and tests of a task run, and a failed one stops the push; on `docs/`, `pages/` and `kit/` branches the secret scan runs, and a clean one lets the push through for its pull request.

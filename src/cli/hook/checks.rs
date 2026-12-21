@@ -1,4 +1,4 @@
-//! The quick checks of a commit. They see exactly what is staged.
+//! The checks of a commit and of a push. They see exactly what is committed or pushed.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -11,13 +11,13 @@ use crate::adapters::shell;
 use crate::cli::show;
 use crate::core::checks::{self, Setting};
 use crate::core::kit::CONFIG;
-use crate::formats::config::Config;
+use crate::formats::config::{Check, Config};
 
 /// How much text the names of the files may be. The system limits the arguments of a command.
 const LONGEST_LIST: usize = 100_000;
 
-/// Gives the reasons why the staged files must not be committed.
-pub fn run(
+/// The quick checks of what is staged. Gives the reasons why it must not be committed.
+pub fn of_a_commit(
     repository: &Repository,
     staged: &[PathBuf],
     out: &mut dyn Write,
@@ -28,14 +28,54 @@ pub fn run(
     {
         return Ok(Vec::new());
     }
+    let content = repository.staged_content()?;
+    let is_here = repository.is_as_staged()?;
+    let kind = Kind {
+        checks: checks::of_a_commit,
+        then: "stage it with `git add` and commit again",
+    };
+    run(repository, &content, is_here, &kind, staged, out)
+}
+
+/// The checks and tests of a task, for a commit that is pushed.
+pub fn of_a_push(
+    repository: &Repository,
+    commit: &str,
+    out: &mut dyn Write,
+) -> Result<Vec<String>, HookError> {
+    let content = repository.content(commit)?;
+    let is_here = repository.staged_content()? == content && repository.is_as_staged()?;
+    let kind = Kind {
+        checks: checks::of_a_task,
+        then: "commit it and push again",
+    };
+    run(repository, &content, is_here, &kind, &[], out)
+}
+
+/// What the two hooks do differently.
+struct Kind {
+    checks: fn(Check) -> bool,
+    /// What the developer does after the correction.
+    then: &'static str,
+}
+
+/// Runs the checks on exactly this content: in the working copy when it `is_here`, otherwise in
+/// a copy.
+fn run(
+    repository: &Repository,
+    content: &str,
+    is_here: bool,
+    kind: &Kind,
+    files: &[PathBuf],
+    out: &mut dyn Write,
+) -> Result<Vec<String>, HookError> {
     let mut folder = repository.root.clone();
     let mut is_new = false;
-    let is_copy = !repository.is_as_staged()?;
-    if is_copy {
-        (folder, is_new) = repository.staged_copy()?;
+    if !is_here {
+        (folder, is_new) = repository.copy_of(content)?;
         writeln!(
             out,
-            "devflow: other changes are not staged, so the staged files are checked in {}",
+            "devflow: your files hold other changes too, so the checks run in {}",
             folder.display()
         )?;
     }
@@ -43,7 +83,8 @@ pub fn run(
     let mut run = Run {
         folder: &folder,
         config: &config,
-        files: arguments(&folder, staged),
+        kind,
+        files: arguments(&folder, files),
         out,
     };
     if is_new && !run.setup()? {
@@ -53,7 +94,7 @@ pub fn run(
     }
     let mut reasons = run.checks()?;
     // The copy can be from before a change of the dependencies.
-    if !reasons.is_empty() && is_copy && !is_new && config.setup.is_some() && run.setup()? {
+    if !reasons.is_empty() && !is_here && !is_new && config.setup.is_some() && run.setup()? {
         reasons = run.checks()?;
     }
     Ok(reasons)
@@ -82,6 +123,7 @@ fn arguments(folder: &Path, staged: &[PathBuf]) -> Vec<OsString> {
 struct Run<'a> {
     folder: &'a Path,
     config: &'a Config,
+    kind: &'a Kind,
     files: Vec<OsString>,
     out: &'a mut dyn Write,
 }
@@ -99,7 +141,10 @@ impl Run<'_> {
         let config = self.config;
         let files = std::mem::take(&mut self.files);
         let (mut failed, mut without) = (Vec::new(), Vec::new());
-        for (check, setting) in checks::of_a_commit(config) {
+        for (check, setting) in checks::settings(config) {
+            if !(self.kind.checks)(check) {
+                continue;
+            }
             let name = check.name();
             match setting {
                 Setting::Command(command) => {
@@ -115,15 +160,17 @@ impl Run<'_> {
         let mut reasons = Vec::new();
         if !failed.is_empty() {
             reasons.push(format!(
-                "failed: {}. Correct it, stage the change with `git add` and commit again.",
-                failed.join(", ")
+                "failed: {}. Correct it, {}.",
+                failed.join(", "),
+                self.kind.then
             ));
         }
         if !without.is_empty() {
             reasons.push(format!(
                 "no command for: {}. Name one under 'checks' in {CONFIG}, or give the reason \
-                 under 'not_applicable', and stage the file too.",
-                without.join(", ")
+                 under 'not_applicable'. Then {}.",
+                without.join(", "),
+                self.kind.then
             ));
         }
         Ok(reasons)

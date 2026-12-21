@@ -125,6 +125,17 @@ And a commit whose code does not pass the quick checks: `format`, `lint`, `unuse
 
 And on every branch a commit in which `devflow secrets scan` finds something, or which the AI agent has not read itself (below).
 
+Before a push the name of the branch on the remote decides:
+
+| Branch | What a push needs |
+|---|---|
+| `main`, `develop`, `gh-pages` | Refused, also a forced one and a deletion. Only the first push, which creates the branch on the remote, is accepted, without any check. |
+| `feature/`, `hotfix/` | The secret scan, and `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`. They see the pushed commit, not the files in your folder. They do not run again when only documents changed since the last push. |
+| `docs/`, `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
+| Any other name | Refused, with the command that renames the branch. |
+
+The scan reads every new commit, not only the last one: a secret that a later commit took out is still in the history. Tags and the deletion of other branches pass.
+
 ### Secrets
 
 `devflow secrets scan` reads the whole staged content of every file that is part of the commit, code and documents alike. It looks for:
