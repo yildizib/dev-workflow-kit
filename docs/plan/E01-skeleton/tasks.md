@@ -19,7 +19,7 @@ Out of scope: reading the configuration (E02), the secret scan (E03)
 Documents: `AGENTS.md` (how to test)
 
 ## T03 agent-mark-spike
-status: in_progress | issue: github#86 | branch: feature/E01-T03-agent-mark-spike | pr: | depends: T01
+status: completed | issue: github#86 | branch: feature/E01-T03-agent-mark-spike | pr: #91 (5c2df55) | depends: T01
 Goal: We know how the agent's commands are marked and where the model name comes from.
 - [ ] E01-T03-C1 [manual]: Decision record 0007 answers, from a trial with Claude Code: how a command of the agent is marked, how `git commit` inside it sees the mark, where the model name comes from, and what happens when it is unknown.
 Out of scope: the adapter itself (E07)
