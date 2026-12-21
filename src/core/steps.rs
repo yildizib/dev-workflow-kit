@@ -2,6 +2,7 @@
 //! 10). Every layer asks these functions, so they cannot decide differently. A command that
 //! cannot be taken apart is never allowed.
 
+use super::edits;
 use super::rights::{Right, Rights};
 
 /// What the hook answers.
@@ -52,8 +53,8 @@ struct Step {
 
 /// Decides for a whole command line: the most careful answer of its parts counts.
 pub fn decide(command: &str, context: &Context<'_>) -> Decision {
-    let segments = match split(command) {
-        Ok(segments) => segments,
+    let (segments, targets) = match split(command) {
+        Ok(parsed) => parsed,
         Err(why) => {
             return Decision::Ask(format!(
                 "the command cannot be taken apart ({why}), so it is asked."
@@ -64,11 +65,44 @@ pub fn decide(command: &str, context: &Context<'_>) -> Decision {
         return Decision::Allow;
     }
     let mut answer = Decision::Allow;
-    for words in &segments {
-        let step = classify(words, context);
-        answer = worse(answer, decide_step(&step, context));
+    // The branch that is checked out, as the commands of this line go on changing it.
+    let mut branch: Option<String> = context.branch.map(str::to_owned);
+    for segment in &segments {
+        let here = Context {
+            rights: context.rights,
+            branch: branch.as_deref(),
+            pull_request_base: context.pull_request_base,
+            proof: context.proof,
+        };
+        let step = classify(segment, &here);
+        answer = worse(answer, decide_step(&step, &here));
+        if let Some(next) = branch_after(&segment.words) {
+            branch = next;
+        }
+    }
+    for target in &targets {
+        answer = worse(answer, edits::redirect(target));
     }
     answer
+}
+
+/// The branch that a `git switch` or `git checkout` leads to: `Some(None)` for one that is not
+/// known, `None` when the command changes nothing.
+fn branch_after(words: &[String]) -> Option<Option<String>> {
+    let first = words.first()?;
+    if program(first) != "git" {
+        return None;
+    }
+    let rest: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+    let (Some(sub), args) = subcommand(&rest) else {
+        return None;
+    };
+    if !["switch", "checkout"].contains(&sub) || args.contains(&"--") {
+        return None;
+    }
+    // `-b` and `-c` make a branch, which is no permanent one; otherwise the named one is entered.
+    let named = args.iter().copied().find(|arg| !arg.starts_with('-'));
+    named.map(|name| Some(name.to_owned()))
 }
 
 /// A refusal beats a question, and a question beats a pass.
@@ -120,8 +154,9 @@ type Apart = &'static str;
 
 /// The simple commands of a command line, each as its words. Quotes are taken off, redirections
 /// and assignments in front are dropped.
-fn split(command: &str) -> Result<Vec<Vec<String>>, Apart> {
+fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
     let mut segments: Vec<Vec<String>> = Vec::new();
+    let mut targets: Vec<String> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut has_word = false;
@@ -221,15 +256,20 @@ fn split(command: &str) -> Result<Vec<Vec<String>>, Apart> {
                     chars.next();
                 }
                 let mut quote = None;
+                let mut target = String::new();
                 while let Some(&d) = chars.peek() {
                     match (quote, d) {
                         (None, ' ' | '\t' | '\n' | ';' | '&' | '|') => break,
                         (None, '\'' | '"') => quote = Some(d),
                         (Some(q), d) if d == q => quote = None,
                         (_, '$' | '`') => return Err("a redirection expands something"),
-                        _ => {}
+                        _ => target.push(d),
                     }
                     chars.next();
+                }
+                // Only what is written to counts; what is read changes nothing.
+                if c == '>' && !target.is_empty() {
+                    targets.push(target);
                 }
             }
             other => {
@@ -241,23 +281,38 @@ fn split(command: &str) -> Result<Vec<Vec<String>>, Apart> {
     end_word(&mut words, &mut word, &mut has_word);
     segments.push(words);
     segments.retain(|segment| !segment.is_empty());
-    segments.into_iter().map(strip_wrappers).collect()
+    let parsed: Result<Vec<Segment>, Apart> = segments.into_iter().map(strip_wrappers).collect();
+    Ok((parsed?, targets))
+}
+
+/// One simple command: what it sets in the environment, and its words.
+#[derive(Debug, Default)]
+struct Segment {
+    /// The names of the variables that stand in front of the program.
+    env: Vec<String>,
+    words: Vec<String>,
 }
 
 /// Takes away the assignments in front and the programs that only start another one.
-fn strip_wrappers(mut words: Vec<String>) -> Result<Vec<String>, Apart> {
+fn strip_wrappers(mut words: Vec<String>) -> Result<Segment, Apart> {
+    let mut env = Vec::new();
     loop {
         let Some(first) = words.first() else {
-            return Ok(words);
+            return Ok(Segment { env, words });
         };
-        let is_assignment = first.split_once('=').is_some_and(|(name, _)| {
+        let assigned = first.split_once('=').map(|(name, _)| name).filter(|name| {
             !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         });
-        if is_assignment || ["rtk", "time", "nohup", "command"].contains(&first.as_str()) {
+        if let Some(name) = assigned {
+            env.push(name.to_owned());
             words.remove(0);
             continue;
         }
-        return Ok(words);
+        if ["rtk", "time", "nohup", "command"].contains(&first.as_str()) {
+            words.remove(0);
+            continue;
+        }
+        return Ok(Segment { env, words });
     }
 }
 
@@ -266,13 +321,24 @@ fn program(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
-fn classify(words: &[String], context: &Context<'_>) -> Step {
+/// The variables of git that change which configuration it reads, and so which hooks it runs.
+fn changes_git(name: &str) -> bool {
+    name.starts_with("GIT_CONFIG")
+        || ["GIT_DIR", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR"].contains(&name)
+}
+
+fn classify(segment: &Segment, context: &Context<'_>) -> Step {
+    let words = &segment.words;
     let Some(first) = words.first() else {
         return Step::default();
     };
     let program = program(first);
     let rest: Vec<&str> = words[1..].iter().map(String::as_str).collect();
     match program {
+        "git" if segment.env.iter().any(|name| changes_git(name)) => Step {
+            blocked: Some("skipping hooks, by a variable of the environment that changes git"),
+            ..step("git")
+        },
         "git" => git(&rest, context),
         "gh" => gh(&rest, context),
         "devflow" => devflow(&rest),
@@ -312,6 +378,19 @@ fn subcommand<'a>(rest: &[&'a str]) -> (Option<&'a str>, Vec<&'a str>) {
     )
 }
 
+/// Whether the command sets `core.hooksPath`, by `-c`, by `--config-env` or by `git config`: git
+/// then runs no hook of devflow.
+fn switches_hooks_off(rest: &[&str], sub: &str, args: &[&str]) -> bool {
+    let names_it = |text: &str| text.to_ascii_lowercase().contains("hookspath");
+    let by_option = rest
+        .windows(2)
+        .any(|pair| pair[0] == "-c" && names_it(pair[1]))
+        || rest
+            .iter()
+            .any(|arg| arg.starts_with("--config-env") && names_it(arg));
+    by_option || (sub == "config" && args.iter().any(|arg| names_it(arg)))
+}
+
 fn is_permanent(branch: &str) -> bool {
     PERMANENT.contains(&branch)
 }
@@ -321,6 +400,12 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
         return step("git");
     };
     let name = format!("git {sub}");
+    if switches_hooks_off(rest, sub, &args) {
+        return Step {
+            blocked: Some("skipping hooks, by the configuration of git"),
+            ..step(&name)
+        };
+    }
     let skips_hooks = args
         .iter()
         .any(|arg| *arg == "--no-verify" || (*arg == "-n" && sub == "commit"));
@@ -356,6 +441,10 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
                 let to = to.strip_prefix("refs/heads/").unwrap_or(to);
                 is_permanent(to) || target.starts_with('+')
             });
+            let names_head = targets
+                .iter()
+                .any(|target| *target == "HEAD" || *target == "@");
+            let on_permanent = context.branch.is_some_and(is_permanent);
             let moves_nothing =
                 targets.is_empty() && !args.iter().any(|arg| *arg == "--all" || *arg == "--mirror");
             if forces || args.iter().any(|arg| arg.starts_with('+')) {
@@ -366,7 +455,7 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
                 || args.iter().any(|arg| {
                     *arg == "--all" || *arg == "--mirror" || *arg == "--delete" || *arg == "-d"
                 })
-                || (moves_nothing && context.branch.is_some_and(is_permanent))
+                || ((moves_nothing || names_head) && on_permanent)
             {
                 found.blocked = Some("a push to a permanent branch");
             }
@@ -376,6 +465,28 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
             let mut found = step(&name);
             found.rights = vec![Right::GitPull];
             found
+        }
+        "config" => {
+            // Reading is free; whatever writes is asked, because it can switch the hooks off.
+            let keys = args.iter().filter(|arg| !arg.starts_with('-')).count();
+            let writes = keys >= 2
+                || args.iter().any(|arg| {
+                    [
+                        "--unset",
+                        "--unset-all",
+                        "--add",
+                        "--replace-all",
+                        "--edit",
+                        "-e",
+                        "--rename-section",
+                        "--remove-section",
+                    ]
+                    .contains(arg)
+                });
+            match writes {
+                true => unknown(&name, "it changes the configuration of git"),
+                false => step(&name),
+            }
         }
         "tag" => {
             let listing =
@@ -389,10 +500,10 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
         "status" | "diff" | "log" | "show" | "branch" | "switch" | "checkout" | "add"
         | "restore" | "stash" | "merge" | "rebase" | "rev-parse" | "ls-files" | "remote"
         | "fetch" | "cherry-pick" | "reset" | "blame" | "grep" | "describe" | "rev-list"
-        | "ls-remote" | "show-ref" | "for-each-ref" | "worktree" | "config" | "mv" | "rm"
-        | "clean" | "revert" | "cat-file" | "ls-tree" | "merge-base" | "shortlog"
-        | "symbolic-ref" | "update-ref" | "hash-object" | "commit-tree" | "read-tree"
-        | "write-tree" | "bisect" | "reflog" => {
+        | "ls-remote" | "show-ref" | "for-each-ref" | "worktree" | "mv" | "rm" | "clean"
+        | "revert" | "cat-file" | "ls-tree" | "merge-base" | "shortlog" | "symbolic-ref"
+        | "update-ref" | "hash-object" | "commit-tree" | "read-tree" | "write-tree" | "bisect"
+        | "reflog" => {
             let mut found = step(&name);
             if sub == "rebase" && skips_hooks {
                 found.blocked = Some("skipping hooks");
@@ -909,5 +1020,188 @@ mod tests {
             decide_with("git -C sub status", &[], feature, Proof::Complete),
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn e07_t08_c1_the_hooks_are_not_switched_off_by_the_configuration_or_the_environment() {
+        let feature = Some("feature/E07-T08-x");
+        for command in [
+            "git -c core.hooksPath=/dev/null commit -m x",
+            "git -c core.hookspath=x push origin feature/x",
+            "git --config-env=core.hooksPath=H commit -m x",
+            "git config core.hooksPath /dev/null",
+            "git config --global core.hooksPath x",
+            "git config --unset core.hooksPath",
+            "GIT_CONFIG_COUNT=1 git commit -m x",
+            "GIT_CONFIG_PARAMETERS=\"'core.hooksPath=x'\" git commit -m x",
+            "GIT_DIR=/tmp/x git commit -m x",
+            "FOO=1 GIT_EXEC_PATH=/tmp git status",
+        ] {
+            let decision = decide_with(command, &all(), feature, Proof::Complete);
+            assert!(
+                matches!(&decision, Decision::Deny(text) if text.contains("skipping hooks")),
+                "{command}: {decision:?}"
+            );
+        }
+        // Another writing `git config` is asked; reading it, and the other variables, are free.
+        for command in [
+            "git config user.name x",
+            "git config --add a.b c",
+            "git config --edit",
+            "git config --global --unset a.b",
+        ] {
+            assert!(
+                is_ask(&decide_with(command, &all(), feature, Proof::Complete)),
+                "{command}"
+            );
+        }
+        for command in [
+            "git config --get user.name",
+            "git config user.name",
+            "git config --list",
+            "git -c color.ui=never status",
+            "GIT_AUTHOR_NAME=x git status",
+            "git log --grep=hooksPath",
+            "git grep hooksPath",
+        ] {
+            assert_eq!(
+                decide_with(command, &all(), feature, Proof::Complete),
+                Decision::Allow,
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn e07_t08_c2_a_permanent_branch_is_not_reached_inside_one_command_line() {
+        let feature = Some("feature/E07-T08-x");
+        for command in [
+            "git switch main && git commit -m x",
+            "git checkout develop && git commit -m x",
+            "git switch gh-pages ; git push origin HEAD",
+            "git checkout main && git push",
+            "git switch main && git push origin @",
+            "cd x && git switch develop && git commit -a -m x",
+        ] {
+            let decision = decide_with(command, &all(), feature, Proof::Complete);
+            assert!(
+                matches!(&decision, Decision::Deny(text) if text.contains("always blocked")),
+                "{command}: {decision:?}"
+            );
+        }
+        // The branch that is checked out, with HEAD or with nothing.
+        for branch in ["main", "develop", "gh-pages"] {
+            for command in [
+                "git push origin HEAD",
+                "git push origin @",
+                "git push",
+                "git push origin",
+            ] {
+                assert!(
+                    is_deny(&decide_with(command, &all(), Some(branch), Proof::Complete)),
+                    "{branch}: {command}"
+                );
+            }
+        }
+        // Leaving it again, a branch that is made, and files taken from one are no way in.
+        assert!(!is_deny(&decide_with(
+            "git switch main && git switch feature/x && git commit -m x",
+            &all(),
+            feature,
+            Proof::Complete
+        )));
+        assert_eq!(
+            decide_with(
+                "git switch -c feature/x && git commit -m x",
+                &all(),
+                Some("main"),
+                Proof::Complete
+            ),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide_with(
+                "git checkout main -- src/a.rs && git commit -m x",
+                &all(),
+                feature,
+                Proof::Complete
+            ),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide_with(
+                "git switch feature/y && git push origin HEAD",
+                &all(),
+                Some("main"),
+                Proof::Complete
+            ),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide_with("git push origin HEAD", &all(), feature, Proof::Complete),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn e07_t08_c3_a_redirection_into_a_protected_file_is_refused_or_asked() {
+        let feature = Some("feature/E07-T08-x");
+        for command in [
+            "echo x > .devflow/version",
+            "echo x >> docs/plan/E01-a/proofs/T01.md",
+            "printf y > ./.git/hooks/pre-commit",
+            "echo x >.git/devflow/rights",
+            "cat a > CLAUDE.md",
+            "echo '{}' > .claude/settings.json",
+            "echo x > \"docs/plan/E01-a/proofs/epic.md\"",
+            "echo x > /home/me/shop/.devflow/bin/devflow",
+            "echo x > src/../.devflow/version",
+            "cargo test 2> .git/devflow/rights",
+        ] {
+            let decision = decide_with(command, &all(), feature, Proof::Complete);
+            assert!(
+                matches!(&decision, Decision::Deny(text) if text.contains("a redirection into")),
+                "{command}: {decision:?}"
+            );
+        }
+        for command in [
+            "echo x > .devflow/config.yml",
+            "echo x >> docs/plan/E01-a/tasks.md",
+            "echo x > AGENTS.md",
+            "echo x >> .gitignore",
+            "echo x > docs/coding-standards.md",
+        ] {
+            let decision = decide_with(command, &all(), feature, Proof::Complete);
+            assert!(
+                matches!(&decision, Decision::Ask(text) if text.contains("use the editor")),
+                "{command}: {decision:?}"
+            );
+        }
+        // The rest of the shell is not in the way: a file elsewhere, a stream, a read.
+        for command in [
+            "echo x > notes.txt",
+            "cargo test > /tmp/out.txt 2>&1",
+            "cargo test 2>/dev/null",
+            "echo x > src/docs/plan/E01-a/proofs/T01.md",
+            "echo x > sub/CLAUDE.md",
+            "echo x > ../outside/.devflow/version",
+            "echo x > /home/me/shop/sub/AGENTS.md",
+            "cat < .devflow/version",
+            "grep a .devflow/version | sort",
+            "git status 2>&1 | head",
+        ] {
+            assert_eq!(
+                decide_with(command, &all(), feature, Proof::Complete),
+                Decision::Allow,
+                "{command}"
+            );
+        }
+        // The worse answer of the line counts.
+        assert!(is_deny(&decide_with(
+            "echo x > .devflow/config.yml && echo y > .devflow/version",
+            &all(),
+            feature,
+            Proof::Complete
+        )));
     }
 }

@@ -9,6 +9,7 @@ mod epic_start;
 mod epic_update;
 mod fingerprint;
 mod hook_branches;
+mod hook_bypass;
 mod hook_checks;
 mod hook_edit;
 mod hook_events;

@@ -65,10 +65,10 @@ Out of scope: other agent tools
 Documents: README (install)
 
 ## T08 harden-steps
-status: planned | issue: github#199 | branch: | pr: | depends: T02, T03, T04
+status: verified | issue: github#199 | branch: feature/E07-T08-harden-steps | pr: | depends: T02, T03, T04
 Goal: The steps that are always blocked cannot be reached by another way round.
-- [ ] E07-T08-C1: Skipping the hooks by `git -c core.hooksPath=...`, by `git config core.hooksPath` or by an environment variable of git (`GIT_*`) is refused, and any other writing `git config` is asked.
-- [ ] E07-T08-C2: Going to a permanent branch and committing or pushing in the same command line is refused, and so is `git push` of `HEAD` or of nothing while a permanent branch is checked out.
-- [ ] E07-T08-C3: A redirection (`>`, `>>`) into a file that a command writes (a proof, the kit, the rights, the hooks) is refused, and into a file whose content decides (the configuration, `tasks.md`, the coding standards, `AGENTS.md`, `.gitignore`) is asked.
+- [x] E07-T08-C1: Skipping the hooks by `git -c core.hooksPath=...`, by `git config core.hooksPath` or by an environment variable of git (`GIT_*`) is refused, and any other writing `git config` is asked.
+- [x] E07-T08-C2: Going to a permanent branch and committing or pushing in the same command line is refused, and so is `git push` of `HEAD` or of nothing while a permanent branch is checked out.
+- [x] E07-T08-C3: A redirection (`>`, `>>`) into a file that a command writes (a proof, the kit, the rights, the hooks) is refused, and into a file whose content decides (the configuration, `tasks.md`, the coding standards, `AGENTS.md`, `.gitignore`) is asked.
 Out of scope: shell commands that cannot be taken apart, which are asked already
 Documents: README (rights)

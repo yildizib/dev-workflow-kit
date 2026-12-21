@@ -24,15 +24,11 @@ pub fn decide(change: &Change<'_>) -> Decision {
         ))
     };
     let parts: Vec<&str> = change.path.split('/').collect();
+    if let Some(what) = written_by_a_command(&parts, false) {
+        return deny(what);
+    }
     match parts.as_slice() {
-        [".git", "hooks", ..] => deny("a git hook of devflow"),
-        [".git", "devflow", ..] => deny("a record of devflow, such as the rights"),
-        [".claude", "settings.json" | "settings.local.json"] => {
-            deny("where the hooks of the agent are")
-        }
         [".devflow", "config.yml"] => config_file(change),
-        [".devflow", ..] => deny("part of the kit"),
-        ["CLAUDE.md"] => deny("part of the kit"),
         ["AGENTS.md"] => shared(
             change,
             "<!-- devflow:start",
@@ -46,10 +42,76 @@ pub fn decide(change: &Change<'_>) -> Decision {
             "the part of .gitignore that the developer owns",
         ),
         ["docs", "coding-standards.md"] => standards(change),
-        ["docs", "plan", _, "proofs", _] => deny("a proof that devflow wrote"),
         ["docs", "plan", folder, "tasks.md"] => tasks_file(change, folder),
         _ => Decision::Allow,
     }
+}
+
+/// What a command writes, and no hand: by its place alone, whatever is written. A path that
+/// could be anywhere (`from_anywhere`) is only judged by the places that no other file has.
+fn written_by_a_command(parts: &[&str], from_anywhere: bool) -> Option<&'static str> {
+    match parts {
+        [".git", "hooks", ..] => Some("a git hook of devflow"),
+        [".git", "devflow", ..] => Some("a record of devflow, such as the rights"),
+        [".claude", "settings.json" | "settings.local.json"] => {
+            Some("where the hooks of the agent are")
+        }
+        [".devflow", "config.yml"] => None,
+        [".devflow", ..] => Some("part of the kit"),
+        ["CLAUDE.md"] if !from_anywhere => Some("part of the kit"),
+        ["docs", "plan", _, "proofs", _] => Some("a proof that devflow wrote"),
+        _ => None,
+    }
+}
+
+/// What is written into a file by a redirection of the shell (`>` and `>>`). The content cannot
+/// be seen, so a file that a command writes is refused, and a file whose content decides is asked.
+pub fn redirect(path: &str) -> Decision {
+    if path.starts_with("/dev/") {
+        return Decision::Allow;
+    }
+    let from_anywhere = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                // Above the place where it starts, a relative path leaves the project.
+                if parts.pop().is_none() && !from_anywhere {
+                    return Decision::Allow;
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    // An absolute path can lead to the project from any depth.
+    let starts: Vec<usize> = match from_anywhere {
+        true => (0..parts.len()).collect(),
+        false => vec![0],
+    };
+    for at in &starts {
+        if let Some(what) = written_by_a_command(&parts[*at..], from_anywhere) {
+            return Decision::Deny(format!(
+                "a redirection into {path} is refused: it is {what}; it is not edited by hand. A command of \
+                 devflow writes it, or the developer does."
+            ));
+        }
+    }
+    for at in &starts {
+        let decides = match &parts[*at..] {
+            [".devflow", "config.yml"] | ["docs", "coding-standards.md"] => true,
+            ["docs", "plan", _, "tasks.md"] => true,
+            ["AGENTS.md" | ".gitignore"] => !from_anywhere,
+            _ => false,
+        };
+        if decides {
+            return Decision::Ask(format!(
+                "a redirection into {path} changes a file whose content decides, and a redirection \
+                 hides the content; use the editor of the agent, so that the change can be seen."
+            ));
+        }
+    }
+    Decision::Allow
 }
 
 /// A file with a part that devflow writes and a part of the project: the first is never edited

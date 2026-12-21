@@ -18,7 +18,7 @@ pub fn quoted(value: &str) -> String {
 }
 
 /// An event as Claude Code gives it before a shell command.
-fn shell(dir: &TempDir, command: &str) -> String {
+pub fn shell(dir: &TempDir, command: &str) -> String {
     event(
         dir,
         "Bash",
