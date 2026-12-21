@@ -70,7 +70,8 @@ class Base(unittest.TestCase):
         self.tmp = os.path.realpath(tempfile.mkdtemp(prefix="devflow-test-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")
-                    and k not in ("TEST_DIRS", "CLAUDECODE", "AI_AGENT", "AI_MODEL", "CLAUDE_EFFORT")}
+                    and k not in ("TEST_DIRS", "CLAUDECODE", "AI_AGENT", "AI_MODEL", "CLAUDE_EFFORT", "EPIC", "EPIC_COMMITS",
+                                  "QUICK_ALL", "CHANGED_FILES", "CHANGED_SH", "CHANGED_PY")}
         self.env.update(
             HOME=self.tmp, GIT_CONFIG_NOSYSTEM="1",
             GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com",
@@ -2717,13 +2718,94 @@ class QuickSelectTest(Base):
     def test_E14_C2_qa_conf_uses_the_selection(self):
         self.assertIn("quick_select.py", read_file(os.path.join(REPO, ".devflow", "qa.conf")))
 
-    def test_E14_C4_the_epic_gate_stays_full(self):
-        # full QA starts without the variables quick.sh sets, so the selection prints nothing
-        self.assertIn("QUICK_ALL", repo_text("docs", "tests", "quick_select.py"))
-        env = {k: v for k, v in self.env.items() if k not in ("QUICK_ALL", "CHANGED_FILES")}
-        out = subprocess.run([sys.executable, os.path.join(REPO, "docs", "tests", "quick_select.py")], env=env,
-                             stdout=subprocess.PIPE, text=True).stdout.strip()
-        self.assertEqual(out, "")
+    def test_E14_C4_E18_C4_without_a_scope_everything_runs(self):
+        for extra in ({}, {"QUICK_ALL": "1", "CHANGED_FILES": "", "EPIC": "release", "EPIC_COMMITS": ""}):
+            with self.subTest(extra):
+                out = subprocess.run([sys.executable, os.path.join(REPO, "docs", "tests", "quick_select.py")],
+                                     env=dict(self.env, **extra), stdout=subprocess.PIPE, text=True).stdout.strip()
+                self.assertEqual(out, "")
+
+
+class EpicScopeTest(Base):
+    """E18-T02: full_qa.sh tells the qa.conf commands which files the epic changed."""
+
+    def epic(self, epic, issue, task_issue):
+        folder = "p/docs/plan/epics/%s-x/" % epic
+        self.write(folder + "epic.md", "---\nid: %s\ntitle: x\nstatus: in_progress\nissue: %d\n---\n" % (epic, issue))
+        self.write(folder + "tasks/T01-a.md", "---\nid: T01\nepic: %s\ntitle: a\nstatus: in_progress\nissue: %d\n---\n" % (epic, task_issue))
+
+    def commit(self, message, **files):
+        for name, text in files.items():
+            self.write("p/" + name.replace("_dot_", "."), text)
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-qm", message, cwd=self.p)
+
+    def ready(self):
+        self.p = self.project("p")
+        self.set_conf("p", QUICK_TEST_CMD=r"printf '%s|%s|%s|%s' \"\$QUICK_ALL\" \"\$CHANGED_FILES\" \"\$CHANGED_SH\" \"\$CHANGED_PY\" > scope.out")
+        self.write("p/.gitignore", "scope.out\ndocs/logs/\n")
+        self.epic("E01", 5, 6)
+        self.epic("E02", 7, 8)
+        self.commit("#1 Plan", old_dot_sh="true\n")
+
+    def scope(self, label):
+        self.run_cmd(".devflow/scripts/full_qa.sh", label, cwd=self.p)
+        all_, files, sh_, py_ = self.read("p/scope.out").split("|")
+        return (all_, set(files.split()), set(sh_.split()), set(py_.split())), self.read("p/docs/logs/qa/%s.md" % label)
+
+    def test_E18_C3_E18_C6_the_gate_gets_the_files_of_its_epic(self):
+        self.ready()
+        self.commit("#6 Add a", a_dot_py="x = 1\n")
+        self.commit("#8 Add b", b_dot_py="x = 1\n")
+        self.commit("#66 Not issue 6", c_dot_py="x = 1\n")
+        self.git("rm", "-q", "old.sh", cwd=self.p)
+        self.commit("Close the epic\n\n#5", new_dot_sh="true\n")
+        got, report = self.scope("E01")
+        self.assertEqual(got, ("0", {"a.py", "old.sh", "new.sh"}, {"new.sh"}, {"a.py"}))
+        self.assertRegex(report, r"(?m)^- scope: 3 files changed by E01$")
+        self.assertEqual(self.scope("E02")[0], ("0", {"b.py"}, set(), {"b.py"}))
+
+    def test_E18_C4_E18_C6_no_epic_or_no_commit_means_everything(self):
+        self.ready()
+        self.commit("#6 Add a", a_dot_py="x = 1\n")
+        self.env.update(QUICK_ALL="0", CHANGED_FILES="a.py", CHANGED_PY="a.py", EPIC_COMMITS="x")  # left over from a caller
+        for label in ("release", "manual", "E02", "E09"):
+            with self.subTest(label):
+                got, report = self.scope(label)
+                self.assertEqual(got, ("1", set(), set(), set()))
+                self.assertRegex(report, r"(?m)^- scope: everything")
+
+    def test_E18_C4_a_shallow_clone_means_everything(self):
+        self.ready()
+        self.commit("#6 Add a", a_dot_py="x = 1\n")
+        self.git("clone", "-q", "--depth", "1", "file://" + self.p, self.path("q"))
+        r = self.run_cmd(sys.executable, ".devflow/scripts/verify.py", "scope", "E01", cwd=self.path("q"), check=True)
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_E18_C5_the_tests_of_the_epics_criteria_are_always_selected(self):
+        self.ready()
+        shutil.copy(os.path.join(REPO, "docs", "tests", "quick_select.py"), self.path("p", "quick_select.py"))
+        sample = QuickSelectTest.SAMPLE
+        os.makedirs(self.path("p", "docs", "tests"))
+        shutil.move(self.path("p", "quick_select.py"), self.path("p", "docs", "tests", "quick_select.py"))
+        self.write("p/docs/tests/test_scripts.py", sample)
+        self.commit("#1 Tests")
+        self.set_conf("p", QUICK_TEST_CMD="python3 docs/tests/quick_select.py > select.out")
+        self.commit("#1 Conf")
+        self.write("p/docs/tests/test_scripts.py", sample.replace("def test_a", "def test_a2"))
+        self.write("p/.devflow/scripts/cleanup.sh", "true\n")
+        self.commit("#6 Change a test class and a script")
+        self.run_cmd(".devflow/scripts/full_qa.sh", "E01", cwd=self.p)
+        self.assertEqual(set(self.read("p/select.out").split(" or ")), {"CleanupTest", "GuardTest", "E01_C"})
+        self.write("p/docs/tests/test_scripts.py", sample.replace("return 1", "return 2"))
+        self.commit("#6 Change the shared part")
+        self.run_cmd(".devflow/scripts/full_qa.sh", "E01", cwd=self.p)
+        self.assertEqual(self.read("p/select.out"), "")
+
+    def test_E18_C5_the_filtered_gate_writes_the_results_for_the_evidence(self):
+        conf = re.search(r"(?m)^QUICK_TEST_CMD='([^']*)'", repo_text(".devflow", "qa.conf")).group(1)
+        for branch in conf.split("else"):
+            self.assertIn("--junitxml=docs/logs/junit/tests.xml", branch)
 
 class ReceiptGrantStateTest(Base):
     """E15: the local grant state of .claude/settings.json does not stop the receipt."""

@@ -3,7 +3,8 @@
 quick.sh sets QUICK_ALL (1 = no usable list) and CHANGED_FILES. This prints a pytest -k filter of test classes, or
 nothing when the whole suite must run: no list, a file that is not mapped, or a file every test depends on
 (qa.conf, quick.sh, this file, the shared part of the tests). Of test_scripts.py only the changed test classes run
-(E18-C1). The epic gate runs the full suite and does not use this.
+(E18-C1). At the gate of an epic full_qa.sh gives the files and commits of the epic instead, and the tests of the
+epic's criteria are always selected; any other full QA runs the whole suite.
 """
 import ast
 import fnmatch
@@ -27,8 +28,8 @@ MAP = {
     ".devflow/scripts/hooks/commit-msg": ["HooksTest", "AiTrailTest"],
     ".devflow/scripts/hooks/prepare-commit-msg": ["HooksTest", "AiTrailTest"],
     ".devflow/scripts/hooks/privacy-scan.py": ["HooksTest"],
-    ".devflow/scripts/verify.py": ["VerifyTest", "EvidenceTest", "AuditRemoteTest"],
-    ".devflow/scripts/full_qa.sh": ["QaTest"],
+    ".devflow/scripts/verify.py": ["VerifyTest", "EvidenceTest", "AuditRemoteTest", "EpicScopeTest"],
+    ".devflow/scripts/full_qa.sh": ["QaTest", "EpicScopeTest"],
     "docs/skills/devflow/scripts/devflow.sh": ["DevflowTest", "MigrateTest", "MigrateSkillTest", "InstallSettingsTest"],
     "docs/install-skill.sh": ["DevflowTest", "MigrateDocsTest", "InstallSettingsTest"],
     "docs/skills/devflow/SKILL.md": ["MigrateSkillTest", "MigrateDocsTest", "ReviewDocsTest"],
@@ -76,12 +77,25 @@ def changed_classes(old, new):
         changed |= users
 
 
-def staged_and_committed():
-    """test_scripts.py in the last commit and as staged; None where git does not have it."""
+def version(rev):
+    """test_scripts.py in this commit, or as staged for ""; None where git does not have it."""
     here = os.path.dirname(os.path.abspath(__file__))
-    for version in ("HEAD:./test_scripts.py", ":./test_scripts.py"):
-        r = subprocess.run(["git", "-C", here, "show", version], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        yield r.stdout.decode("utf-8") if r.returncode == 0 else None
+    r = subprocess.run(["git", "-C", here, "show", rev + ":./test_scripts.py"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return r.stdout.decode("utf-8") if r.returncode == 0 else None
+
+
+def changed_by(commits):
+    """The test classes these commits changed; None when one of them needs the whole suite."""
+    names = set()
+    for commit in commits:
+        old, new = version(commit + "^"), version(commit)
+        if old == new:
+            continue
+        changed = changed_classes(old, new)
+        if changed is None:
+            return None
+        names |= changed
+    return names
 
 
 def select(files, changed=None):
@@ -108,7 +122,13 @@ def select(files, changed=None):
 
 if __name__ == "__main__":
     if os.environ.get("QUICK_ALL", "1") == "0":
-        staged = [f for f in os.environ.get("CHANGED_FILES", "").split("\n") if f]
-        got = select(staged, changed_classes(*staged_and_committed()) if TESTS in staged else None)
+        files = [f for f in os.environ.get("CHANGED_FILES", "").split("\n") if f]
+        commits = os.environ.get("EPIC_COMMITS", "").split()
+        known = None
+        if TESTS in files:
+            known = changed_by(commits) if commits else changed_classes(version("HEAD"), version(""))
+        got = select(files, known)
+        if got is not None and commits:
+            got.add(os.environ["EPIC"] + "_C")
         if got:
             sys.stdout.write(" or ".join(sorted(got)))

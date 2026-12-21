@@ -31,6 +31,28 @@ cd "$ROOT" || exit 2
 [ -f .devflow/qa.conf ] && . .devflow/qa.conf
 export EPIC="$LABEL"   # commands can use this to filter the epic's tagged scenarios (e.g. pytest -k "$EPIC")
 export JUNIT_GLOB="${JUNIT_GLOB:-}" TEST_DIRS="${TEST_DIRS:-tests test src/test __tests__ spec}"
+# E18: which files the epic changed, in the variables of quick.sh, so a command in qa.conf can limit itself to them.
+# QUICK_ALL=1 (check everything) for a release or any other label, and when no commit names an issue of the epic.
+QUICK_ALL=1; CHANGED_FILES=""; CHANGED_SH=""; CHANGED_PY=""; EPIC_COMMITS=""; SCOPE="everything"
+if echo "$LABEL" | grep -Eq '^E[0-9]+$' && [ -f .devflow/scripts/verify.py ] && command -v python3 >/dev/null; then
+  CHANGED_FILES="$(python3 .devflow/scripts/verify.py scope "$LABEL")" || CHANGED_FILES=""
+  if [ -n "$CHANGED_FILES" ]; then
+    QUICK_ALL=0
+    EPIC_COMMITS="$(python3 .devflow/scripts/verify.py scope "$LABEL" --commits)"
+    while IFS= read -r f; do
+      [ -f "$f" ] || continue   # deleted since; it stays in CHANGED_FILES
+      case "$f" in
+        *.py) CHANGED_PY="$CHANGED_PY $f" ;;
+        *.sh|.devflow/scripts/hooks/*) CHANGED_SH="$CHANGED_SH $f" ;;
+      esac
+    done <<< "$CHANGED_FILES"
+    CHANGED_PY="${CHANGED_PY# }"; CHANGED_SH="${CHANGED_SH# }"
+    SCOPE="$(echo "$CHANGED_FILES" | wc -l | tr -d ' ') files changed by $LABEL"
+  else
+    SCOPE="everything (no commit found that names an issue of $LABEL)"
+  fi
+fi
+export QUICK_ALL CHANGED_FILES CHANGED_SH CHANGED_PY EPIC_COMMITS
 mkdir -p "$OUT"
 REPORT="$OUT/$LABEL.md"
 STATUS=GREEN
@@ -38,6 +60,7 @@ STATUS=GREEN
   echo "# Full QA: $LABEL"
   echo "commit: $(git rev-parse --short HEAD 2>/dev/null || echo none)"
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "- scope: $SCOPE"
 } > "$REPORT"
 
 step() {
