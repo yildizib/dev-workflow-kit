@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-21). Source: `docs/devflow-product-plan.md`, which also takes the place of `docs/product.md` for this project.
 
-Until E05 is finished the flow is followed by hand. Until E08 is finished an epic enters `develop` by a pull request opened by hand. Release 0.1.0 is made by hand too, after every check has run on the release branch, because the release commands come with E09.
+Until E05 is finished the flow is followed by hand. Until E08 is finished an epic enters `develop` by a pull request opened by hand. Release 0.1.0 is made by hand too, with its package, after every check has run on the release branch, because the release commands come with E09.
 
 ## Release 0.1.0: the daily loop, local and with GitHub
 
@@ -65,12 +65,13 @@ Notes: Commands: `epic review`, `verify`, `accept`, `close`, `cancel`.
 
 Must have:
 - a merge into `main` needs a green full QA
+- a release carries the compiled program, and git never does
 
 ### E09 release
 status: planned | depends: E08
 Goal: A release or a hotfix reaches `main` after the full QA.
 Out of scope: publishing pages
-Notes: Commands: `release`, `fix`.
+Notes: Commands: `release`, `fix`. Packs only compiled files, built from the tag in a clean copy, and attaches them to the release with their checksums. Decides for which platforms.
 
 ## Release 0.3.0: existing projects
 
@@ -91,3 +92,7 @@ Parts of the product document that no epic covers so far:
 - GitLab and Jira (section 12)
 - Codex and OpenCode adapters (section 10)
 - publishing pages with a release (6.10, step 8)
+
+## Change log
+
+- 2026-12-21: the package of a release added to E09 and to release 0.1.0, because no epic covered it (asked by the developer).
