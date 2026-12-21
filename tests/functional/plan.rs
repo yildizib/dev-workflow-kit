@@ -288,3 +288,108 @@ Release 0.2.0: more
     fs::write(&file, accepted).unwrap();
     assert_run(&dir, &["show"], 0, "approved this plan on 2026-12-21").unwrap();
 }
+
+/// A project whose approved plan is on `develop`. The work goes on in `docs/more`.
+fn with_approved_plan(name: &str) -> io::Result<TempDir> {
+    let dir = TempDir::new(name)?;
+    dir.git(&["init", "--quiet", "--initial-branch=develop"])?;
+    fs::create_dir_all(dir.path().join("docs/plan"))?;
+    let accepted = PLAN.replace("draft", "accepted (2026-12-01)");
+    let more = "### E03 refund\nstatus: planned | depends: E02\nGoal: a\nOut of scope: b\n";
+    fs::write(dir.path().join("docs/plan/plan.md"), accepted + more)?;
+    dir.commit_all()?;
+    dir.git(&["checkout", "--quiet", "-b", "docs/more"])?;
+    Ok(dir)
+}
+
+#[test]
+fn e04_t08_c1_a_change_is_shown_and_recorded_with_its_reason() {
+    let dir = with_approved_plan("change-record").unwrap();
+    assert_run(&dir, &["change"], 0, "Nothing differs").unwrap();
+    let file = dir.path().join("docs/plan/plan.md");
+    let text = fs::read_to_string(&file).unwrap();
+    let changed = text.replace("It pays.", "It pays by card.");
+    fs::write(&file, &changed).unwrap();
+    let expected = "\nE02\n  goal: 'It pays.' -> 'It pays by card.'\n  needed by: E03\n";
+    assert_run(&dir, &["change"], 0, expected).unwrap();
+    for wrong in [
+        &["change", "--approved"][..],
+        &["change", "--approved", " "],
+        &["change", "now"],
+    ] {
+        assert_run(&dir, wrong, 2, "--approved <reason>").unwrap();
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), changed);
+
+    // Also when the change is committed already.
+    dir.commit_all().unwrap();
+    let approved = ["change", "--approved", "cash is", "too slow"];
+    assert_run(&dir, &approved, 0, "Recorded in the change log").unwrap();
+    let recorded = fs::read_to_string(&file).unwrap();
+    let log = recorded.strip_prefix(&changed).unwrap();
+    assert!(log.starts_with("\n## Change log\n\n- 20"), "{log}");
+    assert!(log.ends_with(": E02: cash is too slow\n"), "{log}");
+    assert_run(&dir, &["change"], 0, "Nothing is left to record").unwrap();
+    assert_run(&dir, &approved, 1, "nothing is left to record").unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), recorded);
+    fs::write(&file, changed.replace("Goal: a\n", "")).unwrap();
+    assert_run(&dir, &approved, 1, "has mistakes").unwrap();
+}
+
+#[test]
+fn e04_t08_c2_a_completed_epic_cannot_be_changed() {
+    let dir = with_approved_plan("change-closed").unwrap();
+    let file = dir.path().join("docs/plan/plan.md");
+    let text = fs::read_to_string(&file).unwrap();
+    let changed = text.replace("It starts.", "It starts fast.");
+    fs::write(&file, &changed).unwrap();
+    let expected = "does not change any more: E01.";
+    assert_run(&dir, &["change"], 1, expected).unwrap();
+    assert_run(&dir, &["change", "--approved", "x"], 1, expected).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), changed);
+    // Nor with a record written by hand.
+    fs::write(&file, changed + "## Change log\n- E01: x\n").unwrap();
+    assert_run(&dir, &["check"], 1, "plan.md:5: E01 is completed").unwrap();
+}
+
+#[test]
+fn e04_t08_c3_the_check_refuses_a_change_without_a_record() {
+    let dir = with_approved_plan("change-check").unwrap();
+    assert_run(&dir, &["check"], 0, "passed").unwrap();
+    let file = dir.path().join("docs/plan/plan.md");
+    let text = fs::read_to_string(&file).unwrap();
+    let changed = text.replace("It pays.", "It pays by card.");
+    let expected = "plan.md:9: E02 differs from the approved plan";
+    fs::write(&file, &changed).unwrap();
+    assert_run(&dir, &["check"], 1, expected).unwrap();
+    assert_run(&dir, &["check", "--approved"], 1, expected).unwrap();
+    // To make it a draft again is no way around it.
+    fs::write(&file, changed.replace("accepted (2026-12-01)", "draft")).unwrap();
+    assert_run(&dir, &["check"], 1, expected).unwrap();
+    fs::write(&file, &changed).unwrap();
+    assert_run(&dir, &["change", "--approved", "x"], 0, "Recorded").unwrap();
+    assert_run(&dir, &["check"], 0, "passed").unwrap();
+
+    // What others changed on develop in the meantime is not a change of this branch.
+    dir.git(&["checkout", "--quiet", "--force", "develop"])
+        .unwrap();
+    fs::write(&file, text.replace("refund\n", "back\n")).unwrap();
+    dir.commit_all().unwrap();
+    dir.git(&["checkout", "--quiet", "docs/more"]).unwrap();
+    assert_run(&dir, &["change"], 0, "Nothing differs").unwrap();
+}
+
+#[test]
+fn a_plan_that_was_never_approved_needs_no_record() {
+    let dir = TempDir::new("change-draft").unwrap();
+    dir.git(&["init", "--quiet", "--initial-branch=develop"])
+        .unwrap();
+    assert_run(&dir, &["change"], 1, "no approved plan on develop").unwrap();
+    fs::create_dir_all(dir.path().join("docs/plan")).unwrap();
+    let file = dir.path().join("docs/plan/plan.md");
+    fs::write(&file, PLAN).unwrap();
+    dir.commit_all().unwrap();
+    fs::write(&file, PLAN.replace("It pays.", "It pays by card.")).unwrap();
+    assert_run(&dir, &["check"], 0, "passed").unwrap();
+    assert_run(&dir, &["change"], 1, "no approved plan on develop").unwrap();
+}

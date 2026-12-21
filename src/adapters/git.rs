@@ -355,6 +355,34 @@ impl Repository {
         Ok(!answer(&self.root, &args)?.is_empty())
     }
 
+    /// The last commit that `commit` and `branch` have in common; `branch` counts here and as the
+    /// last fetch saw it. `None` when there is no such branch.
+    pub fn common_commit(&self, commit: &str, branch: &str) -> Result<Option<String>, GitError> {
+        let here = format!("refs/heads/{branch}");
+        let remote = format!("refs/remotes/*/{branch}");
+        let format = "--format=%(objectname)";
+        let found = answer(&self.root, &["for-each-ref", format, &here, &remote])?;
+        let found = String::from_utf8_lossy(&found).into_owned();
+        if found.is_empty() || self.commit_of(commit)?.is_none() {
+            return Ok(None);
+        }
+        let mut args = vec!["merge-base", commit];
+        args.extend(found.lines());
+        let output = git(&self.root, &args)?;
+        match output.status.code() {
+            Some(0) => {
+                let id = without_line_end(output.stdout);
+                Ok(Some(String::from_utf8_lossy(&id).into_owned()))
+            }
+            // Their histories have nothing in common.
+            Some(1) => Ok(None),
+            _ => Err(GitError::Failed {
+                command: args.join(" "),
+                reason: reason(&output),
+            }),
+        }
+    }
+
     /// The folder in which git looks for hooks.
     pub fn hooks(&self) -> Result<PathBuf, GitError> {
         let output = answer(&self.root, &["rev-parse", "--git-path", "hooks"])?;

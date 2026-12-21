@@ -313,3 +313,21 @@ fn e04_t04_c1_a_reference_leads_to_a_file_of_the_commit() {
     commit(&dir, "Add it").unwrap();
     assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
 }
+
+#[test]
+fn e04_t08_c3_a_docs_branch_with_an_unrecorded_change_is_not_pushed() {
+    let (dir, remote) = with_remote("push-change").unwrap();
+    let plan = "Status: accepted (2026-12-01)\n## Release 0.1.0: first\nMust have:\n- a\n### E01 \
+                start\nstatus: planned | depends: none\nGoal: a\nOut of scope: b\n";
+    fs::create_dir_all(dir.path().join("docs/plan")).unwrap();
+    write(&dir, "docs/plan/plan.md", plan).unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/plan"])
+        .unwrap();
+    let changed = plan.replace("Goal: a", "Goal: c");
+    write(&dir, "docs/plan/plan.md", &changed).unwrap();
+    let output = push(&dir, &["origin", "HEAD"]).unwrap();
+    assert_refused(&remote, &output, "plan.md:5: E01 differs from the approved").unwrap();
+    let recorded = changed + "## Change log\n- 2026-12-21: E01: x\n";
+    write(&dir, "docs/plan/plan.md", &recorded).unwrap();
+    assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
+}

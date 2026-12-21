@@ -47,6 +47,9 @@ Commands:
                 Look for mistakes in the plan and its documents, or record that the
                 developer approved it
   plan show     Show the releases with their epics, status and dependencies
+  plan change [--approved <reason>]
+                Show what differs from the approved plan, or record that the developer
+                approved it
   epic check    Look for mistakes in the documents of the open epic
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
@@ -113,7 +116,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut rest = rest;
     let seconds = match command.as_str() {
         "setup" | "epic" => "check",
-        "plan" => "new, check or show",
+        "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
         "secrets" => "scan, review or allow",
@@ -144,6 +147,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan new"
             | "plan check"
             | "plan show"
+            | "plan change"
             | "epic check"
             | "status"
             | "secrets scan"
@@ -160,7 +164,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         // git names the file with the message.
         "hook commit-msg" | "brainstorm new" => 1,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" => usize::MAX,
+        "brainstorm close" | "plan change" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -195,10 +199,24 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
-        "plan new" | "plan show" => {
+        "plan new" | "plan show" | "plan change" => {
             let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
             let result = match command.as_str() {
                 "plan new" => plan::new(&dir),
+                "plan change" if words.is_empty() => plan::change(&dir, None),
+                "plan change" => {
+                    // One line, also when the reason has more.
+                    let reason = words[1..].join(" ");
+                    let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let has_reason = reason.contains(|c: char| c.is_alphanumeric());
+                    if words[0] != "--approved" || !has_reason {
+                        let message = "it is `devflow plan change`, and after the approval `devflow \
+                                       plan change --approved <reason>`";
+                        return wrong_use(err, message);
+                    }
+                    plan::change(&dir, Some(&reason))
+                }
                 _ => plan::show(&dir),
             };
             match result {

@@ -4,14 +4,14 @@ use std::io::Write;
 use std::path::Path;
 
 use super::Exit;
-use super::documents::{Answer, Approved, DocumentError, document, finish, with_place};
+use super::documents::{Answer, Approved, DocumentError, document, finish, today, with_place};
 use super::show::table;
-use crate::adapters::git::Repository;
+use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
-use crate::core::kit::{DECISIONS, GUIDE, PLAN, PRODUCT, SESSION, STANDARDS};
-use crate::core::{plan, standards};
+use crate::core::kit::{DECISIONS, GUIDE, PLAN, PRODUCT, SESSION, STANDARDS, WORK};
+use crate::core::{changes, plan, standards};
 use crate::formats::guide::{self, Reference};
-use crate::formats::plan::FRAME;
+use crate::formats::plan::{FRAME, read_all};
 use crate::formats::{approval, product};
 
 /// Writes the first plan. The product comes before it.
@@ -77,20 +77,113 @@ const APPROVED: Approved = Approved {
 /// Reports every mistake in one run: in the plan and in the documents it stands on. With
 /// `is_approved`, a plan without one is recorded as approved by the developer.
 pub fn check(dir: &Path, is_approved: bool, out: &mut dyn Write) -> Result<Exit, DocumentError> {
-    let root = Repository::find(dir)?.root;
-    let passed = check_documents(&root, out)?;
+    let repository = Repository::find(dir)?;
+    let approved = approved_plan(&repository, "HEAD")?;
+    let root = repository.root;
+    let passed = check_documents(&root, approved.as_deref(), out)?;
     if !passed {
         return finish(out, passed, "devflow plan check");
     }
     APPROVED.go_on(&root, out, is_approved)
 }
 
-/// The same for the files below `root`. Gives whether nothing is wrong.
-pub fn check_documents(root: &Path, out: &mut dyn Write) -> Result<bool, DocumentError> {
+/// The approved plan from which the work in `commit` started: the one of `develop`. `None` when
+/// it is not there, or still a draft.
+pub fn approved_plan(repository: &Repository, commit: &str) -> Result<Option<String>, GitError> {
+    let Some(start) = repository.common_commit(commit, WORK)? else {
+        return Ok(None);
+    };
+    let text = repository.file_in(&start, PLAN)?;
+    Ok(text.filter(|text| matches!(approval::read(text), Ok(Some(_)))))
+}
+
+/// Shows what differs from the approved plan. With the `reason` for which the developer approved
+/// it, the change is recorded.
+pub fn change(dir: &Path, reason: Option<&str>) -> Answer {
+    let repository = Repository::find(dir)?;
+    let Some(before) = approved_plan(&repository, "HEAD")? else {
+        return Ok(Err(format!(
+            "there is no approved plan on {WORK} yet, so a change needs no record. `devflow plan \
+             check --approved` records the approval of the whole plan."
+        )));
+    };
+    let root = repository.root;
+    let text = project_files::text(&root, PLAN)?.unwrap_or_default();
+    if !plan::mistakes(&text).is_empty() || approval::read(&text).is_err() {
+        return Ok(Err(format!(
+            "{PLAN} has mistakes. `devflow plan check` names them; correct them first."
+        )));
+    }
+    let changes = changes::between(&read_all(&before).0, &read_all(&text).0);
+    if changes.is_empty() {
+        return Ok(Ok(format!(
+            "Nothing differs from the approved plan on {WORK}. Change {PLAN} first, and run this \
+             command again.\n"
+        )));
+    }
+    let mut shown = format!("Different from the approved plan on {WORK}:\n");
+    for change in &changes {
+        shown += &format!("\n{}\n", change.name);
+        for detail in &change.details {
+            shown += &format!("  {detail}\n");
+        }
+        if !change.needed_by.is_empty() {
+            let waiting: Vec<_> = change.needed_by.iter().map(ToString::to_string).collect();
+            shown += &format!("  needed by: {}\n", waiting.join(", "));
+        }
+    }
+    let closed: Vec<_> = changes.iter().filter(|c| c.closed.is_some()).collect();
+    if !closed.is_empty() {
+        let names: Vec<_> = closed.iter().map(|change| &*change.name).collect();
+        return Ok(Err(format!(
+            "a completed or cancelled epic does not change any more: {}. Take the change back and \
+             plan a new epic.\n\n{shown}",
+            names.join(", ")
+        )));
+    }
+    let open = changes::unrecorded(&before, &text, &changes);
+    let Some(reason) = reason else {
+        shown += match open.is_empty() {
+            true => {
+                "\nNothing is left to record. Next step: commit it on a docs/ branch and open a \
+                     pull request into develop.\n"
+            }
+            false => {
+                "\nNext step: show this to the developer. When they approve it, record it with \
+                      `devflow plan change --approved <reason>`.\n"
+            }
+        };
+        return Ok(Ok(shown));
+    };
+    if open.is_empty() {
+        return Ok(Err(format!("nothing is left to record.\n\n{shown}")));
+    }
+    let recorded = changes::record(&text, &today(&root)?, &open, reason);
+    project_files::change(&root, PLAN, &recorded)?;
+    let names: Vec<_> = open.iter().map(|change| &*change.name).collect();
+    shown += &format!(
+        "\nRecorded in the change log of {PLAN}: {}.\n\nNext step: commit it on a docs/ branch and \
+         open a pull request into develop.\n",
+        names.join(", ")
+    );
+    Ok(Ok(shown))
+}
+
+/// The same for the files below `root`. `approved` is the plan from which the work started.
+/// Gives whether nothing is wrong.
+pub fn check_documents(
+    root: &Path,
+    approved: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<bool, DocumentError> {
     let mut passed = document(root, out, "plan", PLAN, |text| {
         let mut mistakes = plan::mistakes(text);
         // In front, so that it is seen: without a status nobody knows whether the plan counts.
         mistakes.splice(..0, approval::read(text).err());
+        // A line that is not understood would look like a change.
+        if let Some(approved) = approved.filter(|_| mistakes.is_empty()) {
+            mistakes = changes::mistakes(approved, text);
+        }
         Ok(with_place(PLAN, mistakes))
     })?;
     passed &= document(root, out, "standards", STANDARDS, |text| {

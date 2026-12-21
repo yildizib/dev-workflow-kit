@@ -60,8 +60,9 @@ pub fn of_documents(
     commit: &str,
     out: &mut dyn Write,
 ) -> Result<Option<String>, HookError> {
+    let approved = plan::approved_plan(repository, commit)?;
     let (folder, _) = repository.copy_of(&repository.content(commit)?)?;
-    let passed = plan::check_documents(&folder, out)?;
+    let passed = plan::check_documents(&folder, approved.as_deref(), out)?;
     Ok((!passed).then(|| {
         "the plan or a document it stands on has mistakes. Correct them, commit it and push again."
             .to_owned()
