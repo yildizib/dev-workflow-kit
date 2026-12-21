@@ -17,7 +17,7 @@ Out of scope: the statuses `verified` and `accepted` of an epic (E08)
 Documents: README (status)
 
 ## T03 test-results
-status: in_progress | issue: github#160 | branch: feature/E05-T03-test-results | pr: | depends: none
+status: completed | issue: github#160 | branch: feature/E05-T03-test-results | pr: #172 (c5c4b5f) | depends: none
 Goal: The result of every criterion is read from the output of the tests.
 - [ ] E05-T03-C1: From the output of `cargo test` and from JUnit XML a criterion is green when all tests with its ID in their name passed, red when one failed, and empty when none ran; an ignored test counts as not run.
 - [ ] E05-T03-C2: Output that breaks off or cannot be read is a mistake and never green.
