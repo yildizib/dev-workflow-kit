@@ -3,8 +3,7 @@
 //! Text before the first release and under a heading that is not a release is free.
 //! Inside a release every line must be understood; it is never skipped silently.
 
-use std::fmt;
-use std::str::FromStr;
+use super::terms::{EpicId, ReadError, Status};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
@@ -27,102 +26,6 @@ pub struct Epic {
     pub status: Status,
     pub depends: Vec<EpicId>,
 }
-
-/// The ID of an epic, for example `E03`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EpicId(u32);
-
-impl fmt::Display for EpicId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "E{:02}", self.0)
-    }
-}
-
-impl FromStr for EpicId {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        text.strip_prefix('E')
-            .and_then(|digits| digits.parse().ok())
-            .map(Self)
-            // Only the one spelling that is also written: not `E3`, `E003` or `E+3`.
-            .filter(|id| id.to_string() == text)
-            .ok_or_else(|| format!("'{text}' is not an epic ID such as E03"))
-    }
-}
-
-/// Where an epic stands in the status cycle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
-    Planned,
-    InProgress,
-    Blocked,
-    Verified,
-    Accepted,
-    Completed,
-    Cancelled,
-}
-
-impl Status {
-    const ALL: [Self; 7] = [
-        Self::Planned,
-        Self::InProgress,
-        Self::Blocked,
-        Self::Verified,
-        Self::Accepted,
-        Self::Completed,
-        Self::Cancelled,
-    ];
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Planned => "planned",
-            Self::InProgress => "in_progress",
-            Self::Blocked => "blocked",
-            Self::Verified => "verified",
-            Self::Accepted => "accepted",
-            Self::Completed => "completed",
-            Self::Cancelled => "cancelled",
-        }
-    }
-}
-
-impl fmt::Display for Status {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
-    }
-}
-
-impl FromStr for Status {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        Self::ALL
-            .into_iter()
-            .find(|status| status.name() == text)
-            .ok_or_else(|| {
-                let known = Self::ALL.map(Self::name).join(", ");
-                format!("unknown status '{text}'; known are: {known}")
-            })
-    }
-}
-
-/// Why a file was refused, and where.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReadError {
-    pub file: String,
-    /// Counted from 1.
-    pub line: usize,
-    pub message: String,
-}
-
-impl fmt::Display for ReadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: {}", self.file, self.line, self.message)
-    }
-}
-
-impl std::error::Error for ReadError {}
 
 /// Reads the text of a `plan.md`. `file` is only named in the error.
 pub fn read(file: &str, text: &str) -> Result<Plan, ReadError> {
