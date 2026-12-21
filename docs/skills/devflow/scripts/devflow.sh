@@ -56,12 +56,13 @@ PROJECT="$(cd "$PROJECT" && pwd)"
 # and every README, plus the starters in DOCS. The kit repository's own docs/ (skill, tests, plan, drafts) never ships.
 kit_files() {
   (cd "$KIT" && { for i in $ITEMS; do [ -e "$i" ] && find "$i" -type f ! -name .DS_Store ! -name '*.new' ! -name '*.pyc'; done \
-      | grep -Ev '^\.claude/(worktrees/|settings\.local\.json)|^\.devflow/(version|manifest\.tsv)|(^|/)README\.md$'
+      | grep -Ev '^\.claude/|^\.devflow/(version|manifest\.tsv)|(^|/)README\.md$'
+     echo .claude/settings.json   # nothing else in .claude/ is the kit's: the rest is local or private
      for k in $DOCS; do if [ -f "$k" ]; then echo "$k"; fi; done; } | LC_ALL=C sort -u) \
     | if [ "$SCOPE" = kit ]; then grep -E '^(\.devflow/|\.claude/settings\.json$)'; else cat; fi
 }
 # The kit repository has settings of its own; projects get the empty ones.
-source_of() { case "$1" in .devflow/qa.conf) echo "$KIT/.devflow/templates/qa.conf" ;; *) echo "$KIT/$1" ;; esac; }
+source_of() { case "$1" in .devflow/qa.conf) echo "$KIT/.devflow/templates/qa.conf" ;; .claude/settings.json) echo "$KIT_SETTINGS" ;; *) echo "$KIT/$1" ;; esac; }
 KIT_VERSION="$(cat "$KIT/VERSION" 2>/dev/null || echo unknown)"
 MANIFEST="$PROJECT/.devflow/manifest.tsv"
 INSTALLED="$(cat "$PROJECT/.devflow/version" 2>/dev/null || echo unknown)"
@@ -87,6 +88,10 @@ new_path() {
 }
 LEGACY=0; OLDROOT=0
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+# In a checkout of the kit, grants.py may have rewritten the working copy of settings.json: take what git has staged or
+# committed, so that no project starts with the grants of the kit's developer (E17-C1).
+KIT_SETTINGS="$KIT/.claude/settings.json"
+if [ ! -d "$SKILL_DIR/kit" ] && git -C "$KIT" show :./.claude/settings.json > "$WORK/kit-settings.json" 2>/dev/null; then KIT_SETTINGS="$WORK/kit-settings.json"; fi
 : > "$WORK/manifest"; : > "$WORK/moves"   # the manifest with today's paths; "old<TAB>new" of every file to move
 if [ -f "$MANIFEST" ]; then
   if grep -qE "$(printf '\t')(scripts|plan|logs)/" "$MANIFEST"; then OLDROOT=1; fi
@@ -240,7 +245,7 @@ elif mode == 'apply' and added:
         json.dump(own, f, indent=2, ensure_ascii=False)
         f.write('\n')
 PY
-  python3 -I "$WORK/merge.py" "$1" "$s" "$KIT/.claude/settings.json" || exit 1
+  python3 -I "$WORK/merge.py" "$1" "$s" "$KIT_SETTINGS" || exit 1
 }
 survey() {
   local b heads="" prstate=ok pr obstacles=0 dirty f
@@ -322,7 +327,7 @@ install_skeleton() {
       mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; echo "copied: $f"; base=""
     fi
     is_project_owned "$f" && continue
-    if [ -z "$base" ] && [ "$(sha "$KIT/$f")" = "$(sha "$PROJECT/$f")" ]; then base="$(sha "$KIT/$f")"; fi
+    if [ -z "$base" ] && [ "$(sha "$(source_of "$f")")" = "$(sha "$PROJECT/$f")" ]; then base="$(sha "$(source_of "$f")")"; fi
     if [ -n "$base" ]; then printf '%s\t%s\n' "$base" "$f" >> "$MANIFEST.tmp"; fi
   done < <(kit_files)
   if [ $FIRST = 0 ]; then  # keep entries of files the kit no longer has; update removes them
@@ -368,7 +373,7 @@ case "$CMD" in
         fi
         continue
       fi
-      kh="$(sha "$KIT/$f")"; mh="$(manifest_hash "$f")"; dest="$(current "$f")"
+      kh="$(sha "$(source_of "$f")")"; mh="$(manifest_hash "$f")"; dest="$(current "$f")"
       if [ ! -e "$dest" ]; then
         echo "ADD       $f"; n_new=$((n_new+1))
         [ $APPLY = 1 ] && { mkdir -p "$(dirname "$dest")"; cp -p "$(source_of "$f")" "$dest"; }

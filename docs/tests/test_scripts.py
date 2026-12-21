@@ -2727,5 +2727,68 @@ class FreezeGrantStateTest(Base):
         self.assertEqual(self.git("tag", cwd=p), "")
 
 
+class InstallSettingsTest(Base):
+    """E17-T01: the grants and private files of the kit checkout never reach a project."""
+
+    def setUp(self):
+        super().setUp()
+        self.env["CLAUDE_SKILLS_DIR"] = self.path("skills")
+        self.kit = self.path("kit")
+        shutil.copytree(REPO, self.kit, ignore=shutil.ignore_patterns(".git", ".claude", "__pycache__", ".pytest_cache", ".ruff_cache", "tmp"))
+        self.committed = json.dumps(kit_settings_json(), indent=2) + "\n"
+        self.write("kit/.claude/settings.json", self.committed)
+        self.git("init", "-q", ".", cwd=self.kit)
+        self.git("add", "-A", cwd=self.kit)
+        self.git("commit", "-q", "-m", "kit", cwd=self.kit)
+        granted = json.loads(self.committed)
+        granted["permissions"]["ask"] = []  # what grants.py grant all leaves, only in the working copy
+        self.write("kit/.claude/settings.json", json.dumps(granted))
+        self.write("kit/.claude/tasks.json", "private\n")
+        self.write("kit/.claude/settings.local.json", "{}\n")
+
+    def check_project(self, name):
+        self.assertEqual(os.listdir(self.path(name, ".claude")), ["settings.json"])
+        self.assertEqual(json.loads(self.read(name + "/.claude/settings.json")), json.loads(self.committed))
+        self.assertNotIn("tasks.json", self.read(name + "/.devflow/manifest.tsv"))
+        shown = self.run_cmd(sys.executable, ".devflow/scripts/grants.py", cwd=self.path(name), check=True).stdout
+        self.assertEqual(len(re.findall(r"(?m)^\S+ +not granted ", shown)), len(shown.strip().splitlines()), shown)
+
+    def test_E17_C1_E17_C2_no_way_of_setting_up_carries_the_grants_over(self):
+        installer = os.path.join(self.kit, "docs", "install-skill.sh")
+        script = self.path("skills", "devflow", "scripts", "devflow.sh")
+        for name, args in (("copied", ()), ("linked", ("--link",))):
+            with self.subTest(name):
+                self.run_cmd(installer, "-t", "claude", *args, check=True)
+                if name == "copied":
+                    self.assertEqual(os.listdir(self.path("skills", "devflow", "kit", ".claude")), ["settings.json"])
+                os.makedirs(self.path(name))
+                self.run_cmd(script, "init", "--project", self.path(name), check=True)
+                self.check_project(name)
+        with self.subTest("--init"):
+            os.makedirs(self.path("direct"))
+            self.run_cmd(installer, "--init", self.path("direct"), check=True)
+            self.check_project("direct")
+
+    def test_E17_C1_migrate_and_update_use_the_committed_settings_too(self):
+        script = os.path.join(self.kit, "docs", "skills", "devflow", "scripts", "devflow.sh")
+        self.write("old/.claude/settings.json", "{}\n")
+        self.run_cmd(script, "migrate", "--project", self.path("old"), "--apply", check=True)
+        self.assertEqual(json.loads(self.read("old/.claude/settings.json"))["permissions"], json.loads(self.committed)["permissions"])
+        os.makedirs(self.path("p"))
+        self.run_cmd(script, "init", "--project", self.path("p"), check=True)
+        out = self.run_cmd(script, "update", "--project", self.path("p"), check=True).stdout
+        self.assertIn("0 to add, 0 to update, 0 to remove, 0 conflicts", out)
+
+    def test_E17_C1_a_bundle_inside_a_project_uses_its_own_settings(self):
+        self.write("host/.claude/settings.json", "{}\n")
+        self.git("init", "-q", ".", cwd=self.path("host"))
+        self.git("add", "-A", cwd=self.path("host"))
+        self.env["CLAUDE_SKILLS_DIR"] = self.path("host", ".claude", "skills")
+        self.run_cmd(os.path.join(self.kit, "docs", "install-skill.sh"), "-t", "claude", check=True)
+        os.makedirs(self.path("p"))
+        self.run_cmd(self.path("host", ".claude", "skills", "devflow", "scripts", "devflow.sh"), "init", "--project", self.path("p"), check=True)
+        self.check_project("p")
+
+
 if __name__ == "__main__":
     unittest.main()
