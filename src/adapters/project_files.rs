@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
+use crate::core::kit::GUIDE;
 use crate::formats::config::{self, Config};
 use crate::formats::plan::{self, Epic, Plan};
 use crate::formats::tasks::{self, Task};
@@ -41,6 +42,25 @@ pub fn config(root: &Path) -> Result<Option<Config>, FileError> {
     text(root, CONFIG)?
         .map(|text| config::read(CONFIG, &text).map_err(FileError::Refused))
         .transpose()
+}
+
+/// The text of the agent guide; `None` when there is none.
+pub fn guide(root: &Path) -> Result<Option<String>, FileError> {
+    text(root, GUIDE)
+}
+
+/// Whether there is a file or folder at `path`, seen from the root of the repository.
+pub fn exists(root: &Path, path: &str) -> Result<bool, FileError> {
+    match fs::metadata(root.join(path)) {
+        Ok(_) => Ok(true),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            Ok(false)
+        }
+        Err(error) => Err(FileError::Unreadable {
+            file: path.to_owned(),
+            error,
+        }),
+    }
 }
 
 /// `None` when the repository has no plan yet.

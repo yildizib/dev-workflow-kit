@@ -64,6 +64,49 @@ impl Repository {
             branch: branch(dir)?,
         })
     }
+
+    /// The files in git that a `.gitignore` of the project names. The rules this user has for
+    /// all projects do not count: the answer must be the same on every machine.
+    pub fn tracked_but_ignored(&self) -> Result<Vec<PathBuf>, GitError> {
+        let args = [
+            "ls-files",
+            "-z",
+            "--cached",
+            "--ignored",
+            "--exclude-per-directory=.gitignore",
+        ];
+        let output = answer(&self.root, &args)?;
+        let names = output.split(|byte| *byte == 0);
+        Ok(names
+            .filter(|name| !name.is_empty())
+            .map(|name| OsString::from_vec(name.to_vec()).into())
+            .collect())
+    }
+
+    /// The folder in which git looks for hooks.
+    pub fn hooks(&self) -> Result<PathBuf, GitError> {
+        let output = answer(&self.root, &["rev-parse", "--git-path", "hooks"])?;
+        // The answer can be relative to the folder git ran in.
+        Ok(self.root.join(OsString::from_vec(without_line_end(output))))
+    }
+
+    /// Whether the last commit holds `file`. Without any commit it does not.
+    pub fn is_committed(&self, file: &str) -> Result<bool, GitError> {
+        let output = git(&self.root, &["cat-file", "-e", &format!("HEAD:{file}")])?;
+        Ok(output.status.success())
+    }
+}
+
+/// What a command that has to work writes to stdout.
+fn answer(dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    let output = git(dir, args)?;
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    Err(GitError::Failed {
+        command: args.join(" "),
+        reason: reason(&output),
+    })
 }
 
 /// Asks for the name behind HEAD, so a branch without a commit is found too.

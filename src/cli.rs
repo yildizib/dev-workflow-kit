@@ -15,7 +15,7 @@ Usage: devflow <command>
 
 Commands:
   help         Show this text
-  setup check  Run every check command once and show what is missing
+  setup check  Check the files of devflow and run every check command once
   status       Show the branch, the releases, the epics and the open tasks
   --version    Show the version
 ";
