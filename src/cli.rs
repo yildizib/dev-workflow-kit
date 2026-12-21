@@ -1,9 +1,14 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod brainstorm;
+mod documents;
+mod epic;
 mod handover;
 mod hook;
 mod hooks;
 mod init;
+mod plan;
+mod product;
 mod secrets;
 mod setup;
 mod show;
@@ -15,6 +20,8 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use crate::core::secrets::review::Reading;
+use crate::formats::brainstorm::End;
+use documents::DocumentError;
 use secrets::SecretsError;
 
 const HELP: &str = "\
@@ -25,6 +32,25 @@ Usage: devflow <command>
 Commands:
   help          Show this text
   init          Set devflow up in this project
+  product start Write docs/product.md with a question for every part
+  product check [--approved]
+                Show what is missing in it, or record that the developer approved it
+  brainstorm new <topic>
+                Write the file of a topic that has to be thought through
+  brainstorm list
+                Show the open and the closed topics
+  brainstorm close <topic> planned <epic IDs>
+  brainstorm close <topic> dropped <reason>
+                Write down how a topic ended
+  plan new      Write the first plan; the product must be approved
+  plan check [--approved]
+                Look for mistakes in the plan and its documents, or record that the
+                developer approved it
+  plan show     Show the releases with their epics, status and dependencies
+  plan change [--approved <reason>]
+                Show what differs from the approved plan, or record that the developer
+                approved it
+  epic check    Look for mistakes in the documents of the open epic
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -89,7 +115,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
     let seconds = match command.as_str() {
-        "setup" => "check",
+        "setup" | "epic" => "check",
+        "plan" => "new, check, show or change",
+        "product" => "start or check",
+        "brainstorm" => "new, list or close",
         "secrets" => "scan, review or allow",
         "hook" => "pre-commit, commit-msg or pre-push",
         _ => "",
@@ -110,6 +139,16 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "-V"
             | "init"
             | "setup check"
+            | "product start"
+            | "product check"
+            | "brainstorm new"
+            | "brainstorm list"
+            | "brainstorm close"
+            | "plan new"
+            | "plan check"
+            | "plan show"
+            | "plan change"
+            | "epic check"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -123,7 +162,12 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let takes = match command.as_str() {
         // git names the file with the message.
-        "hook commit-msg" => 1,
+        "hook commit-msg" | "brainstorm new" => 1,
+        // The IDs or the reason, in as many words as it takes.
+        "brainstorm close" | "plan change" => usize::MAX,
+        "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
+            1
+        }
         "secrets review" => 3,
         // The remote, by its name and its address.
         "secrets allow" | "hook pre-push" => 2,
@@ -137,10 +181,73 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         );
     }
     let text = match command.as_str() {
+        "product start" => match product::start(&std::env::current_dir()?, out) {
+            Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
+        "product check" => {
+            let is_approved = !rest.is_empty();
+            match product::check(&std::env::current_dir()?, is_approved, out) {
+                Ok(exit) => return Ok(exit),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "plan check" => {
+            let is_approved = !rest.is_empty();
+            match plan::check(&std::env::current_dir()?, is_approved, out) {
+                Ok(exit) => return Ok(exit),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "plan new" | "plan show" | "plan change" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let result = match command.as_str() {
+                "plan new" => plan::new(&dir),
+                "plan change" if words.is_empty() => plan::change(&dir, None),
+                "plan change" => {
+                    // One line, also when the reason has more.
+                    let reason = words[1..].join(" ");
+                    let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let has_reason = reason.contains(|c: char| c.is_alphanumeric());
+                    if words[0] != "--approved" || !has_reason {
+                        let message = "it is `devflow plan change`, and after the approval `devflow \
+                                       plan change --approved <reason>`";
+                        return wrong_use(err, message);
+                    }
+                    plan::change(&dir, Some(&reason))
+                }
+                _ => plan::show(&dir),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "epic check" => match epic::check(&std::env::current_dir()?, out) {
+            Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
         "setup check" => match setup::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },
+        _ if command.starts_with("brainstorm ") => {
+            let Some(result) = about_a_topic(&command, rest)? else {
+                return wrong_use(
+                    err,
+                    "it is `devflow brainstorm new <topic>`, `devflow brainstorm list`, and \
+                     `devflow brainstorm close <topic> planned <epic IDs>` or \
+                     `... <topic> dropped <reason>`",
+                );
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         _ if command.starts_with("secrets ") => {
             let Some(result) = about_secrets(&command, rest)? else {
                 return wrong_use(
@@ -204,6 +311,38 @@ fn about_secrets(command: &str, rest: &[OsString]) -> io::Result<Option<secrets:
         ("secrets allow", [finding, reason]) => secrets::allow(&dir, finding, reason),
         _ => return Ok(None),
     }))
+}
+
+/// `None` when the words after the command do not fit.
+fn about_a_topic(command: &str, rest: &[OsString]) -> io::Result<Option<documents::Answer>> {
+    let dir = std::env::current_dir()?;
+    let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+    let words: Vec<&str> = words
+        .iter()
+        .flat_map(|word| word.split_whitespace())
+        .collect();
+    let end = match (command, &words[..]) {
+        ("brainstorm new", [topic]) => return Ok(Some(brainstorm::new(&dir, topic))),
+        ("brainstorm list", []) => return Ok(Some(brainstorm::list(&dir))),
+        ("brainstorm close", [_, "planned", ids @ ..]) => {
+            let ids = ids.iter().flat_map(|word| word.split(','));
+            let ids = ids.filter(|id| !id.is_empty()).map(str::parse);
+            let mut ids: Vec<_> = match ids.collect() {
+                Ok(ids) => ids,
+                Err(_) => return Ok(None),
+            };
+            ids.sort_unstable();
+            ids.dedup();
+            End::Planned(ids)
+        }
+        ("brainstorm close", [_, "dropped", reason @ ..]) => End::Dropped(reason.join(" ")),
+        _ => return Ok(None),
+    };
+    let is_empty = match &end {
+        End::Planned(ids) => ids.is_empty(),
+        End::Dropped(reason) => !reason.contains(|c: char| c.is_alphanumeric()),
+    };
+    Ok((!is_empty).then(|| brainstorm::close(&dir, words[0], &end)))
 }
 
 /// Shows why a gate stops the step.

@@ -32,6 +32,12 @@ impl FromStr for EpicId {
     }
 }
 
+/// Whether the text can be a part of the name of a branch, a folder and a file.
+pub fn is_name(text: &str) -> bool {
+    let is_allowed = |c: u8| c.is_ascii_alphanumeric() || c == b'-';
+    !text.is_empty() && text.bytes().all(is_allowed)
+}
+
 /// Where an epic or a task stands in the status cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -87,6 +93,9 @@ impl FromStr for Status {
             })
     }
 }
+
+/// A line, counted from 1, and what is wrong there.
+pub type Mistake = (usize, String);
 
 /// Why a file was refused, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]

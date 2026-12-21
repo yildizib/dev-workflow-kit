@@ -355,6 +355,34 @@ impl Repository {
         Ok(!answer(&self.root, &args)?.is_empty())
     }
 
+    /// The last commit that `commit` and `branch` have in common; `branch` counts here and as the
+    /// last fetch saw it. `None` when there is no such branch.
+    pub fn common_commit(&self, commit: &str, branch: &str) -> Result<Option<String>, GitError> {
+        let here = format!("refs/heads/{branch}");
+        let remote = format!("refs/remotes/*/{branch}");
+        let format = "--format=%(objectname)";
+        let found = answer(&self.root, &["for-each-ref", format, &here, &remote])?;
+        let found = String::from_utf8_lossy(&found).into_owned();
+        if found.is_empty() || self.commit_of(commit)?.is_none() {
+            return Ok(None);
+        }
+        let mut args = vec!["merge-base", commit];
+        args.extend(found.lines());
+        let output = git(&self.root, &args)?;
+        match output.status.code() {
+            Some(0) => {
+                let id = without_line_end(output.stdout);
+                Ok(Some(String::from_utf8_lossy(&id).into_owned()))
+            }
+            // Their histories have nothing in common.
+            Some(1) => Ok(None),
+            _ => Err(GitError::Failed {
+                command: args.join(" "),
+                reason: reason(&output),
+            }),
+        }
+    }
+
     /// The folder in which git looks for hooks.
     pub fn hooks(&self) -> Result<PathBuf, GitError> {
         let output = answer(&self.root, &["rev-parse", "--git-path", "hooks"])?;
@@ -520,6 +548,40 @@ impl Repository {
     pub fn holds(&self, commit: &str, path: &str) -> Result<bool, GitError> {
         let output = git(&self.root, &["cat-file", "-e", &format!("{commit}:{path}")])?;
         Ok(output.status.success())
+    }
+}
+
+/// The time now in seconds since 1970, moved to the time zone of the computer. The standard
+/// library does not know the zone; git does.
+pub fn local_time(dir: &Path) -> Result<i64, GitError> {
+    let args = [
+        // git wants to know who asks, but the answer does not depend on it.
+        "-c",
+        "user.name=devflow",
+        "-c",
+        "user.email=devflow",
+        "var",
+        "GIT_COMMITTER_IDENT",
+    ];
+    let mut command = command(dir, &args);
+    for name in [
+        "GIT_COMMITTER_DATE",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+    ] {
+        command.env_remove(name);
+    }
+    let output = String::from_utf8_lossy(&succeed(command, &args)?).into_owned();
+    // `<name> <<address>> 1797811200 +0300`
+    let mut words = output.trim_end().rsplitn(3, ' ');
+    let zone = words.next().and_then(|zone| zone.parse::<i64>().ok());
+    let seconds = words.next().and_then(|seconds| seconds.parse::<i64>().ok());
+    match (seconds, zone) {
+        (Some(seconds), Some(zone)) => Ok(seconds + (zone / 100 * 60 + zone % 100) * 60),
+        _ => Err(GitError::Failed {
+            command: args.join(" "),
+            reason: format!("no time in '{}'", output.trim_end()),
+        }),
     }
 }
 

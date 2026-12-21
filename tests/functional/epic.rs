@@ -1,0 +1,152 @@
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use crate::repository::TempDir;
+
+/// Runs `epic check` in a repository with these files.
+fn check(name: &str, files: &[(&str, &str)]) -> io::Result<(Option<i32>, String)> {
+    let dir = TempDir::new(name)?;
+    dir.git(&["init", "--quiet"])?;
+    for (file, text) in files {
+        let path = dir.path().join("docs/plan").join(file);
+        fs::create_dir_all(path.parent().unwrap_or(&path))?;
+        fs::write(path, text)?;
+    }
+    let output = dir.devflow(dir.path(), &["epic", "check"])?;
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    Ok((output.status.code(), text))
+}
+
+const PLAN: &str = "\
+## Release 0.1.0: first sale
+Must have:
+- a card can be saved
+### E01 skeleton
+status: completed | depends: none
+Goal: It starts.
+Out of scope: the rest
+### E02 payment
+status: in_progress | depends: E01
+Goal: It pays.
+Out of scope: refunds
+";
+
+const EPIC: &str = "\
+# E02 payment
+
+Goal: It pays.
+
+Out of scope: refunds
+
+## Epic criteria
+
+- A card is accepted.
+";
+
+const TASKS: &str = "\
+# E02 payment: tasks
+
+## T01 card
+status: planned | issue: | branch: | pr: | depends: none
+Goal: A card is saved.
+- [ ] E02-T01-C1: A card is saved.
+Out of scope: more
+Documents: none
+";
+
+#[test]
+fn e04_t03_c1_and_c2_the_mistakes_in_the_tasks_are_shown() {
+    let files = |tasks| {
+        [
+            ("plan.md", PLAN),
+            ("E02-payment/epic.md", EPIC),
+            ("E02-payment/tasks.md", tasks),
+        ]
+    };
+    let (code, text) = check("epic-good", &files(TASKS)).unwrap();
+    let expected = "  E02 epic.md      passed\n  E02 tasks.md     passed\n";
+    assert_eq!((code, text.as_str()), (Some(0), expected));
+    let broken = TASKS
+        .replace("Documents: none\n", "")
+        .replace("E02-T01-C1", "E02-T03-C1")
+        .replace("depends: none", "depends: T01, T05");
+    let (code, text) = check("epic-bad", &files(&broken)).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    for expected in [
+        "docs/plan/E02-payment/tasks.md:3: task T01 has no documents",
+        "tasks.md:4: task T01 depends on T05, which is not in this epic",
+        "tasks.md:4: tasks wait for each other: T01 -> T01",
+        "tasks.md:6: criterion E02-T03-C1 does not belong to E02-T01",
+        "run `devflow epic check` again",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[test]
+fn e04_t03_c3_epic_md_has_its_parts_and_the_name_of_the_plan() {
+    let broken = EPIC
+        .replace("payment", "paying")
+        .replace("- A card is accepted.\n", "");
+    let files = [
+        ("plan.md", PLAN),
+        ("E02-payment/epic.md", broken.as_str()),
+        ("E02-paying/tasks.md", TASKS),
+    ];
+    let (code, text) = check("epic-name", &files).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    for expected in [
+        "docs/plan/E02-payment/epic.md:1: the heading is '# E02 paying', but plan.md names this epic 'E02 payment'",
+        "epic.md:1: the epic has no criteria",
+        "docs/plan/E02-paying: docs/plan/plan.md names this epic 'E02 payment'; expected docs/plan/E02-payment",
+        "not written yet: docs/plan/E02-payment/tasks.md does not exist",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[test]
+fn without_an_open_epic_there_is_nothing_to_check() {
+    let closed = PLAN.replace("in_progress", "planned");
+    for (name, files) in [
+        ("epic-none", &[("plan.md", closed.as_str())][..]),
+        ("epic-no-plan", &[]),
+    ] {
+        let (code, text) = check(name, files).unwrap();
+        assert_eq!(code, Some(0), "{text}");
+        assert!(text.contains("No epic is open"), "{text}");
+    }
+}
+
+/// Every epic of this repository, as if it were the open one.
+#[test]
+fn the_epics_of_this_repository_are_in_order() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/plan");
+    let read = |file: String| fs::read_to_string(root.join(file)).unwrap();
+    let mut checked = 0;
+    for entry in fs::read_dir(&root).unwrap() {
+        let folder = entry.unwrap().file_name().into_string().unwrap();
+        let Some((id, name)) = folder.split_once('-') else {
+            continue;
+        };
+        let plan = PLAN.replace("E02 payment", &format!("{id} {name}"));
+        let plan = plan.replace(
+            "### E01 skeleton\nstatus: completed",
+            "### E99 a\nstatus: completed",
+        );
+        let plan = plan.replace("depends: E01", "depends: E99");
+        let (epic, tasks) = (format!("{folder}/epic.md"), format!("{folder}/tasks.md"));
+        let (epic_text, tasks_text) = (read(epic.clone()), read(tasks.clone()));
+        let files = [
+            ("plan.md", plan.as_str()),
+            (epic.as_str(), epic_text.as_str()),
+            (tasks.as_str(), tasks_text.as_str()),
+        ];
+        let (code, text) = check(&format!("epic-own-{id}"), &files).unwrap();
+        assert_eq!(code, Some(0), "{folder}: {text}");
+        checked += text.matches(" passed\n").count();
+    }
+    assert!(checked >= 8, "{checked}");
+}

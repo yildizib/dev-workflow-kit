@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -89,6 +89,39 @@ Tasks of E02 payment
   T02 card-form     in_progress
 ```
 
+`devflow product start` writes `docs/product.md` with a question for every part: user, problem, first release, out of scope, success measure and critical core. It never overwrites a file that exists. The agent asks you the questions and writes your answers below them.
+
+`devflow product check` names every part that is still empty. When you have approved a complete file, the agent records it with `devflow product check --approved`: `Status: draft` becomes `Status: accepted (<date>)`. devflow cannot see who said yes, so check that line in the pull request.
+
+`devflow brainstorm` keeps one file for every topic that has to be thought through before it is planned:
+
+- `devflow brainstorm new card-payment` writes `docs/brainstorm/<date>-card-payment.md` with its parts: question, what we know, options, open questions, direction and rough tasks.
+- `devflow brainstorm list` shows the open topics with the number of their open questions, and the closed ones with their end.
+- `devflow brainstorm close card-payment planned E04, E05` or `devflow brainstorm close card-payment dropped "the bank does not offer it"` writes the end into the file. The epics must be in the plan, and no question may be open: an answered one is marked with `- [x]` or leaves the list.
+
+`devflow plan new` writes the first plan, `docs/plan/plan.md`, once you have approved the product. It has one release, whose first epic `E01` is always the skeleton: one thin flow from end to end, and the check commands of the project. `devflow plan show` lists the releases with their epics, status and dependencies.
+
+An approved plan changes only with a record. Change `docs/plan/plan.md` on a `docs/` branch; then `devflow plan change` shows what differs from the plan on `develop` and which epics wait for it. When you have approved the change, `devflow plan change --approved "<reason>"` writes it into the `## Change log` with its date. An epic that is completed or cancelled does not change any more. A changed note (`Notes:`) needs no record.
+
+`devflow plan check` looks for mistakes in the plan, `docs/plan/plan.md`, and in the documents it stands on. It names all of them with file and line in one run:
+
+- a line it does not understand, a wrong ID, name or status, and an ID that is used twice
+- an epic without its goal (`Goal:`) or its limits (`Out of scope:`), and a release without its list `Must have:`
+- a plan without `Status: draft` or `Status: accepted (<date>)`
+- a dependency on an epic that is not in the plan, or epics that wait for each other: `E02 -> E04 -> E03 -> E02`
+- coding standards (`docs/coding-standards.md`) that name no decision record, or one that is missing or not in force. They name them like this: `Based on the decision records 0001 and 0002.` A record is the file `docs/architecture/adr/0001-<name>.md` with the line `Status: accepted (<date>)`
+- a change of an approved plan that no new line under `## Change log` names, and every change of a completed or cancelled epic
+- an approved plan that is no longer there
+- a file or folder that `AGENTS.md` refers to and that does not exist
+
+A document that is not written yet is no mistake; the command says so and goes on. When you have approved a plan without mistakes, the agent records it with `devflow plan check --approved`.
+
+`devflow epic check` does the same for the open epic, in its folder `docs/plan/<epic>/`:
+
+- an `epic.md` without `Goal:`, `Out of scope:` or a point under `## Epic criteria`, and a heading or a folder with another name than the plan gives the epic
+- a task without `Goal:`, `Out of scope:`, `Documents:` (`none` when it changes none) or a criterion, and a criterion that belongs to another task
+- an ID that is used twice, a dependency on a task that is not in the epic, and tasks that wait for each other
+
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 
 - a file of devflow that is missing, with the command that restores it
@@ -133,7 +166,8 @@ Before a push the name of the branch on the remote decides:
 |---|---|
 | `main`, `develop`, `gh-pages` | Refused, also a forced one and a deletion. Only the first push, which creates the branch on the remote, is accepted, without any check. |
 | `feature/`, `hotfix/` | The secret scan, and `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`. They see the pushed commit, not the files in your folder. They do not run again when only documents changed since the last push. |
-| `docs/`, `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
+| `docs/` | The secret scan, and `devflow plan check` on the files of the pushed commit. |
+| `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
 | Any other name | Refused, with the command that renames the branch. |
 
 The scan reads every new commit, not only the last one: a secret that a later commit took out is still in the history. A tag is scanned the same way, because it brings its commits along. The deletion of other branches and of tags passes.

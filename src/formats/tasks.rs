@@ -4,13 +4,16 @@
 //! it is never skipped silently.
 
 use std::fmt;
+use std::iter::Peekable;
 use std::str::FromStr;
 
-use super::terms::{EpicId, ReadError, Status, number};
+use super::terms::{EpicId, Mistake, ReadError, Status, number};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
     pub id: TaskId,
+    /// The line of its heading; the status and the dependencies are in the next one.
+    pub line: usize,
     pub name: String,
     pub status: Status,
     pub depends: Vec<TaskId>,
@@ -40,6 +43,7 @@ impl FromStr for TaskId {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Criterion {
+    pub line: usize,
     /// The last part of the ID: 1 in `E03-T02-C1`.
     pub number: u32,
     pub proof: ProofKind,
@@ -60,46 +64,188 @@ pub enum ProofKind {
 
 /// Reads the text of the `tasks.md` of `epic`. `file` is only named in the error.
 pub fn read(file: &str, epic: EpicId, text: &str) -> Result<Vec<Task>, ReadError> {
-    let mut tasks: Vec<Task> = Vec::new();
-    let mut lines = (1..).zip(text.lines());
-    while let Some((number, line)) = lines.next() {
-        let refuse = |line, message| ReadError {
+    let reading = Reader::read(epic, text);
+    match reading.broken.into_iter().next() {
+        Some((line, message)) => Err(ReadError {
             file: file.to_owned(),
             line,
             message,
+        }),
+        None => Ok(reading.tasks),
+    }
+}
+
+/// Reads as much as possible and gives every mistake: broken lines, and parts that are missing.
+pub fn read_all(epic: EpicId, text: &str) -> (Vec<Task>, Vec<Mistake>) {
+    let mut reading = Reader::read(epic, text);
+    if reading.tasks.is_empty() && reading.broken.is_empty() {
+        let message = "the epic has no task; expected '## T01 name'";
+        reading.missing.push((1, message.to_owned()));
+    }
+    let mut mistakes = reading.broken;
+    mistakes.append(&mut reading.missing);
+    (reading.tasks, mistakes)
+}
+
+struct Reader {
+    epic: EpicId,
+    tasks: Vec<Task>,
+    /// Lines that are not understood, in the order of the file.
+    broken: Vec<Mistake>,
+    /// Parts that are not there. The tasks can be read without them.
+    missing: Vec<Mistake>,
+    /// The task the current line belongs to; `None` before the first one.
+    open: Option<OpenTask>,
+}
+
+struct OpenTask {
+    /// `None` when its heading does not say it.
+    id: Option<TaskId>,
+    line: usize,
+    has_status: bool,
+    has_criteria: bool,
+    /// For each of `FIELDS`.
+    has_field: [bool; 3],
+}
+
+const FIELDS: [(&str, &str); 3] = [
+    ("Goal:", "goal"),
+    ("Out of scope:", "limits"),
+    ("Documents:", "documents"),
+];
+
+impl Reader {
+    fn read(epic: EpicId, text: &str) -> Self {
+        let mut reader = Self {
+            epic,
+            tasks: Vec::new(),
+            broken: Vec::new(),
+            missing: Vec::new(),
+            open: None,
         };
-        if is_task_heading(line) {
-            let (id, name) = task_heading(line).map_err(|message| refuse(number, message))?;
-            let (status, depends) = match lines.next() {
-                Some((number, line)) => {
-                    status_line(line).map_err(|message| refuse(number, message))?
+        let mut lines = (1..).zip(text.lines()).peekable();
+        while let Some((number, line)) = lines.next() {
+            if is_task_heading(line) {
+                reader.close();
+                reader.open(number, line, &mut lines);
+            } else {
+                reader.line(number, line);
+            }
+        }
+        reader.close();
+        reader
+    }
+
+    fn open<'a>(
+        &mut self,
+        number: usize,
+        line: &str,
+        lines: &mut Peekable<impl Iterator<Item = (usize, &'a str)>>,
+    ) {
+        let (id, name) = match task_heading(line) {
+            Ok((id, name)) => (Some(id), name),
+            Err(message) => {
+                self.broken.push((number, message));
+                let words = line.trim_start_matches('#');
+                let id = words.split_whitespace().next();
+                (id.and_then(|id| id.parse().ok()), String::new())
+            }
+        };
+        let status = match lines.peek().copied() {
+            Some((number, line)) => {
+                if !line.starts_with(['#', '-']) && field(line).is_none() {
+                    lines.next();
                 }
-                None => return Err(refuse(number, format!("task {id} has no status line"))),
-            };
-            tasks.push(Task {
+                status_line(line).map_err(|message| (number, message))
+            }
+            None => {
+                let message = format!("{} has no status line", label(id));
+                Err((number, message))
+            }
+        };
+        let has_status = status.is_ok();
+        let (status, depends) = status.unwrap_or_else(|mistake| {
+            self.broken.push(mistake);
+            (Status::Planned, Vec::new())
+        });
+        if let Some(id) = id {
+            self.tasks.push(Task {
                 id,
+                line: number,
                 name,
                 status,
                 depends,
                 criteria: Vec::new(),
             });
-        } else if let Some(task) = tasks.last_mut() {
-            if line.starts_with("- ") {
-                let read = criterion(epic, task.id, line);
-                task.criteria
-                    .push(read.map_err(|message| refuse(number, message))?);
-            } else if !line.trim().is_empty() && !is_field(line) {
-                return Err(refuse(number, format!("line not understood: '{line}'")));
+        }
+        self.open = Some(OpenTask {
+            id,
+            line: number,
+            has_status,
+            has_criteria: false,
+            has_field: [false; 3],
+        });
+    }
+
+    fn close(&mut self) {
+        let Some(task) = self.open.take() else {
+            return;
+        };
+        let name = label(task.id);
+        for ((field, part), is_there) in FIELDS.into_iter().zip(task.has_field) {
+            if !is_there {
+                let message = format!("{name} has no {part}; expected '{field} ...'");
+                self.missing.push((task.line, message));
             }
         }
+        if !task.has_criteria {
+            let id = task
+                .id
+                .map_or_else(|| "T01".to_owned(), |id| id.to_string());
+            let message = format!(
+                "{name} has no criterion; expected '- [ ] {}-{id}-C1: what is true'",
+                self.epic
+            );
+            self.missing.push((task.line, message));
+        }
     }
-    Ok(tasks)
+
+    /// A line that is no heading and no status.
+    fn line(&mut self, number: usize, line: &str) {
+        let Some(open) = &mut self.open else {
+            return;
+        };
+        if line.starts_with("- ") {
+            open.has_criteria = true;
+            // Without the ID of the task nobody can say whether the criterion belongs to it.
+            let task = self
+                .tasks
+                .last_mut()
+                .filter(|task| Some(task.id) == open.id);
+            if let Some(task) = task {
+                match criterion(self.epic, task.id, number, line) {
+                    Ok(criterion) => task.criteria.push(criterion),
+                    Err(message) => self.broken.push((number, message)),
+                }
+            }
+        } else if let Some((index, text)) = field(line) {
+            open.has_field[index] |= !text.trim().is_empty();
+        } else if !line.trim().is_empty() && (open.has_status || !line.starts_with("status:")) {
+            let message = format!("line not understood: '{line}'");
+            self.broken.push((number, message));
+        }
+    }
 }
 
-fn is_field(line: &str) -> bool {
-    ["Goal:", "Out of scope:", "Documents:"]
-        .iter()
-        .any(|label| line.starts_with(label))
+/// How a message names a task.
+fn label(id: Option<TaskId>) -> String {
+    id.map_or_else(|| "the task".to_owned(), |id| format!("task {id}"))
+}
+
+/// Which of `FIELDS` the line is, and what it says.
+fn field(line: &str) -> Option<(usize, &str)> {
+    let mut fields = FIELDS.iter().enumerate();
+    fields.find_map(|(index, (field, _))| Some((index, line.strip_prefix(field)?)))
 }
 
 /// Every heading of the second level, also one without the space after `##`.
@@ -159,7 +305,7 @@ fn not_a_status_line(line: &str) -> String {
 }
 
 /// Reads `- [ ] E03-T02-C1 [epic]: text`.
-fn criterion(epic: EpicId, task: TaskId, line: &str) -> Result<Criterion, String> {
+fn criterion(epic: EpicId, task: TaskId, at: usize, line: &str) -> Result<Criterion, String> {
     let broken =
         || format!("broken criterion '{line}'; expected '- [ ] {epic}-{task}-C1: what is true'");
     let (ticked, rest) = if let Some(rest) = line.strip_prefix("- [ ] ") {
@@ -193,6 +339,7 @@ fn criterion(epic: EpicId, task: TaskId, line: &str) -> Result<Criterion, String
         return Err(format!("criterion {id} does not belong to {epic}-{task}"));
     }
     Ok(Criterion {
+        line: at,
         number,
         proof,
         ticked,

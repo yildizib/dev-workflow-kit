@@ -38,8 +38,23 @@ pub const WORK: &str = "develop";
 /// The branch on which devflow enters a project that has commits already.
 pub const INSTALL: &str = "kit/devflow-install";
 
+/// What is built, for whom, and what is out.
+pub const PRODUCT: &str = "docs/product.md";
+
+/// Holds a file for every topic that was thought through.
+pub const BRAINSTORMS: &str = "docs/brainstorm";
+
 /// The plan of a project.
 pub const PLAN: &str = "docs/plan/plan.md";
+
+/// Holds a folder for every epic that was started, for example `E03-payment`.
+pub const EPICS: &str = "docs/plan";
+
+/// The rules for the code of a project, written from its decision records.
+pub const STANDARDS: &str = "docs/coding-standards.md";
+
+/// The folder of the decision records.
+pub const DECISIONS: &str = "docs/architecture/adr";
 
 const IGNORE: &str = ".gitignore";
 /// The guide of Claude Code; it only names the other one.

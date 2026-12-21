@@ -155,7 +155,10 @@ fn e01_t07_c2_without_a_plan_it_says_so_and_names_the_next_step() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("No plan yet"), "{text}");
-    assert!(text.contains("Next step: write"), "{text}");
+    assert!(
+        text.contains("Next step: `devflow product start`"),
+        "{text}"
+    );
     assert!(text.contains("docs/plan/plan.md"), "{text}");
 }
 

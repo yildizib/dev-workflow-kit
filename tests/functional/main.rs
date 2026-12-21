@@ -1,6 +1,8 @@
 //! Functional tests: they run the real program.
 
+mod brainstorm;
 mod cli;
+mod epic;
 mod hook_branches;
 mod hook_checks;
 mod hook_message;
@@ -11,6 +13,8 @@ mod init;
 mod init_existing;
 mod own_hooks;
 mod own_kit;
+mod plan;
+mod product;
 mod program_copy;
 mod repository;
 mod setup;

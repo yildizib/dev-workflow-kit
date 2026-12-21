@@ -1,0 +1,98 @@
+//! The reader of `epic.md`. Only its frame is read; everything else in it is free text.
+
+use super::terms::Mistake;
+
+const CRITERIA: &str = "## Epic criteria";
+
+/// Everything that is wrong in the text of the `epic.md` of the epic that `plan.md` calls
+/// `title`, for example `E03 payment`.
+pub fn mistakes(title: &str, text: &str) -> Vec<Mistake> {
+    let mut mistakes = Vec::new();
+    let expected = format!("# {title}");
+    let mut lines = (1..).zip(text.lines());
+    let heading = lines.find(|(_, line)| !line.trim().is_empty());
+    let (line, heading) = heading.unwrap_or((1, ""));
+    if heading.trim_end() != expected {
+        let message = format!(
+            "the heading is '{heading}', but plan.md names this epic '{title}'; expected '{expected}'"
+        );
+        mistakes.push((line, message));
+    }
+    for (label, part) in [("Goal:", "goal"), ("Out of scope:", "limits")] {
+        let is_there = text.lines().any(|line| {
+            line.strip_prefix(label)
+                .is_some_and(|text| !text.trim().is_empty())
+        });
+        if !is_there {
+            let message = format!("the epic has no {part}; expected '{label} ...'");
+            mistakes.push((line, message));
+        }
+    }
+    let section = text.lines().skip_while(|line| line.trim_end() != CRITERIA);
+    let mut section = section.skip(1).take_while(|line| !line.starts_with('#'));
+    let is_point = |line: &str| {
+        line.strip_prefix("- ")
+            .is_some_and(|t| !t.trim().is_empty())
+    };
+    if !section.any(is_point) {
+        let message =
+            format!("the epic has no criteria; expected '{CRITERIA}', and a line '- ...' for each");
+        mistakes.push((line, message));
+    }
+    mistakes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EPIC: &str = "\
+# E03 payment
+
+Goal: The user can pay.
+
+Out of scope: refunds
+
+## Epic criteria
+
+- A card is accepted.
+
+## Decisions
+
+- None.
+";
+
+    #[test]
+    fn e04_t03_c3_a_missing_part_or_another_name_is_refused() {
+        assert_eq!(mistakes("E03 payment", EPIC), []);
+        assert_eq!(mistakes("E03 payment", &EPIC.replace('\n', "\r\n")), []);
+        for (from, to, expected) in [
+            ("Goal: The", "The", "the epic has no goal"),
+            ("Goal: The user can pay.", "Goal: ", "the epic has no goal"),
+            ("Out of scope: refunds", "", "the epic has no limits"),
+            (
+                "## Epic criteria",
+                "## Criteria",
+                "the epic has no criteria",
+            ),
+            ("- A card is accepted.", "", "the epic has no criteria"),
+            (
+                "E03 payment",
+                "E03 paying",
+                "the heading is '# E03 paying', but plan.md",
+            ),
+            (
+                "E03 payment",
+                "E02 payment",
+                "the heading is '# E02 payment', but",
+            ),
+            ("# E03", "E03", "the heading is 'E03 payment', but"),
+        ] {
+            let found = mistakes("E03 payment", &EPIC.replacen(from, to, 1));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].0, 1);
+            assert!(found[0].1.starts_with(expected), "{found:?}");
+        }
+        assert_eq!(mistakes("E03 payment", "").len(), 4);
+    }
+}

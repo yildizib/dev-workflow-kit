@@ -265,3 +265,69 @@ fn e03_t09_c2_a_tag_is_scanned_too() {
     assert_accepted(&push(&dir, &["origin", "light", "full"]).unwrap());
     assert_accepted(&push(&dir, &["origin", "--delete", "light"]).unwrap());
 }
+
+#[test]
+fn e04_t04_c1_a_docs_branch_with_a_broken_plan_is_not_pushed() {
+    let (dir, remote) = with_remote("push-plan").unwrap();
+    let plan = "Status: draft\n## Release 0.1.0: first\nMust have:\n- a\n### E01 start\nstatus: planned | \
+                depends: none\nGoal: a\nOut of scope: b\n";
+    let broken = plan.replace("depends: none", "depends: E07");
+    dir.git(&["checkout", "--quiet", "-b", "docs/plan"])
+        .unwrap();
+    fs::create_dir_all(dir.path().join("docs/plan")).unwrap();
+    write(&dir, "docs/plan/plan.md", &broken).unwrap();
+
+    // Corrected in the working copy, but not in the commit.
+    fs::write(dir.path().join("docs/plan/plan.md"), plan).unwrap();
+    let output = push(&dir, &["origin", "HEAD"]).unwrap();
+    assert_refused(&remote, &output, "plan.md:6: epic E01 depends on E07").unwrap();
+    assert_refused(&remote, &output, "has mistakes. Correct them, commit").unwrap();
+
+    dir.git(&["add", "--all"]).unwrap();
+    commit(&dir, "Correct it").unwrap();
+    // Broken in the working copy, but not in the commit.
+    fs::write(dir.path().join("docs/plan/plan.md"), &broken).unwrap();
+    assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
+    let file = fs::read_to_string(dir.path().join("docs/plan/plan.md")).unwrap();
+    assert_eq!(file, broken);
+    // Only documents are checked, and only on a docs/ branch.
+    assert_eq!(ran(&dir).unwrap(), "");
+    dir.git(&["checkout", "--quiet", "-b", "kit/plan"]).unwrap();
+    write(&dir, "docs/plan/plan.md", &broken).unwrap();
+    assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
+}
+
+#[test]
+fn e04_t04_c1_a_reference_leads_to_a_file_of_the_commit() {
+    let (dir, remote) = with_remote("push-reference").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/guide"])
+        .unwrap();
+    let guide = dir.path().join("AGENTS.md");
+    let text = fs::read_to_string(&guide).unwrap() + "\nRead `docs/product.md`.\n";
+    write(&dir, "AGENTS.md", &text).unwrap();
+    // It is there, but nobody else gets it.
+    fs::write(dir.path().join("docs/product.md"), "A shop\n").unwrap();
+    let output = push(&dir, &["origin", "HEAD"]).unwrap();
+    assert_refused(&remote, &output, "docs/product.md does not exist").unwrap();
+    dir.git(&["add", "--all"]).unwrap();
+    commit(&dir, "Add it").unwrap();
+    assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
+}
+
+#[test]
+fn e04_t08_c3_a_docs_branch_with_an_unrecorded_change_is_not_pushed() {
+    let (dir, remote) = with_remote("push-change").unwrap();
+    let plan = "Status: accepted (2026-12-01)\n## Release 0.1.0: first\nMust have:\n- a\n### E01 \
+                start\nstatus: planned | depends: none\nGoal: a\nOut of scope: b\n";
+    fs::create_dir_all(dir.path().join("docs/plan")).unwrap();
+    write(&dir, "docs/plan/plan.md", plan).unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/plan"])
+        .unwrap();
+    let changed = plan.replace("Goal: a", "Goal: c");
+    write(&dir, "docs/plan/plan.md", &changed).unwrap();
+    let output = push(&dir, &["origin", "HEAD"]).unwrap();
+    assert_refused(&remote, &output, "plan.md:5: E01 differs from the approved").unwrap();
+    let recorded = changed + "## Change log\n- 2026-12-21: E01: x\n";
+    write(&dir, "docs/plan/plan.md", &recorded).unwrap();
+    assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
+}

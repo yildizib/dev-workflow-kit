@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 
 use super::Exit;
 use super::hooks;
-use super::show::{self, start};
+use super::plan;
+use super::show::{self, report, start};
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
 use crate::core::checks::{self, Setting};
-use crate::core::kit::{self, CONFIG, GUIDE, SESSION};
-use crate::formats::guide;
+use crate::core::kit::{self, CONFIG};
 
 #[derive(Debug)]
 pub enum SetupError {
@@ -66,7 +66,7 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     writeln!(out, "Files")?;
     let mut in_order = report(out, "kit", &missing_files(&repository)?)?;
     in_order &= report(out, "ignored files", &ignored_files(&repository)?)?;
-    in_order &= report(out, "references", &broken_references(root)?)?;
+    in_order &= report(out, "references", &plan::broken_references(root)?)?;
     start(out, "git hooks")?;
     // Not a refusal: a hook manager can call devflow in a way that is not seen here.
     writeln!(out, "{}", hooks::state(&repository)?)?;
@@ -139,32 +139,6 @@ fn ignored_files(repository: &Repository) -> Result<Vec<String>, SetupError> {
         )
     };
     Ok(files.iter().map(problem).collect())
-}
-
-fn broken_references(root: &Path) -> Result<Vec<String>, SetupError> {
-    let text = project_files::guide(root)?.unwrap_or_default();
-    let mut problems = Vec::new();
-    for guide::Reference { line, path } in guide::references(&text) {
-        if path != SESSION && !project_files::exists(root, &path)? {
-            problems.push(format!("{GUIDE}:{line}: {path} does not exist"));
-        }
-    }
-    Ok(problems)
-}
-
-/// Gives whether there is no problem.
-fn report(out: &mut dyn Write, name: &str, problems: &[String]) -> io::Result<bool> {
-    start(out, name)?;
-    let result = if problems.is_empty() {
-        "passed"
-    } else {
-        "failed"
-    };
-    writeln!(out, "{result}")?;
-    for problem in problems {
-        writeln!(out, "    {problem}")?;
-    }
-    Ok(problems.is_empty())
 }
 
 /// Gives whether the command passed. Without named files it checks the whole project.
