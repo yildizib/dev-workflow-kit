@@ -1,0 +1,142 @@
+use std::fs;
+use std::io;
+use std::process::Output;
+
+use crate::repository::TempDir;
+
+const CHECKS: [&str; 12] = [
+    "format",
+    "lint",
+    "unused_imports",
+    "compile",
+    "build",
+    "tests",
+    "architecture",
+    "functional",
+    "screen",
+    "end_to_end",
+    "coverage",
+    "dependency_scan",
+];
+
+/// A repository in which every check passes, except for the lines given in `changed`:
+/// the name of a check and its command, or `None` to leave the check out.
+fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Result<TempDir> {
+    let mut config = String::from("checks:\n");
+    for check in CHECKS {
+        let command = changed.iter().find(|(name, _)| *name == check);
+        if let Some(command) = command.map_or(Some("true"), |(_, command)| *command) {
+            config += &format!("  {check}: {command}\n");
+        }
+    }
+    let dir = TempDir::new(name)?;
+    dir.git(&["init", "--quiet"])?;
+    fs::create_dir(dir.path().join(".devflow"))?;
+    fs::write(dir.path().join(".devflow/config.yml"), config + rest)?;
+    Ok(dir)
+}
+
+fn setup_check(dir: &TempDir) -> io::Result<(Output, String)> {
+    let output = dir.devflow(dir.path(), &["setup", "check"])?;
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    Ok((output, text))
+}
+
+/// The words behind the name of the check.
+fn result<'a>(text: &'a str, check: &str) -> Option<&'a str> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix("  "))
+        .find_map(|line| line.strip_prefix(check)?.strip_prefix(' '))
+        .map(str::trim)
+}
+
+#[test]
+fn e02_t02_c1_every_command_runs_once_from_the_root_also_after_a_failed_one() {
+    let changed = CHECKS.map(|check| (check, Some("sh note.sh")));
+    let mut changed = changed.to_vec();
+    changed[0].1 = Some("sh note.sh; echo to stdout; echo to stderr >&2; printf end; exit 3");
+    let dir = project("setup-run", &changed, "setup: sh note.sh\n").unwrap();
+    fs::write(dir.path().join("note.sh"), "pwd -P >> ran.txt\n").unwrap();
+    let below = dir.path().join("a folder/ğ");
+    fs::create_dir_all(&below).unwrap();
+
+    let output = dir.devflow(&below, &["setup", "check"]).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let failed = "failed (exit status: 3): sh note.sh; echo to stdout; ";
+    assert!(
+        result(&text, "format").unwrap().starts_with(failed),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    to stdout\n    to stderr\n    end\n  lint "),
+        "{text}"
+    );
+    for check in ["setup"].iter().chain(&CHECKS[1..]) {
+        assert_eq!(result(&text, check), Some("passed"), "{text}");
+    }
+    let ran = fs::read_to_string(dir.path().join("ran.txt")).unwrap();
+    let root = dir.path().display().to_string();
+    assert_eq!(ran.lines().collect::<Vec<_>>(), vec![root; 13]);
+}
+
+#[test]
+fn e02_t02_c2_a_failed_missing_or_empty_command_is_refused() {
+    for (name, command, expected) in [
+        ("failed", Some("false"), "failed (exit status: 1): false"),
+        ("unknown", Some("no-such-tool"), "failed (exit status: 127)"),
+        ("killed", Some("kill -9 $$"), "failed (signal: 9"),
+        ("missing", None, "missing"),
+        ("empty", Some(""), "empty"),
+    ] {
+        let name = format!("setup-{name}");
+        let dir = project(&name, &[("lint", command)], "").unwrap();
+        let (output, text) = setup_check(&dir).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let found = result(&text, "lint").unwrap();
+        assert!(found.starts_with(expected), "{text}");
+        assert!(text.contains("Next step: "), "{text}");
+    }
+}
+
+#[test]
+fn e02_t02_c2_when_every_command_passes_the_check_passes() {
+    let dir = project("setup-green", &[], "").unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(text.ends_with("Everything is in place.\n"), "{text}");
+}
+
+#[test]
+fn e02_t02_c3_a_check_that_is_not_applicable_is_shown_with_its_reason() {
+    let reason = "not_applicable:\n  screen: there are no screens\n";
+    let dir = project("setup-not-applicable", &[("screen", None)], reason).unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        result(&text, "screen"),
+        Some("not applicable: there are no screens")
+    );
+}
+
+#[test]
+fn e02_t02_c4_without_a_configuration_it_names_init() {
+    let dir = TempDir::new("setup-no-config").unwrap();
+    dir.git(&["init", "--quiet"]).unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(text, "");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("`devflow init`"), "{message}");
+}
+
+#[test]
+fn a_broken_configuration_runs_nothing() {
+    let dir = project("setup-broken", &[("format", Some("touch ran"))], "x: y\n").unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(text, "");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains(".devflow/config.yml:14: "), "{message}");
+    assert!(!dir.path().join("ran").exists());
+}

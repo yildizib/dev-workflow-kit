@@ -34,6 +34,6 @@ Every check has its command in `.devflow/config.yml`. Before a task is called do
 ## References
 
 - Design and rules of the flow: `docs/devflow-product-plan.md`
-- Releases and epics: `docs/plan/plan.md`; the open epic: `docs/plan/E01-skeleton/`
+- Releases and epics: `docs/plan/plan.md`; the open epic: `docs/plan/E02-install/`
 - Coding standards: `docs/coding-standards.md`
 - Decision records: `docs/architecture/adr/`

@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow status` works yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow status` and a first part of `devflow setup check` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -75,6 +75,21 @@ Tasks of E02 payment
   T01 card-storage  completed
   T02 card-form     in_progress
 ```
+
+`devflow setup check` runs every check command of `.devflow/config.yml` once, from the root of the repository, and shows which ones pass. A command that fails shows its output; the others still run. Every check needs a command, or a reason why the project does not have it:
+
+```yaml
+setup: npm ci
+checks:
+  lint: npx eslint .
+  tests: npm test
+not_applicable:
+  screen: a command-line tool has no screens
+```
+
+`setup` is optional and runs first. The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage` and `dependency_scan`. The file takes plain values only; a command that needs quotes goes into a script.
+
+Exit codes of every command: 0 passed, 1 something is not in order, 2 wrong use or an error of devflow itself.
 
 ## Limits
 

@@ -1,8 +1,10 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod setup;
 mod status;
 
 use std::ffi::OsString;
+use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
@@ -13,6 +15,7 @@ Usage: devflow <command>
 
 Commands:
   help         Show this text
+  setup check  Run every check command once and show what is missing
   status       Show the branch, the releases, the epics and the open tasks
   --version    Show the version
 ";
@@ -21,6 +24,8 @@ Commands:
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     Passed,
+    /// A gate found something that is not in order.
+    Refused,
     /// Wrong use, or an error of devflow itself.
     Error,
 }
@@ -29,6 +34,7 @@ impl From<Exit> for ExitCode {
     fn from(exit: Exit) -> Self {
         match exit {
             Exit::Passed => Self::SUCCESS,
+            Exit::Refused => Self::from(1),
             Exit::Error => Self::from(2),
         }
     }
@@ -44,10 +50,18 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let Some((command, rest)) = args.split_first() else {
         return wrong_use(err, "no command given");
     };
-    let command = command.to_string_lossy();
+    let mut command = command.to_string_lossy().into_owned();
+    let mut rest = rest;
+    if command == "setup" {
+        let Some((step, after)) = rest.split_first() else {
+            return wrong_use(err, "'setup' needs a second word: check");
+        };
+        command = format!("{command} {}", step.to_string_lossy());
+        rest = after;
+    }
     let known = matches!(
-        command.as_ref(),
-        "help" | "--help" | "-h" | "--version" | "-V" | "status"
+        command.as_str(),
+        "help" | "--help" | "-h" | "--version" | "-V" | "setup check" | "status"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
@@ -59,13 +73,14 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             &format!("'{command}' takes no argument, got '{extra}'"),
         );
     }
-    let text = match command.as_ref() {
+    let text = match command.as_str() {
+        "setup check" => match setup::check(&std::env::current_dir()?, out) {
+            Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
         "status" => match status::text(&std::env::current_dir()?) {
             Ok(text) => text,
-            Err(error) => {
-                writeln!(err, "devflow: {error}")?;
-                return Ok(Exit::Error);
-            }
+            Err(error) => return failed(err, &error),
         },
         "--version" | "-V" => format!("devflow {}\n", env!("CARGO_PKG_VERSION")),
         _ => HELP.to_owned(),
@@ -73,6 +88,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     out.write_all(text.as_bytes())?;
     out.flush()?;
     Ok(Exit::Passed)
+}
+
+fn failed(err: &mut dyn Write, error: &dyn Display) -> io::Result<Exit> {
+    writeln!(err, "devflow: {error}")?;
+    Ok(Exit::Error)
 }
 
 fn wrong_use(err: &mut dyn Write, message: &str) -> io::Result<Exit> {
@@ -116,6 +136,22 @@ mod tests {
         let (exit, out, err) = run_with(&["--version", "now"]);
         assert_eq!((exit, out.as_str()), (Exit::Error, ""));
         assert!(err.contains("'now'"), "{err}");
+    }
+
+    #[test]
+    fn setup_needs_a_known_second_word() {
+        for (args, expected) in [
+            (&["setup"][..], "'setup' needs a second word"),
+            (&["setup", "now"], "unknown command 'setup now'"),
+            (
+                &["setup", "check", "all"],
+                "'setup check' takes no argument",
+            ),
+        ] {
+            let (exit, out, err) = run_with(args);
+            assert_eq!((exit, out.as_str()), (Exit::Error, ""));
+            assert!(err.contains(expected), "{err}");
+        }
     }
 
     #[test]
