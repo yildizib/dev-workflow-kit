@@ -1524,6 +1524,91 @@ class MigrateTest(Base):
             self.assertRegex(r.stdout, r"update", r.stdout)
             self.assertEqual(self.snapshot("kit"), before)
 
+    # --- E11: migrate merges an existing .claude/settings.json ---
+
+    def own_settings(self, text=None):
+        own = {
+            "env": {"MY_FLAG": "1"},
+            "permissions": {"allow": ["Bash(ls:*)"], "ask": ["Bash(rm:*)", "Bash(git tag:*)"], "deny": ["Bash(curl:*)"]},
+            "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}]},
+        }
+        self.write("old/.claude/settings.json", text if text is not None else json.dumps(own, indent=2) + "\n")
+        self.git("add", "-A", cwd=self.path("old"))
+        self.git("commit", "-q", "-m", "settings", cwd=self.path("old"))
+        return own
+
+    def kit_settings(self):
+        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def commands(self, settings):
+        return [h["command"] for ev in settings.get("hooks", {}).values() for g in ev for h in g["hooks"]]
+
+    def test_E11_C1_C2_apply_merges_without_loss_or_duplicates(self):
+        self.old_project()
+        own = self.own_settings()
+        self.fake_gh(prs="")
+        r = self.migrate("old", "--apply")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        got = json.loads(self.read("old/.claude/settings.json"))
+        kit = self.kit_settings()
+        ask = got["permissions"]["ask"]
+        for rule in kit["permissions"]["ask"]:
+            self.assertEqual(ask.count(rule), 1, rule)
+        for rule in own["permissions"]["ask"]:
+            self.assertEqual(ask.count(rule), 1, rule)
+        self.assertEqual(got["permissions"]["allow"], ["Bash(ls:*)"])
+        self.assertEqual(got["permissions"]["deny"], ["Bash(curl:*)"] + [x for x in kit["permissions"].get("deny", []) if x != "Bash(curl:*)"])
+        self.assertEqual(got["env"], {"MY_FLAG": "1"})
+        cmds = self.commands(got)
+        self.assertIn("echo mine", cmds)
+        for c in self.commands(kit):
+            self.assertEqual(cmds.count(c), 1, c)
+
+    def test_E11_C3_invalid_json_stops_and_writes_nothing(self):
+        self.old_project()
+        self.own_settings("{ not json\n")
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        for args in (("--apply",), ()):
+            with self.subTest(msg=" ".join(args)):
+                r = self.migrate("old", *args)
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertRegex(r.stdout, r"settings\.json")
+                self.assertEqual(self.snapshot("old"), before)
+
+    def test_E11_C4_dry_run_lists_additions_and_apply_writes_them(self):
+        self.old_project()
+        self.own_settings()
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        out = self.migrate("old").stdout
+        self.assertEqual(self.snapshot("old"), before)
+        self.assertRegex(out, r"(?m)^MERGE +\.claude/settings\.json")
+        self.assertIn("Bash(git push:*)", out)
+        self.assertNotRegex(out, r"(?m)^ADD .*Bash\(git tag")  # a rule the project has is not an addition
+        self.assertNotRegex(out, r"(?m)^SKIPPED +\.claude/settings\.json")
+
+    def test_E11_C6_skill_and_readme_describe_the_merge(self):
+        for rel, pattern in (("docs/skills/devflow/SKILL.md", r"(?s)settings\.json` is kept.{0,400}`MERGE`"), ("README.md", r"existing settings\.json is merged")):
+            with open(os.path.join(REPO, rel), encoding="utf-8") as f:
+                self.assertRegex(f.read(), pattern, rel)
+
+    def test_E11_C5_both_scopes_merge_the_same_and_no_manual_merge_line(self):
+        results = {}
+        for scope in ("all", "kit"):
+            with self.subTest(scope=scope):
+                shutil.rmtree(self.path("old"), ignore_errors=True)
+                self.old_project()
+                self.own_settings()
+                self.fake_gh(prs="")
+                r = self.migrate("old", "--scope", scope, "--apply")
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertNotIn("merge $KIT", r.stdout)
+                self.assertNotRegex(r.stdout, r"settings\.json does not run")
+                self.assertNotIn("merge " + REPO, r.stdout)
+                results[scope] = json.loads(self.read("old/.claude/settings.json"))
+        self.assertEqual(results["all"], results["kit"])
 
 class MigrateSkillTest(Base):
     """E07 T03: the skill tells the assistant how to convert an existing plan, and when to ask."""

@@ -182,6 +182,66 @@ bad_branches() {
 }
 
 # Survey of a project under way. Reads only; the obstacles come first because they decide what is possible.
+# E11: add the kit's permission rules and hooks to a settings.json the project has; nothing the project has is removed.
+# merge_settings check|list|apply: check stops on invalid JSON, list prints the additions, apply writes them.
+merge_settings() {
+  local s="$PROJECT/.claude/settings.json"
+  [ -f "$s" ] || return 0
+  command -v python3 >/dev/null 2>&1 || { [ "$1" != check ] || echo "Note: python3 not found; $s is not merged (merge $KIT/.claude/settings.json by hand)."; return 0; }
+  cat > "$WORK/merge.py" <<'PY'
+import json, sys
+mode, own_path, kit_path = sys.argv[1:4]
+def load(p):
+    with open(p, encoding='utf-8') as f:
+        return json.load(f)
+try:
+    own = load(own_path)
+except ValueError as e:
+    print('Error: %s is not valid JSON (%s); fix it first, nothing was changed.' % (own_path, e), file=sys.stderr)
+    sys.exit(2)
+if not isinstance(own, dict):
+    print('Error: %s is not a JSON object; nothing was changed.' % own_path, file=sys.stderr)
+    sys.exit(2)
+kit = load(kit_path)
+added = []
+perms = own.setdefault('permissions', {})
+if not isinstance(perms, dict):
+    print('Error: "permissions" in %s is not an object; nothing was changed.' % own_path, file=sys.stderr)
+    sys.exit(2)
+for kind in ('ask', 'deny'):
+    have = perms.setdefault(kind, [])
+    for rule in kit.get('permissions', {}).get(kind, []):
+        if rule not in have:
+            have.append(rule)
+            added.append('%s %s' % (kind, rule))
+    if not have:
+        del perms[kind]
+hooks = own.setdefault('hooks', {})
+for event, groups in kit.get('hooks', {}).items():
+    mine = hooks.setdefault(event, [])
+    known = {h.get('command') for g in mine for h in g.get('hooks', [])}
+    for g in groups:
+        missing = [h for h in g.get('hooks', []) if h.get('command') not in known]
+        if missing:
+            mine.append(dict(g, hooks=missing))
+            known.update(h.get('command') for h in missing)
+            added.extend('hook %s %s' % (event, h.get('command', '')[:90]) for h in missing)
+    if not mine:
+        del hooks[event]
+if not perms:
+    del own['permissions']
+if not hooks:
+    del own['hooks']
+if mode == 'list':
+    for a in added:
+        print('          + ' + a)
+elif mode == 'apply' and added:
+    with open(own_path, 'w', encoding='utf-8') as f:
+        json.dump(own, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+PY
+  python3 -I "$WORK/merge.py" "$1" "$s" "$KIT/.claude/settings.json" || exit 1
+}
 survey() {
   local b heads="" prstate=ok pr obstacles=0 dirty f
   echo "Survey of $PROJECT (devflow $KIT_VERSION)"
@@ -223,7 +283,9 @@ survey() {
     echo "Scope kit: the plan and the issues are not looked at."; echo
   fi
   while read -r f; do
-    if [ -e "$PROJECT/$f" ]; then echo "SKIPPED   $f  (exists; the skeleton never overwrites it)"; else echo "ADD       $f"; fi
+    if [ "$f" = .claude/settings.json ] && [ -f "$PROJECT/$f" ] && [ "$CMD" = migrate ]; then
+      echo "MERGE     $f  (kept; the kit rules and hooks it lacks are added)"; merge_settings list
+    elif [ -e "$PROJECT/$f" ]; then echo "SKIPPED   $f  (exists; the skeleton never overwrites it)"; else echo "ADD       $f"; fi
   done < <(kit_files)
   echo
   if [ "${1:-}" = apply ]; then echo "Adding the skeleton (the survey above is what it found):"; else echo "Survey only: nothing was changed."; fi
@@ -255,7 +317,8 @@ install_skeleton() {
     # told from kit changes. An existing entry is the baseline and stays; pre-existing project files
     # that differ from the kit are not claimed.
     base="$(manifest_hash "$f")"
-    if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
+    if [ "$f" = .claude/settings.json ] && [ -f "$PROJECT/$f" ] && [ "$CMD" = migrate ]; then echo "MERGED: $f"; merge_settings apply
+    elif [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
       mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; echo "copied: $f"; base=""
     fi
     is_project_owned "$f" && continue
@@ -349,6 +412,7 @@ case "$CMD" in
     ;;
   migrate)
     [ ! -f "$MANIFEST" ] || die "this project has the kit already (devflow $INSTALLED); use update to bring it up to date: devflow.sh update --project $PROJECT"
+    merge_settings check
     if [ $APPLY = 1 ]; then survey apply; else survey; fi
     if [ $APPLY = 1 ]; then
       FIRST=1; blocked="$(bad_branches | paste -sd' ' -)"
