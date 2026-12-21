@@ -25,3 +25,4 @@ Out of scope: `update`, `migrate`, the git hooks doing their checks (E03), the h
 
 - 2026-12-21: first draft, approved by the developer.
 - 2026-12-21: `gh-pages` no longer starts at the first commit of the code, decided by the developer. T05 changes it for new repositories (T04) too.
+- 2026-12-21: T08 added, approved by the developer. The epic review found that a repository can bring a program of its own as the copy, and that devflow runs it.
