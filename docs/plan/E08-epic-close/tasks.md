@@ -13,7 +13,7 @@ that no test can prove E08-T01-C3 [manual]: ...
 -->
 
 ## T01 epic-review
-status: verified | issue: github#202 | branch: feature/E08-T01-epic-review | pr: | depends: none
+status: completed | issue: github#202 | branch: feature/E08-T01-epic-review | pr: local (9ac057e) | depends: none
 Goal: The review of an epic is recorded for the code it read, and a finding has a place to go.
 - [x] E08-T01-C1: `devflow epic review` shows what the review has to read: the changes of the epic against `develop`, the criteria, the out-of-scope list and the coding standards.
 - [x] E08-T01-C2: `devflow epic review clean` and `devflow epic review finding open|fixed|debt <what>` record the result in `proofs/epic.md` for the fingerprint of the code; a debt is added to `docs/plan/debts.md`.
