@@ -59,7 +59,7 @@ Out of scope: starting an epic (E05)
 Documents: README (plan)
 
 ## T08 plan-change
-status: in_progress | issue: github#145 | branch: feature/E04-T08-plan-change | pr: | depends: T07
+status: completed | issue: github#145 | branch: feature/E04-T08-plan-change | pr: #153 (a670b05) | depends: T07
 Goal: `devflow plan change` makes a change of an accepted plan visible and records it.
 - [ ] E04-T08-C1: It shows what differs from the plan on `develop` and which epics depend on it, and records the change with date and reason only once it is approved.
 - [ ] E04-T08-C2: A change of a completed or cancelled epic is refused.
