@@ -10,6 +10,7 @@ mod hook_branches;
 mod hook_checks;
 mod hook_message;
 mod hook_push;
+mod hook_push_proof;
 mod hook_secrets;
 mod hooks;
 mod init;

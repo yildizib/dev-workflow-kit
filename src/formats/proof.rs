@@ -80,6 +80,21 @@ fn cell(text: &str) -> String {
     text.replace('\\', "\\\\").replace('|', "\\|")
 }
 
+/// Whether every check of the proof passed, and there is at least one.
+pub fn checks_passed(text: &str) -> bool {
+    let Some((_, checks)) = text.split_once("\n## Checks\n") else {
+        return false;
+    };
+    let rows = checks.lines().filter(|line| line.starts_with("| "));
+    // The first two lines of the table are its head and its rule.
+    let results: Vec<_> = rows.skip(1).map(result_of).collect();
+    !results.is_empty() && results.iter().all(|result| *result == Some("passed"))
+}
+
+fn result_of(row: &str) -> Option<&str> {
+    Some(row.trim_end().strip_suffix('|')?.rsplit_once('|')?.1.trim())
+}
+
 /// The code the proof was made for.
 pub fn fingerprint(text: &str) -> Option<&str> {
     let mut lines = text.lines();
@@ -144,5 +159,19 @@ mod tests {
         for text in ["", "# T01\n", "Fingerprint: \n", "a Fingerprint: abc\n"] {
             assert_eq!(fingerprint(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn e05_t11_c2_checks_are_passed_only_when_every_one_passed() {
+        let table =
+            |rows: &str| format!("# t\n\n## Checks\n\n| Check | Result |\n|---|---|\n{rows}");
+        assert!(checks_passed(&table(
+            "| format | passed |\n| lint | passed |\n"
+        )));
+        assert!(!checks_passed(&table(
+            "| format | passed |\n| lint | failed |\n"
+        )));
+        assert!(!checks_passed(&table("")));
+        assert!(!checks_passed("# t\n\nno table\n"));
     }
 }

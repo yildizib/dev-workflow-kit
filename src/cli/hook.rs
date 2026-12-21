@@ -2,6 +2,7 @@
 
 mod checks;
 mod pre_push;
+mod proof;
 
 use std::fmt;
 use std::fs;
