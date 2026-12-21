@@ -3,12 +3,12 @@
 use std::fmt::Write;
 use std::fs;
 
-use super::{InitError, put_copy, take_back, with_left};
+use super::{InitError, hooks, put_copy, switch_off_hooks, take_back, with_left};
 use crate::adapters::git::{self, Repository};
 use crate::adapters::program::Copy;
 use crate::adapters::project_files;
 use crate::adapters::written_files::WrittenFiles;
-use crate::core::kit::{self, BRANCHES, CONFIG, GUIDE, HOOKS, INSTALL, PAGES, PLAN, WORK};
+use crate::core::kit::{self, BRANCHES, CONFIG, GUIDE, INSTALL, PAGES, PLAN, WORK};
 
 /// A permanent branch that is missing, and where it starts.
 struct Missing {
@@ -63,6 +63,7 @@ pub fn run(repository: &Repository) -> Result<String, InitError> {
     let result = set_up(repository, &missing, &files, &mut made, &mut written);
     let result = result.and_then(|changed| {
         put_copy(&copy)?;
+        switch_off_hooks(repository)?;
         Ok(repository.commit(&changed, "Set up devflow")?)
     });
     match result {
@@ -173,7 +174,7 @@ fn set_up(
                 continue;
             }
             written
-                .write(root, file.path, &file.text, file.executable)
+                .write(root, file.path, &file.text)
                 .map_err(not_written)?;
             changed.push(file.path);
             continue;
@@ -212,8 +213,8 @@ fn report(
     }
     writeln!(
         out,
-        "The git hooks in {HOOKS} are not switched on: this version has no checks for them yet.\n\
-         \nNext steps"
+        "Git hooks: {}\n\nNext steps",
+        hooks::switch_on(repository)?
     )?;
     if let Some(remote) = remote {
         let on_remote = format!("{remote}/");

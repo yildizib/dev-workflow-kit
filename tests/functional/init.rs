@@ -8,9 +8,6 @@ use crate::repository::TempDir;
 
 pub const COMMITTED: &str = "\
 .devflow/config.yml
-.devflow/hooks/commit-msg
-.devflow/hooks/pre-commit
-.devflow/hooks/pre-push
 .devflow/version
 .gitignore
 AGENTS.md
@@ -245,7 +242,7 @@ fn a_hook_stops_without_the_program_and_calls_it_when_it_is_there() {
     init(&dir).unwrap();
     fs::remove_dir_all(dir.path().join(".devflow/bin")).unwrap();
     let hook = || {
-        Command::new(".devflow/hooks/commit-msg")
+        Command::new(".git/hooks/commit-msg")
             .arg("a file")
             .current_dir(dir.path())
             .output()

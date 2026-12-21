@@ -124,7 +124,7 @@ impl Copy {
 }
 
 /// Renames a finished file, so that a copy that is running or starting is never half written.
-fn write(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(super) fn write(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
     // Two commands can put the copy back at the same time.
     let temporary = path.with_added_extension(format!("new-{}", std::process::id()));
     // Fails when something is there already, also a link that leads elsewhere.

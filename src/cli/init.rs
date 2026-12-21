@@ -7,11 +7,13 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::hooks;
 use crate::adapters::git::{self, GitError, Repository};
+use crate::adapters::hooks::Hooks;
 use crate::adapters::program::Copy;
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::written_files::WrittenFiles;
-use crate::core::kit::{self, BRANCHES, CONFIG, HOOKS, INSTALL, PAGES, PLAN, WORK};
+use crate::core::kit::{self, BRANCHES, CONFIG, INSTALL, PAGES, PLAN, WORK};
 
 #[derive(Debug)]
 pub enum InitError {
@@ -188,6 +190,15 @@ fn take_back(written: WrittenFiles, copy: &Copy, had_copy: bool) -> Vec<PathBuf>
     left
 }
 
+/// The hooks of an earlier install that was given up would check the commit of this one.
+fn switch_off_hooks(repository: &Repository) -> Result<(), InitError> {
+    let hooks = Hooks::of(repository)?;
+    hooks.switch_off().map_err(|error| InitError::NotWritten {
+        file: hooks.used.display().to_string(),
+        error,
+    })
+}
+
 fn put_copy(copy: &Copy) -> Result<(), InitError> {
     copy.put().map_err(|error| InitError::NotWritten {
         file: copy.path().display().to_string(),
@@ -223,13 +234,14 @@ fn set_up(
     };
     for file in files {
         written
-            .write(dir, file.path, &file.text, file.executable)
+            .write(dir, file.path, &file.text)
             .map_err(|error| InitError::NotWritten {
                 file: file.path.to_owned(),
                 error,
             })?;
     }
     put_copy(copy)?;
+    switch_off_hooks(&repository)?;
     let paths: Vec<_> = files.iter().map(|file| file.path).collect();
     repository.first_commit(&paths, "Set up devflow", BRANCHES)?;
     Ok(repository)
@@ -241,10 +253,11 @@ fn report(repository: &Repository) -> Result<String, InitError> {
          Branches: main and {WORK} at the first commit, and {PAGES}, empty, for published pages only. \
          You are on {WORK}.\n\
          The commit holds only the files of devflow; files you had here are not in it.\n\
-         The git hooks in {HOOKS} are not switched on: this version has no checks for them yet.\n\
+         Git hooks: {}\n\
          \nNext steps\n",
         env!("CARGO_PKG_VERSION"),
-        repository.root.display()
+        repository.root.display(),
+        hooks::switch_on(repository)?
     );
     if let Some(remote) = repository.remote()? {
         writeln!(

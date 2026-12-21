@@ -15,7 +15,7 @@ The rules in the devflow part below hold too.
 - devflow cannot run its own flow yet, so ask the developer before a commit, push, pull request or merge.
 - Work on the open epic and its tasks only. The criteria of a started task change only with the developer's approval.
 - Everything in the repository is written in English.
-- The devflow part below, `.devflow/hooks/` and `.devflow/version` are written from `src/core/kit/`. Change them there first; a test compares them.
+- The devflow part below and `.devflow/version` are written from `src/core/kit/`. Change them there first; a test compares them.
 
 ## Build and run
 
@@ -49,7 +49,7 @@ This project is built with devflow, which checks every step.
 - Never claim a check passed without running it. Never write a proof by hand.
 - No secrets in code, documents or messages.
 - When a right is missing, ask the developer.
-- Never edit the files of devflow by hand: `.devflow/version`, `.devflow/hooks/` and this part.
+- Never edit the files of devflow by hand: `.devflow/version` and this part.
 
 Commands: `devflow status` shows where the project stands, `devflow setup check` what is missing.
 

@@ -1,5 +1,6 @@
 #!/bin/sh
-# Written by devflow; never edited by hand. A worktree uses the program of the main working copy.
+# Written by devflow; never edited by hand. The git hooks call it with their name.
+# A worktree uses the program of the main working copy.
 own=$(git rev-parse --path-format=absolute --git-dir) || exit 1
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
 if [ "$own" = "$common" ]; then
@@ -20,4 +21,4 @@ if [ "$(cat "$common/devflow/program" 2>/dev/null)" != "$hash" ]; then
     echo "Run \`devflow status\` to replace it, then try again." >&2
     exit 1
 fi
-exec "$program" hook "${0##*/}" "$@"
+exec "$program" hook "$@"

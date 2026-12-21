@@ -2,6 +2,7 @@
 
 mod handover;
 mod hook;
+mod hooks;
 mod init;
 mod secrets;
 mod setup;

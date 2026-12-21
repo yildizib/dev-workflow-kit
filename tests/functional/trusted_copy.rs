@@ -83,12 +83,14 @@ fn e02_t08_c1_with_another_version_it_is_refused_and_never_run() {
 
 #[test]
 fn e02_t08_c2_a_hook_stops_at_a_program_that_devflow_did_not_put_there() {
-    let without_note = clone_with_foreign_copy("trusted-hook-clone").unwrap();
+    let without_note = project("trusted-hook-note").unwrap();
+    without_note.script(COPY, FOREIGN).unwrap();
+    fs::remove_file(without_note.path().join(NOTE)).unwrap();
     let changed = project("trusted-hook-changed").unwrap();
     changed.script(COPY, FOREIGN).unwrap();
     for dir in [without_note, changed] {
         for name in ["pre-commit", "commit-msg", "pre-push"] {
-            let hook = format!(".devflow/hooks/{name}");
+            let hook = format!(".git/hooks/{name}");
             let output = dir.command(&hook, dir.path()).output().unwrap();
             assert_eq!(output.status.code(), Some(1), "{output:?}");
             let message = String::from_utf8_lossy(&output.stderr);
@@ -98,7 +100,7 @@ fn e02_t08_c2_a_hook_stops_at_a_program_that_devflow_did_not_put_there() {
         }
         // The named command puts it right: the hook now reaches the real program.
         dir.devflow(dir.path(), &["status"]).unwrap();
-        let hook = dir.command(".devflow/hooks/pre-commit", dir.path());
+        let hook = dir.command(".git/hooks/pre-commit", dir.path());
         let output = { hook }.output().unwrap();
         let message = String::from_utf8_lossy(&output.stderr);
         assert!(!message.contains("it was not run"), "{message}");

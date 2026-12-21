@@ -2,7 +2,6 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 /// The files and folders that were made, and the files that were changed, in this order.
@@ -16,7 +15,7 @@ pub struct WrittenFiles {
 
 impl WrittenFiles {
     /// Writes `path` below `root` with its folders. A file that is there already is an error.
-    pub fn write(&mut self, root: &Path, path: &str, text: &str, exec: bool) -> io::Result<()> {
+    pub fn write(&mut self, root: &Path, path: &str, text: &str) -> io::Result<()> {
         let path = root.join(path);
         let missing: Vec<_> = path
             .ancestors()
@@ -31,7 +30,6 @@ impl WrittenFiles {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(if exec { 0o777 } else { 0o666 })
             .open(&path)?;
         self.files.push(path);
         file.write_all(text.as_bytes())
@@ -98,9 +96,9 @@ mod tests {
         fs::write(root.join("mine"), "mine").unwrap();
         fs::write(root.join("other-text"), "before").unwrap();
         let mut new = WrittenFiles::default();
-        new.write(&root, "docs/a/b/c", "text", false).unwrap();
-        new.write(&root, "other/d", "text", true).unwrap();
-        let error = new.write(&root, "mine", "text", false).unwrap_err();
+        new.write(&root, "docs/a/b/c", "text").unwrap();
+        new.write(&root, "other/d", "text").unwrap();
+        let error = new.write(&root, "mine", "text").unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         fs::write(root.join("other/new"), "mine").unwrap();
         new.change(&root, "other-text", "after").unwrap();

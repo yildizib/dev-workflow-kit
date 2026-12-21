@@ -30,11 +30,17 @@ impl TempDir {
         Ok(())
     }
 
-    /// Commits everything that is not ignored.
+    /// Commits everything that is not ignored, without the hooks.
     pub fn commit_all(&self) -> io::Result<()> {
         self.git(&["add", "--all"])?;
         let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
-        self.git(&[&name[..], &["commit", "--quiet", "--message=all"]].concat())
+        self.git(
+            &[
+                &name[..],
+                &["commit", "--quiet", "--no-verify", "--message=all"],
+            ]
+            .concat(),
+        )
     }
 
     /// What `git` answers, without the line end.
