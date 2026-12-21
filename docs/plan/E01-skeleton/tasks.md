@@ -1,7 +1,7 @@
 # E01 skeleton: tasks
 
 ## T01 project-setup
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: | branch: feature/E01-T01-project-setup | pr: | depends: none
 Goal: The program builds and answers its first commands.
 - [ ] E01-T01-C1: `devflow --version` prints the version and exits with 0.
 - [ ] E01-T01-C2: An unknown command exits with 2 and names `devflow help`.
