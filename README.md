@@ -142,6 +142,15 @@ not_applicable:
 
 `setup` is optional and runs first. The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage` and `dependency_scan`. The file takes plain values only; a command that needs quotes goes into a script.
 
+A test proves a criterion when it carries its ID in its name, for example `e03_t02_c1_refuses_an_invalid_card` or `E03-T02-C1: refuses an invalid card`. The criterion is green when all these tests passed, red when one failed, and empty when none ran; a skipped test counts as not run. The command `tests` either prints the output of `cargo test`, or writes a JUnit XML report to the path that `results` names:
+
+```yaml
+results:
+  tests: reports/junit.xml
+```
+
+A report that breaks off is refused. `devflow task verify`, which writes the proof from it, does not work yet.
+
 `devflow hook <name>` is what the git hooks of a project call. They stop a commit in the wrong place:
 
 - **On `main`, `develop` and `gh-pages`** every commit and every merge is stopped. They change only by a merged pull request; the message names the branch to use, for `gh-pages` a `pages/<topic>` branch that starts from it.
