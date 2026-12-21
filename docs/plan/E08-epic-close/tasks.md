@@ -42,7 +42,7 @@ Out of scope: the merge (T04)
 Documents: README (epic close)
 
 ## T04 epic-close
-status: verified | issue: github#205 | branch: feature/E08-T04-epic-close | pr: | depends: T03
+status: completed | issue: github#205 | branch: feature/E08-T04-epic-close | pr: local (b2ba321) | depends: T03
 Goal: An accepted epic is merged into `develop` as one unit and its branch is cleaned up.
 - [x] E08-T04-C1: `devflow epic close` stops when the proof or the acceptance does not match the code, and names what to run again.
 - [x] E08-T04-C2: It takes the current `develop` in; when that brings code, review, verify and acceptance are asked again.
