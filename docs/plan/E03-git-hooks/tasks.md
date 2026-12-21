@@ -1,7 +1,7 @@
 # E03 git-hooks: tasks
 
 ## T01 branch-rules
-status: planned | issue: github#118 | branch: | pr: | depends: none
+status: in_progress | issue: github#118 | branch: feature/E03-T01-branch-rules | pr: | depends: none
 Goal: `devflow hook pre-commit` refuses a commit in the wrong place.
 - [ ] E03-T01-C1: A commit on `main`, `develop` or `gh-pages` is refused, and the message names the kind of branch to use: for `gh-pages` a `pages/<topic>` branch that starts from it, where a commit is accepted.
 - [ ] E03-T01-C2: On an epic branch only a commit that touches nothing but the plan folder, or a merge from `develop`, is accepted.

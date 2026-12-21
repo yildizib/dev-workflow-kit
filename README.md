@@ -107,6 +107,12 @@ not_applicable:
 
 `setup` is optional and runs first. The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage` and `dependency_scan`. The file takes plain values only; a command that needs quotes goes into a script.
 
+`devflow hook <name>` is what the git hooks of a project call. `init` does not switch them on yet; they come step by step. So far they stop a commit in the wrong place:
+
+- **On `main`, `develop` and `gh-pages`** every commit and every merge is stopped. They change only by a merged pull request; the message names the branch to use, for `gh-pages` a `pages/<topic>` branch that starts from it.
+- **On an epic branch** only changes in `docs/plan/` and a merge of `develop` pass.
+- **On every branch** a staged file that a `.gitignore` names is stopped.
+
 Exit codes of every command: 0 passed, 1 something is not in order, 2 wrong use or an error of devflow itself.
 
 ## Limits
