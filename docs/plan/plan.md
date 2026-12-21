@@ -38,7 +38,7 @@ Out of scope: starting an epic
 Notes: Commands: `product`, `brainstorm`, `plan`, `epic check`.
 
 ### E05 task-loop
-status: in_progress | depends: E03, E04
+status: completed | depends: E03, E04
 Goal: A task goes from start to merge with proof, on this machine.
 Out of scope: pull requests, issues, parallel tasks
 Notes: Commands: `epic start`, `epic update`, all `task` commands. From here on the tasks of devflow are run with devflow.
