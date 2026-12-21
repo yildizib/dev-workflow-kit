@@ -1,7 +1,7 @@
 ---
 id: E15
 title: Receipt survives local grant state
-status: in_progress
+status: completed
 issue: 57
 ---
 ## Goal
