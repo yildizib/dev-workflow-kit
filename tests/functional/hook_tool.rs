@@ -9,7 +9,7 @@ use crate::repository::TempDir;
 use crate::task_verify::{GREEN, started, tests};
 
 /// The text of `value` as a JSON string, with its quotes.
-fn quoted(value: &str) -> String {
+pub fn quoted(value: &str) -> String {
     let escaped = value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")
@@ -27,7 +27,7 @@ fn shell(dir: &TempDir, command: &str) -> String {
     )
 }
 
-fn event(dir: &TempDir, tool: &str, input: &str, model: Option<&str>) -> String {
+pub fn event(dir: &TempDir, tool: &str, input: &str, model: Option<&str>) -> String {
     let model = model.map_or(String::new(), |model| {
         format!(",\"model\":{}", quoted(model))
     });
@@ -58,7 +58,7 @@ fn ask_hook(dir: &TempDir, input: &str) -> io::Result<(Option<i32>, String)> {
 }
 
 /// `allow`, `ask`, `deny`, or `none` when the hook has no opinion; and the reason.
-fn try_answer(dir: &TempDir, input: &str) -> io::Result<(String, String)> {
+pub fn try_answer(dir: &TempDir, input: &str) -> io::Result<(String, String)> {
     let (code, text) = ask_hook(dir, input)?;
     // A decision is no failure.
     assert_eq!(code, Some(0), "{text}");

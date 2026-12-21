@@ -2,11 +2,14 @@
 //! in the format of Claude Code and decides as the commands do: with the functions of the core.
 //! Whatever it cannot read or does not know is asked, never allowed.
 
-use std::path::Path;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 
 use crate::adapters::git::Repository;
 use crate::adapters::{github, project_files};
 use crate::cli::rights;
+use crate::core::edits::{self, Change};
 use crate::core::steps::{self, Context, Decision, Proof};
 use crate::core::tasks as task_rules;
 use crate::formats::json::{self, Json};
@@ -96,7 +99,10 @@ fn decide(dir: &Path, input: &str) -> Option<Decision> {
             "the model could not be written down ({why}), so nothing is allowed."
         ));
     }
-    if READING.contains(&tool) || EDITING.contains(&tool) {
+    if EDITING.contains(&tool) {
+        return for_edit(&repository, tool, event.get("tool_input"));
+    }
+    if READING.contains(&tool) {
         return None;
     }
     if tool != "Bash" {
@@ -199,4 +205,152 @@ fn answer(decision: &Decision) -> String {
         "{{\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"{word}\",\"permissionDecisionReason\":\"{}\"}}}}\n",
         json::escape(why)
     )
+}
+
+/// A change of a file: only what is protected or asked gets an answer; the rest is left to
+/// Claude Code.
+fn for_edit(repository: &Repository, tool: &str, input: Option<&Json>) -> Option<Decision> {
+    let key = if tool == "NotebookEdit" {
+        "notebook_path"
+    } else {
+        "file_path"
+    };
+    let Some(file) = input
+        .and_then(|input| input.get(key))
+        .and_then(Json::as_str)
+    else {
+        return ask("the file to change is missing in the event, so it is asked.");
+    };
+    let path = Path::new(file);
+    let absolute = match path.is_absolute() {
+        true => path.to_path_buf(),
+        false => repository.root.join(path),
+    };
+    let Some(relative) = relative_to_project(repository, &absolute) else {
+        // A file outside the project is no business of devflow.
+        return None;
+    };
+    let old = match fs::read_to_string(&absolute) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => {
+            return ask(&format!(
+                "{relative} could not be read ({error}), so a change of it is asked."
+            ));
+        }
+    };
+    let new = match new_text(tool, input?, old.as_deref()) {
+        Ok(new) => new,
+        Err(why) => {
+            return ask(&format!(
+                "the change of {relative} cannot be seen ({why}), so it is asked."
+            ));
+        }
+    };
+    let change = Change {
+        path: &relative,
+        old: old.as_deref(),
+        new: &new,
+    };
+    match edits::decide(&change) {
+        Decision::Allow => None,
+        other => Some(other),
+    }
+}
+
+/// The text of the file after the change.
+fn new_text(tool: &str, input: &Json, old: Option<&str>) -> Result<String, &'static str> {
+    let text = |name: &str| input.get(name).and_then(Json::as_str);
+    match tool {
+        "Write" => text("content").map(str::to_owned).ok_or("no content"),
+        "Edit" => {
+            let (from, to) = (
+                text("old_string").ok_or("no old_string")?,
+                text("new_string").ok_or("no new_string")?,
+            );
+            let all = matches!(input.get("replace_all"), Some(Json::Bool(true)));
+            Ok(replace(old.unwrap_or_default(), from, to, all))
+        }
+        "MultiEdit" => {
+            let Some(Json::Array(edits)) = input.get("edits") else {
+                return Err("no edits");
+            };
+            let mut now = old.unwrap_or_default().to_owned();
+            for edit in edits {
+                let from = edit
+                    .get("old_string")
+                    .and_then(Json::as_str)
+                    .ok_or("no old_string")?;
+                let to = edit
+                    .get("new_string")
+                    .and_then(Json::as_str)
+                    .ok_or("no new_string")?;
+                let all = matches!(edit.get("replace_all"), Some(Json::Bool(true)));
+                now = replace(&now, from, to, all);
+            }
+            Ok(now)
+        }
+        // A notebook is no file that devflow protects; it is not read.
+        _ => Ok(old.unwrap_or_default().to_owned()),
+    }
+}
+
+fn replace(text: &str, from: &str, to: &str, all: bool) -> String {
+    match (from.is_empty(), all) {
+        (true, _) => text.to_owned(),
+        (false, true) => text.replace(from, to),
+        (false, false) => text.replacen(from, to, 1),
+    }
+}
+
+/// The path from the root of the project, with `/` between the folders. A path in the git folder
+/// of a clone that lies elsewhere (a worktree) is written as `.git/...`.
+fn relative_to_project(repository: &Repository, path: &Path) -> Option<String> {
+    let resolved = resolve(path);
+    let root = resolve(&repository.root);
+    let inside = |base: &Path, prefix: &str| -> Option<String> {
+        let rest = resolved.strip_prefix(base).ok()?;
+        let names: Vec<_> = rest
+            .components()
+            .filter_map(|part| part.as_os_str().to_str())
+            .collect();
+        Some(format!("{prefix}{}", names.join("/")))
+    };
+    if let Some(relative) = inside(&root, "") {
+        return Some(relative);
+    }
+    let common = repository
+        .common_folder()
+        .ok()
+        .map(|folder| resolve(&folder))?;
+    inside(&common, ".git/")
+}
+
+/// The path with `.` and `..` taken out, and the links of the part that exists followed, so that
+/// two names of one file are one.
+fn resolve(path: &Path) -> PathBuf {
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                clean.pop();
+            }
+            Component::CurDir => {}
+            other => clean.push(other),
+        }
+    }
+    let mut rest = Vec::new();
+    let mut base = clean.as_path();
+    loop {
+        if let Ok(found) = fs::canonicalize(base) {
+            return rest.iter().rev().fold(found, |path, name| path.join(name));
+        }
+        match (base.parent(), base.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name.to_owned());
+                base = parent;
+            }
+            _ => return clean,
+        }
+    }
 }

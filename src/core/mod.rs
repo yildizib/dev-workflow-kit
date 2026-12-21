@@ -7,6 +7,7 @@ pub mod connection;
 pub mod criteria;
 pub mod cycle;
 pub mod documents;
+pub mod edits;
 mod entries;
 pub mod epic;
 pub mod kit;

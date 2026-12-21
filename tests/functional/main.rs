@@ -9,6 +9,7 @@ mod epic_update;
 mod fingerprint;
 mod hook_branches;
 mod hook_checks;
+mod hook_edit;
 mod hook_message;
 mod hook_push;
 mod hook_push_proof;

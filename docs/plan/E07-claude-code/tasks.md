@@ -30,11 +30,11 @@ Out of scope: edits of files (T04)
 Documents: README (hook)
 
 ## T04 hook-edit
-status: planned | issue: github#195 | branch: | pr: | depends: T02
+status: verified | issue: github#195 | branch: feature/E07-T04-hook-edit | pr: | depends: T02
 Goal: `devflow hook pre-tool-use` also answers before the agent edits a file.
-- [ ] E07-T04-C1: A hand edit of a proof file, of a locked criterion, of the kit (with its part of `AGENTS.md`), of the rights and of the hooks is denied.
-- [ ] E07-T04-C2: A change of a check command, its removal, marking a check as not applicable, and a change of the approved coding standards or of the project part of `AGENTS.md` are asked.
-- [ ] E07-T04-C3: Every other edit is allowed, also in a folder with the same name as a protected one elsewhere.
+- [x] E07-T04-C1: A hand edit of a proof file, of a locked criterion, of the kit (with its part of `AGENTS.md`), of the rights and of the hooks is denied.
+- [x] E07-T04-C2: A change of a check command, its removal, marking a check as not applicable, and a change of the approved coding standards or of the project part of `AGENTS.md` are asked.
+- [x] E07-T04-C3: Every other edit is allowed, also in a folder with the same name as a protected one elsewhere.
 Out of scope: shell commands (T03)
 Documents: README (hook)
 
