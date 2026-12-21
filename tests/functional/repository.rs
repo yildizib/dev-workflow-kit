@@ -1,0 +1,60 @@
+//! A temporary folder with git, away from the git configuration of the user.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+pub struct TempDir {
+    path: PathBuf,
+    parent: PathBuf,
+}
+
+impl TempDir {
+    /// `name` must be unique among the tests; they run side by side.
+    pub fn new(name: &str) -> io::Result<Self> {
+        // git answers with the real path; the temporary folder of macOS is a link.
+        let parent = std::env::temp_dir().canonicalize()?;
+        let path = parent.join(format!("devflow-{}-{name}", std::process::id()));
+        fs::create_dir(&path)?;
+        Ok(Self { path, parent })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn git(&self, args: &[&str]) -> io::Result<()> {
+        let output = self.isolated("git", &self.path).args(args).output()?;
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        Ok(())
+    }
+
+    pub fn devflow(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
+        self.isolated(env!("CARGO_BIN_EXE_devflow"), dir)
+            .args(args)
+            .output()
+    }
+
+    fn isolated(&self, program: &str, dir: &Path) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            // Never find a repository above the temporary folder.
+            .env("GIT_CEILING_DIRECTORIES", &self.parent);
+        // Set when the tests are started by a git hook.
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
+            command.env_remove(name);
+        }
+        command
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        // A folder that stays behind must not hide the result of the test.
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}

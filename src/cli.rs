@@ -1,5 +1,7 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod status;
+
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -11,6 +13,7 @@ Usage: devflow <command>
 
 Commands:
   help         Show this text
+  status       Show the repository and the branch
   --version    Show the version
 ";
 
@@ -42,11 +45,13 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         return wrong_use(err, "no command given");
     };
     let command = command.to_string_lossy();
-    let text = match command.as_ref() {
-        "help" | "--help" | "-h" => HELP.to_owned(),
-        "--version" | "-V" => format!("devflow {}\n", env!("CARGO_PKG_VERSION")),
-        _ => return wrong_use(err, &format!("unknown command '{command}'")),
-    };
+    let known = matches!(
+        command.as_ref(),
+        "help" | "--help" | "-h" | "--version" | "-V" | "status"
+    );
+    if !known {
+        return wrong_use(err, &format!("unknown command '{command}'"));
+    }
     if let Some(extra) = rest.first() {
         let extra = extra.to_string_lossy();
         return wrong_use(
@@ -54,6 +59,17 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             &format!("'{command}' takes no argument, got '{extra}'"),
         );
     }
+    let text = match command.as_ref() {
+        "status" => match status::text(&std::env::current_dir()?) {
+            Ok(text) => text,
+            Err(error) => {
+                writeln!(err, "devflow: {error}")?;
+                return Ok(Exit::Error);
+            }
+        },
+        "--version" | "-V" => format!("devflow {}\n", env!("CARGO_PKG_VERSION")),
+        _ => HELP.to_owned(),
+    };
     out.write_all(text.as_bytes())?;
     out.flush()?;
     Ok(Exit::Passed)
