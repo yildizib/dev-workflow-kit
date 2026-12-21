@@ -1,5 +1,6 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod init;
 mod setup;
 mod status;
 
@@ -15,6 +16,7 @@ Usage: devflow <command>
 
 Commands:
   help         Show this text
+  init         Set devflow up in this folder
   setup check  Check the files of devflow and run every check command once
   status       Show the branch, the releases, the epics and the open tasks
   --version    Show the version
@@ -61,7 +63,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let known = matches!(
         command.as_str(),
-        "help" | "--help" | "-h" | "--version" | "-V" | "setup check" | "status"
+        "help" | "--help" | "-h" | "--version" | "-V" | "init" | "setup check" | "status"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
@@ -76,6 +78,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let text = match command.as_str() {
         "setup check" => match setup::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
+        "init" => match init::run(&std::env::current_dir()?) {
+            Ok(text) => text,
             Err(error) => return failed(err, &error),
         },
         "status" => match status::text(&std::env::current_dir()?) {

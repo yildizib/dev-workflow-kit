@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow status` and `devflow setup check` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init` for new projects, `devflow status` and `devflow setup check` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -60,6 +60,14 @@ cargo build --release
 ```
 
 ## Commands
+
+`devflow init` turns a folder into a project. The folder has no repository yet, or a repository without commits; projects with commits come next. It
+
+- writes the configuration, the git hooks, a `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the folders for documents
+- commits exactly these files and makes the branches `main`, `develop` and `gh-pages` from that commit
+- leaves you on `develop` and names the next steps
+
+It never pushes, and it never overwrites a file or commits one of yours. When it cannot finish, it takes everything back. The git hooks are not switched on yet.
 
 `devflow status` shows where the project stands: the branch, the releases with their epics, and the tasks of the open epic. It works from any folder of the repository and changes nothing. It reads the plan from `docs/plan/plan.md` and the tasks from `docs/plan/<epic>/tasks.md`; a line it does not understand is reported with file and line.
 

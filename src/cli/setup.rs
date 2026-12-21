@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 use super::Exit;
 use crate::adapters::git::{GitError, Repository};
-use crate::adapters::project_files::{self, CONFIG, FileError};
+use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
 use crate::core::checks::{self, Setting};
-use crate::core::kit::{self, GUIDE, HOOKS, SESSION};
+use crate::core::kit::{self, CONFIG, GUIDE, HOOKS, SESSION};
 use crate::formats::guide;
 
 #[derive(Debug)]

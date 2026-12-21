@@ -1,0 +1,43 @@
+# How devflow checks this project. The file belongs to the project; devflow never overwrites it.
+# It takes plain values only. A command that needs quotes, ' #' or ': ' goes into a script.
+# `devflow setup check` runs every command once and shows what is still missing.
+
+# Prepares a fresh copy, for example by installing the dependencies. Optional.
+setup:
+
+checks:
+  format:
+  lint:
+  unused_imports:
+  compile:
+  build:
+  tests:
+  architecture:
+  functional:
+  screen:
+  end_to_end:
+  coverage:
+  dependency_scan:
+
+# A check that does not exist in this project moves from above to here, with the reason:
+#   screen: a command-line tool has no screens
+# The developer decides this, not the agent.
+not_applicable:
+
+# Where the commands write their reports: `tests` for the test results, `coverage` for LCOV.
+results:
+
+# Paths that a cleanup may delete, as a list.
+temporary:
+
+# Folders with generated code, as a list.
+generated:
+
+values:
+  # Percent of the lines, not lower than 80.
+  coverage_threshold: 80
+  # required or optional
+  task_review: optional
+  # Not longer than 14.
+  longest_epic_days: 14
+  parallel_tasks: 1

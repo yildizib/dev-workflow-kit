@@ -30,7 +30,7 @@ Out of scope: rights and agent hooks (E07), a missing `gh` (E06)
 Documents: README (setup check)
 
 ## T04 init-new-repository
-status: planned | issue: github#102 | branch: | pr: | depends: T01
+status: in_progress | issue: github#102 | branch: feature/E02-T04-init-new-repository | pr: | depends: T01
 Goal: `devflow init` turns an empty folder into a project.
 - [ ] E02-T04-C1: In a folder without a repository, and in a repository without commits, it makes the first commit and the branches `main`, `develop` and `gh-pages`, and ends on `develop`.
 - [ ] E02-T04-C2: The commit holds the configuration, `.devflow/version`, the hook files, the `.gitignore` block, `AGENTS.md`, `CLAUDE.md` and the folders for documents, and nothing the developer had there before.
