@@ -11,7 +11,7 @@ Out of scope: writing the configuration, trackers (E06)
 Documents: none
 
 ## T02 setup-check-commands
-status: in_progress | issue: github#100 | branch: feature/E02-T02-setup-check-commands | pr: | depends: T01
+status: completed | issue: github#100 | branch: feature/E02-T02-setup-check-commands | pr: #107 (a425d4b) | depends: T01
 Goal: `devflow setup check` runs every configured command once.
 - [ ] E02-T02-C1: Every command runs from the root of the repository, also when an earlier one failed, and is shown as passed or failed; the output of a failed one is shown.
 - [ ] E02-T02-C2: A failed, missing or empty command ends with exit code 1.
