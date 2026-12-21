@@ -27,12 +27,12 @@ Out of scope: closing the issue of the epic (E08)
 Documents: README (epic)
 
 ## T04 task-pull-request
-status: planned | issue: github#187 | branch: | pr: | depends: T02
+status: verified | issue: github#187 | branch: feature/E06-T04-task-pull-request | pr: | depends: T02
 Goal: `devflow task finish` opens the pull request of the task, merges it and closes the issue.
-- [ ] E06-T04-C1: Connected, it checks everything as before, pushes the branch, opens the pull request into the epic branch, merges it as one commit that is bound to the pushed head, and closes the issue.
-- [ ] E06-T04-C2: The pull request number and the merge commit are written into the task, as a commit that touches only the plan folder, as before.
-- [ ] E06-T04-C3: Local only or offline, the merge is made on this machine as before, and the task says `pr: pending` until `devflow sync push`.
-- [ ] E06-T04-C4: When a step on GitHub fails, the local branches stay as they were and the message names what was done there and what comes next.
+- [x] E06-T04-C1: Connected, it checks everything as before, pushes the branch, opens the pull request into the epic branch, merges it as one commit that is bound to the pushed head, and closes the issue.
+- [x] E06-T04-C2: The pull request number and the merge commit are written into the task, as a commit that touches only the plan folder, as before.
+- [x] E06-T04-C3: Local only or offline, the merge is made on this machine as before, and the task says `pr: pending` until `devflow sync push`.
+- [x] E06-T04-C4: When a step on GitHub fails, the local branches stay as they were and the message names what was done there and what comes next.
 - [ ] E06-T04-C5 [epic]: A task is walked from `task start` to its merged pull request and its closed issue with the commands alone.
 Out of scope: the pull request of an epic (E08)
 Documents: README (task)

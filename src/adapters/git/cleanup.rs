@@ -32,6 +32,24 @@ impl Repository {
         Ok(found.split_whitespace().next().map(ToOwned::to_owned))
     }
 
+    /// Pushes `branch` to the remote under the same name. The hooks of the project run.
+    pub fn push_branch(&self, remote: &str, branch: &str) -> Result<(), GitError> {
+        let name = format!("refs/heads/{branch}:refs/heads/{branch}");
+        answer(&self.root, &["push", "--quiet", remote, &name]).map(drop)
+    }
+
+    /// Brings the commits of `branch` on the remote here, without touching any branch, and gives
+    /// the one it stands at.
+    pub fn fetch_branch(&self, remote: &str, branch: &str) -> Result<String, GitError> {
+        let name = format!("refs/heads/{branch}");
+        answer(&self.root, &["fetch", "--quiet", remote, &name])?;
+        let commit = answer(
+            &self.root,
+            &["rev-parse", "--verify", "FETCH_HEAD^{commit}"],
+        )?;
+        Ok(String::from_utf8_lossy(&commit).trim().to_owned())
+    }
+
     /// Deletes the branch on the remote, but only while it is at `commit`.
     pub fn delete_remote_branch(
         &self,

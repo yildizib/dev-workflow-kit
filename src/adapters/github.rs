@@ -49,24 +49,132 @@ fn probe(dir: &Path) -> Gh {
 
 /// Opens an issue and gives its number. The error is what `gh` said, in one line.
 pub fn create_issue(dir: &Path, title: &str, body: &str) -> Result<u64, String> {
-    let output = run(dir, &["issue", "create", "--title", title, "--body", body])
-        .map_err(|error| format!("`gh` could not be started: {error}"))?;
-    if !output.status.success() {
-        let said = String::from_utf8_lossy(&output.stderr);
-        return Err(said
-            .lines()
-            .next()
-            .unwrap_or("it gave no reason")
-            .trim()
-            .to_owned());
-    }
-    // The address of the new issue is the last line.
-    let said = String::from_utf8_lossy(&output.stdout);
+    number_of(&succeeded(
+        dir,
+        &["issue", "create", "--title", title, "--body", body],
+    )?)
+}
+
+/// What GitHub knows of the pull request of a branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRequest {
+    pub number: u64,
+    pub state: State,
+    /// The commit that the merge made on the target branch.
+    pub merge_commit: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Open,
+    Merged,
+    Closed,
+}
+
+/// The newest pull request that has `branch` as its head; `None` when it has none.
+pub fn pull_request(dir: &Path, branch: &str) -> Result<Option<PullRequest>, String> {
+    let template = r#"{{range .}}{{.number}} {{.state}} {{if .mergeCommit}}{{.mergeCommit.oid}}{{end}}{{"\n"}}{{end}}"#;
+    let args = [
+        "pr",
+        "list",
+        "--head",
+        branch,
+        "--state",
+        "all",
+        "--json",
+        "number,state,mergeCommit",
+        "--template",
+        template,
+    ];
+    let said = succeeded(dir, &args)?;
+    let Some(line) = said.lines().next() else {
+        return Ok(None);
+    };
+    let mut words = line.split_whitespace();
+    let (Some(number), Some(state)) = (words.next(), words.next()) else {
+        return Err(format!("`gh` answered '{line}', which is no pull request"));
+    };
+    let state = match state {
+        "OPEN" => State::Open,
+        "MERGED" => State::Merged,
+        "CLOSED" => State::Closed,
+        other => return Err(format!("`gh` named the state '{other}' of a pull request")),
+    };
+    let number = number
+        .parse()
+        .map_err(|_| format!("`gh` answered '{line}', which is no pull request"))?;
+    Ok(Some(PullRequest {
+        number,
+        state,
+        merge_commit: words.next().map(ToOwned::to_owned),
+    }))
+}
+
+/// Opens a pull request and gives its number.
+pub fn create_pull_request(
+    dir: &Path,
+    base: &str,
+    head: &str,
+    title: &str,
+    body: &str,
+) -> Result<u64, String> {
+    let args = [
+        "pr", "create", "--base", base, "--head", head, "--title", title, "--body", body,
+    ];
+    number_of(&succeeded(dir, &args)?)
+}
+
+/// Merges the pull request as one commit, only while its head is still `head_commit`.
+pub fn squash_pull_request(
+    dir: &Path,
+    number: u64,
+    head_commit: &str,
+    subject: &str,
+    body: &str,
+) -> Result<(), String> {
+    let number = number.to_string();
+    let args = [
+        "pr",
+        "merge",
+        &number,
+        "--squash",
+        "--match-head-commit",
+        head_commit,
+        "--subject",
+        subject,
+        "--body",
+        body,
+    ];
+    succeeded(dir, &args).map(drop)
+}
+
+pub fn close_issue(dir: &Path, number: u64, comment: &str) -> Result<(), String> {
+    let number = number.to_string();
+    succeeded(dir, &["issue", "close", &number, "--comment", comment]).map(drop)
+}
+
+/// The number at the end of an address such as `https://github.com/me/shop/issues/7`.
+fn number_of(said: &str) -> Result<u64, String> {
     let address = said.lines().last().unwrap_or_default().trim();
     address
         .rsplit_once('/')
         .and_then(|(_, number)| number.parse().ok())
-        .ok_or_else(|| format!("`gh` answered '{address}', which is no issue address"))
+        .ok_or_else(|| format!("`gh` answered '{address}', which is no address of GitHub"))
+}
+
+/// What `gh` printed; the error is the first line of what it said when it failed.
+fn succeeded(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let output = run(dir, args).map_err(|error| format!("`gh` could not be started: {error}"))?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let said = String::from_utf8_lossy(&output.stderr);
+    Err(said
+        .lines()
+        .next()
+        .unwrap_or("it gave no reason")
+        .trim()
+        .to_owned())
 }
 
 fn run(dir: &Path, args: &[&str]) -> io::Result<Output> {

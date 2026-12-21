@@ -28,6 +28,7 @@ mod sync_status;
 mod task_clean;
 mod task_finish;
 mod task_issue;
+mod task_pull_request;
 mod task_review;
 mod task_start;
 mod task_verify;
