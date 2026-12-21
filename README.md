@@ -47,6 +47,7 @@ Install the `devflow` skill once (it bundles the kit), then use it in any projec
 docs/install-skill.sh                 # once, from this repository
 # then, in your AI tool, inside a project:
 /devflow init                      # add the skeleton, install git hooks, fill qa.conf and docs/project-profile.md
+/devflow migrate --scope kit       # only the kit files (.devflow/, .claude/settings.json), no plan conversion; default: --scope all
 /devflow migrate                   # instead of init, for a project that is already under way: survey, skeleton, then convert the old plan with your approval
 /devflow update                    # later: bring the project up to the installed kit version (dry run first)
 /devflow qa                        # fill or revise qa.conf: the assistant evaluates the project and asks you the open points
