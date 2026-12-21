@@ -2642,6 +2642,59 @@ class QuickSelectTest(Base):
                              stdout=subprocess.PIPE, text=True).stdout.strip()
         self.assertEqual(out, "")
 
+class ReceiptGrantStateTest(Base):
+    """E15: the local grant state of .claude/settings.json does not stop the receipt."""
+
+    ready, stage, quick, receipt, commit = (ReceiptTest.__dict__[k] for k in ("ready", "stage", "quick", "receipt", "commit"))
+
+    def setUp(self):
+        super().setUp()
+        self.marker = self.path("marker")
+        self.p = self.ready("echo run >> %s" % self.marker)
+
+    def settings(self, text):
+        os.makedirs(os.path.join(self.p, ".claude"), exist_ok=True)
+        with open(os.path.join(self.p, ".claude", "settings.json"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_E15_C1_an_unstaged_settings_json_does_not_stop_the_receipt(self):
+        self.settings("{}\n")
+        self.git("add", ".claude/settings.json", cwd=self.p)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "#1 s", cwd=self.p)
+        self.settings('{"permissions": {}}\n')
+        self.stage()
+        self.assertEqual(self.quick().returncode, 0)
+        self.assertEqual(self.receipt(), self.git("write-tree", cwd=self.p))
+        self.assertEqual(self.commit().returncode, 0)
+
+    def test_E15_C2_other_unstaged_changes_still_stop_the_receipt(self):
+        self.settings("{}\n")
+        self.git("add", ".claude/settings.json", cwd=self.p)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "#1 s", cwd=self.p)
+        self.stage()
+        self.stage("b.py", "y = 1\n")
+        self.stage("c.py", "z = 1\n")
+        with open(os.path.join(self.p, "c.py"), "a", encoding="utf-8") as f:
+            f.write("w = 2\n")
+        self.assertEqual(self.quick().returncode, 0)
+        self.assertIsNone(self.receipt())
+
+    def test_E15_C2_untracked_files_and_a_staged_settings_json_with_edits_still_stop_it(self):
+        self.settings("{}\n")
+        self.git("add", ".claude/settings.json", cwd=self.p)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "#1 s", cwd=self.p)
+        self.stage()
+        with open(os.path.join(self.p, "new.txt"), "w", encoding="utf-8") as f:
+            f.write("u\n")
+        self.quick()
+        self.assertIsNone(self.receipt())
+        os.remove(os.path.join(self.p, "new.txt"))
+        self.settings('{"a": 1}\n')
+        self.git("add", ".claude/settings.json", cwd=self.p)
+        self.settings('{"a": 2}\n')
+        self.quick()
+        self.assertIsNone(self.receipt())
+
 
 if __name__ == "__main__":
     unittest.main()
