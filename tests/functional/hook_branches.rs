@@ -27,7 +27,7 @@ pub fn project_with(name: &str, commands: [&str; 4]) -> io::Result<TempDir> {
     fs::write(config, text)?;
     dir.commit_all()?;
     fs::create_dir_all(dir.path().join(".git/hooks"))?;
-    for hook in ["pre-commit", "commit-msg"] {
+    for hook in ["pre-commit", "commit-msg", "pre-push"] {
         let kit = dir.path().join(".devflow/hooks").join(hook);
         fs::copy(kit, dir.path().join(".git/hooks").join(hook))?;
     }

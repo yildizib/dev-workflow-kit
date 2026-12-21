@@ -70,6 +70,12 @@ pub fn refused(text: &str, branch: Option<&str>, is_merge: bool, is_agent: bool)
     refused
 }
 
+/// `Some` when the name of the branch does not say what it belongs to.
+pub fn unknown(branch: &str) -> Option<Refused> {
+    let branch = branch.to_owned();
+    id(&branch).is_err().then_some(Refused::Branch { branch })
+}
+
 /// The ID that a commit on `branch` carries; `Err` when the name fits no kind of branch.
 fn id(branch: &str) -> Result<Option<String>, ()> {
     // Whether a permanent branch takes a commit at all is another rule.

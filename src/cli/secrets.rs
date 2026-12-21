@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::adapters::agent;
-use crate::adapters::git::{GitError, Repository};
+use crate::adapters::git::{Blob, GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::core::kit::ALLOWED;
 use crate::core::secrets::allowed::{self, Allowed};
@@ -106,8 +106,14 @@ pub fn allow(dir: &Path, finding: &str, reason: &str) -> Answer {
         write(&repository, &Review { content, result })?;
         return Ok(Ok(format!("Released for what is staged now: {what}\n")));
     }
-    let findings = findings(&repository)?;
-    let Some(found) = findings.iter().find(|found| found.place() == finding) else {
+    // A commit can hold one too, when no hook has seen it.
+    let mut findings = findings(&repository, "", &repository.staged_blobs()?)?;
+    if repository.has("HEAD")? {
+        let new = repository.new_blobs("HEAD", None, None)?;
+        findings.extend(self::findings(&repository, "", &new)?);
+    }
+    let found = findings.iter().find(|(found, _)| found.place() == finding);
+    let Some((found, _)) = found else {
         return Ok(Err(format!(
             "there is no finding at '{finding}'. `devflow secrets scan` lists them, each with \
              its <file>:<line>:<column>."
@@ -128,7 +134,7 @@ pub fn allow(dir: &Path, finding: &str, reason: &str) -> Answer {
 
 /// What was found in the staged content, without showing it in full.
 pub fn staged(repository: &Repository) -> Result<Option<String>, SecretsError> {
-    let findings = findings(repository)?;
+    let findings = findings(repository, "", &repository.staged_blobs()?)?;
     if findings.is_empty() {
         return Ok(None);
     }
@@ -136,8 +142,33 @@ pub fn staged(repository: &Repository) -> Result<Option<String>, SecretsError> {
          files again; replace every one that was pushed or shared before. A false alarm is \
          released by the developer with `devflow secrets allow <file>:<line>:<column> <reason>`:"
         .to_owned();
-    for finding in findings {
+    for (finding, _) in findings {
         text += &format!("\n  {finding}");
+    }
+    Ok(Some(text))
+}
+
+/// What was found in the new files of the commits up to `commit`. The list of the last commit
+/// counts for all of them, so a false alarm can be released after its commit.
+pub fn committed(
+    repository: &Repository,
+    commit: &str,
+    new: &[Blob],
+) -> Result<Option<String>, SecretsError> {
+    let findings = findings(repository, commit, new)?;
+    if findings.is_empty() {
+        return Ok(None);
+    }
+    let mut text = "the commits look like they hold secrets. Taking one out in a later commit is \
+         not enough: change the commit that brings it with `git commit --amend` or a rebase. A \
+         false alarm is released by the developer with \
+         `devflow secrets allow <file>:<line>:<column> <reason>`, and the list is committed:"
+        .to_owned();
+    for (finding, commit) in findings {
+        text += &format!("\n  {finding}");
+        if let Some(commit) = commit {
+            text += &format!(" in commit {}", &commit[..SHOWN.min(commit.len())]);
+        }
     }
     Ok(Some(text))
 }
@@ -165,13 +196,26 @@ fn of_the_agent(what: &str) -> String {
     )
 }
 
-/// Everything found that is not released. The list counts as it is staged.
-fn findings(repository: &Repository) -> Result<Vec<Finding>, SecretsError> {
-    let list = repository.staged_file(ALLOWED)?;
+/// Everything found that is not released, each once and with its commit. The list counts as it
+/// is in `commit`, or as it is staged when that is empty.
+fn findings(
+    repository: &Repository,
+    commit: &str,
+    blobs: &[Blob],
+) -> Result<Vec<(Finding, Option<String>)>, SecretsError> {
+    let list = repository.file_in(commit, ALLOWED)?;
     let allowed = read(list.as_deref())?;
-    let mut findings = Vec::new();
-    repository.each_staged(|file, content| findings.extend(secrets::scan(file, content)))?;
-    findings.retain(|finding| !allowed.has(finding));
+    let mut findings: Vec<(Finding, Option<String>)> = Vec::new();
+    repository.read(blobs, |blob, content| {
+        for finding in secrets::scan(&blob.file, content) {
+            // The same text comes again with every later change of the file.
+            let is_known = blob.commit.is_some()
+                && findings.iter().any(|(known, _)| known.mark == finding.mark);
+            if !allowed.has(&finding) && !is_known {
+                findings.push((finding, blob.commit.clone()));
+            }
+        }
+    })?;
     Ok(findings)
 }
 
