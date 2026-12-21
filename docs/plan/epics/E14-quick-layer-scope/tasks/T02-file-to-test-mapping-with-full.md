@@ -2,10 +2,10 @@
 id: T02
 epic: E14
 title: file-to-test mapping with full fallback
-status: created
+status: completed
 issue: 51
-branch:
-pr:
+branch: feature/51/test-mapping
+pr: 55
 ---
 ## Goal
 file-to-test mapping with full fallback.
