@@ -26,6 +26,15 @@ DEVFLOW_HANDOVER=off cargo run -- help
 
 A devflow hands over to the copy `.devflow/bin/devflow` of the project it runs in. `DEVFLOW_HANDOVER=off` runs the program that was just built instead.
 
+The git hooks run that copy too, so it has to be renewed after a change of devflow that the hooks need. The same two commands switch the hooks on in a fresh clone:
+
+```
+rm -rf .devflow/bin
+cargo run --release -- status
+```
+
+With the hooks on, an agent reads what it has staged with `devflow secrets review` before it commits. No hook is ever skipped with `--no-verify`.
+
 Before a task is called done, every check passes: `DEVFLOW_HANDOVER=off cargo run -- setup check`. Coverage needs `rustup component add llvm-tools` once.
 
 - Unit tests: beside the code
