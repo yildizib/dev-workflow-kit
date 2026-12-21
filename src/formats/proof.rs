@@ -63,6 +63,12 @@ pub fn with_answer(text: &str, criterion: &str, date: &str) -> Option<String> {
     Some(text.replacen(old, &new, 1))
 }
 
+/// The text without the row of a criterion; `None` when it has none.
+pub fn without(text: &str, criterion: &str) -> Option<String> {
+    let row = row(text, criterion)?;
+    Some(text.replacen(&format!("{row}\n"), "", 1))
+}
+
 fn row<'a>(text: &'a str, criterion: &str) -> Option<&'a str> {
     let start = format!("| {criterion} | ");
     text.lines().find(|line| line.starts_with(&start))
@@ -126,6 +132,10 @@ mod tests {
         assert_eq!(result(&answered, "E03-T02-C2 [epic]"), Some("yes"));
         assert!(answered.contains("| a \\| b | answer of the developer on 2027-01-02 |"));
         assert_eq!(with_answer(&text, "E03-T02-C1", "2027-01-02"), None);
+        let short = without(&text, "E03-T02-C1").unwrap();
+        assert_eq!(result(&short, "E03-T02-C1"), None);
+        assert_eq!(result(&short, "E03-T02-C2 [epic]"), Some("open"));
+        assert_eq!(without(&short, "E03-T02-C1"), None);
     }
 
     #[test]

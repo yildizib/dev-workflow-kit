@@ -5,7 +5,7 @@ mod finish;
 mod next;
 mod on_epic;
 mod review;
-mod seal;
+pub mod seal;
 mod start;
 mod verify;
 

@@ -58,6 +58,9 @@ Commands:
   epic start --approved [AI-<vendor>-<model>]
                 Commit the plan of the epic, which the developer approved
   epic check    Look for mistakes in the documents of the open epic
+  epic update [--cancel <task ID>] [--approved <reason>]
+                Show what differs from the approved tasks, or record that the developer
+                approved it
   task start <ID>
                 Open a task: its branch, with its criteria locked
   task block <reason>
@@ -137,7 +140,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut rest = rest;
     let seconds = match command.as_str() {
         "setup" => "check",
-        "epic" => "start or check",
+        "epic" => "start, check or update",
         "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
         "product" => "start or check",
@@ -173,6 +176,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan change"
             | "epic start"
             | "epic check"
+            | "epic update"
             | "task start"
             | "task block"
             | "task unblock"
@@ -197,7 +201,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "hook commit-msg" | "brainstorm new" | "task start" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" | "task block" | "task review" => usize::MAX,
+        "brainstorm close" | "plan change" | "epic update" | "task block" | "task review" => {
+            usize::MAX
+        }
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -262,6 +268,41 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },
+        "epic update" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            // One line, also when the reason has more.
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let (cancel, words) = match &words[..] {
+                ["--cancel", id, rest @ ..] => match read_id(id) {
+                    Ok(id) => (Some(id), rest),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                words => (None, words),
+            };
+            let reason = match words {
+                [] => None,
+                ["--approved", reason @ ..]
+                    if reason
+                        .iter()
+                        .any(|word| word.contains(char::is_alphanumeric)) =>
+                {
+                    Some(reason.join(" "))
+                }
+                _ => {
+                    let message = "it is `devflow epic update`, with `--cancel <task ID>` to \
+                                   cancel a task, and after the approval with `--approved \
+                                   <reason>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match epic::update(&dir, cancel, reason.as_deref()) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         "epic start" => {
             let dir = std::env::current_dir()?;
             let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();

@@ -1,6 +1,7 @@
 //! `devflow epic`: the epic that is open.
 
 mod start;
+mod update;
 
 use std::io::Write;
 use std::path::Path;
@@ -11,12 +12,13 @@ use super::show::report;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::core::kit::{PLAN, WORK};
+use crate::core::task_changes::{self, State};
 use crate::core::{epic, tasks};
+use crate::formats;
 use crate::formats::plan::Epic;
-use crate::formats::tasks::Task;
-use crate::formats::{self, approval};
 
 pub use start::{approve, start};
+pub use update::update;
 
 /// Reports every mistake in the documents of the open epic in one run.
 pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, DocumentError> {
@@ -47,16 +49,24 @@ pub fn check_open(repository: &Repository, out: &mut dyn Write) -> Result<bool, 
         passed &= document(root, out, &format!("{id} epic.md"), &file, |text| {
             Ok(with_place(&file, formats::epic::mistakes(&title, text)))
         })?;
+        let about = project_files::text(root, &file)?;
         let file = project_files::tasks_file(epic);
-        let approved = approved_tasks(repository, epic)?;
+        let mut states = committed_states(repository, epic)?;
         passed &= document(root, out, &format!("{id} tasks.md"), &file, |text| {
             let mut mistakes = tasks::mistakes(id, text);
             // A line that is not understood would look like a change.
-            if mistakes.is_empty()
-                && let Some(approved) = &approved
-            {
+            if mistakes.is_empty() {
                 let now = formats::tasks::read(&file, id, text).map_err(FileError::Refused)?;
-                mistakes = tasks::unlocked(id, approved, &now);
+                // What is recorded and not committed yet counts too.
+                if let Some(about) = about {
+                    states.push(State {
+                        epic: about,
+                        tasks: now.clone(),
+                    });
+                }
+                if let Some(approved) = task_changes::approved(states) {
+                    mistakes = task_changes::mistakes(id, &approved, &now);
+                }
             }
             Ok(with_place(&file, mistakes))
         })?;
@@ -64,23 +74,24 @@ pub fn check_open(repository: &Repository, out: &mut dyn Write) -> Result<bool, 
     Ok(passed)
 }
 
-/// The tasks as the developer approved them: those in the first commit of the epic in which
-/// `epic.md` says so. `None` before that.
-fn approved_tasks(
-    repository: &Repository,
-    epic: &Epic,
-) -> Result<Option<Vec<Task>>, DocumentError> {
+/// The epic in each commit of its branch that changed `epic.md`, the oldest first.
+fn committed_states(repository: &Repository, epic: &Epic) -> Result<Vec<State>, GitError> {
     let file = format!("{}/epic.md", project_files::epic_folder(epic));
-    for commit in repository.commits_since(WORK, &file)? {
-        let text = repository.file_in(&commit, &file)?.unwrap_or_default();
-        if matches!(approval::read(&text), Ok(Some(_))) {
-            let file = project_files::tasks_file(epic);
-            let text = repository.file_in(&commit, &file)?.unwrap_or_default();
-            let tasks = formats::tasks::read(&file, epic.id, &text);
-            return Ok(Some(tasks.map_err(FileError::Refused)?));
-        }
-    }
-    Ok(None)
+    let commits = repository.commits_since(WORK, &file)?;
+    let states = commits.iter();
+    states
+        .map(|commit| state(repository, epic, commit))
+        .collect()
+}
+
+fn state(repository: &Repository, epic: &Epic, commit: &str) -> Result<State, GitError> {
+    let file = format!("{}/epic.md", project_files::epic_folder(epic));
+    let tasks = repository.file_in(commit, &project_files::tasks_file(epic))?;
+    let tasks = tasks.unwrap_or_default();
+    Ok(State {
+        epic: repository.file_in(commit, &file)?.unwrap_or_default(),
+        tasks: formats::tasks::read_all(epic.id, &tasks).0,
+    })
 }
 
 /// The newest state of a branch, here or as the last fetch saw it.

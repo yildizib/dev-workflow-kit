@@ -80,11 +80,11 @@ Out of scope: worktrees and parallel tasks
 Documents: README (task, status)
 
 ## T10 epic-update
-status: planned | issue: github#167 | branch: | pr: | depends: T07
+status: verified | issue: github#167 | branch: feature/E05-T10-epic-update | pr: | depends: T07
 Goal: `devflow epic update` makes a change of the open epic visible and records it.
-- [ ] E05-T10-C1: It shows what differs from the approved tasks, which proofs drop and which tasks wait, and records the change with date and reason only once it is approved.
-- [ ] E05-T10-C2: Only the changed criterion loses its proof and its tick; the others of the task keep theirs.
-- [ ] E05-T10-C3: A change of a completed or cancelled task is refused; a task is cancelled only with a reason.
+- [x] E05-T10-C1: It shows what differs from the approved tasks, which proofs drop and which tasks wait, and records the change with date and reason only once it is approved.
+- [x] E05-T10-C2: Only the changed criterion loses its proof and its tick; the others of the task keep theirs.
+- [x] E05-T10-C3: A change of a completed or cancelled task is refused; a task is cancelled only with a reason.
 Out of scope: cancelling an epic (E08)
 Documents: README (epic)
 
