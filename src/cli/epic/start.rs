@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::check_open;
+use super::{check_open, newest};
 use crate::adapters::agent;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
@@ -25,7 +25,7 @@ pub fn start(dir: &Path, id: EpicId) -> Answer {
                 .to_owned(),
         ));
     }
-    let base = match newest(&repository)? {
+    let base = match newest(&repository, WORK)? {
         Ok(base) => base,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -78,32 +78,6 @@ pub fn start(dir: &Path, id: EpicId) -> Answer {
          approve them, record it with `devflow epic start --approved`.\n",
         name = epic.name
     )))
-}
-
-/// The newest state of `develop`, here or as the last fetch saw it.
-fn newest(repository: &Repository) -> Result<Result<String, String>, GitError> {
-    let here = repository.commit_of(&format!("refs/heads/{WORK}"))?;
-    let remote = match repository.remote()? {
-        Some(remote) => repository.commit_of(&format!("refs/remotes/{remote}/{WORK}"))?,
-        None => None,
-    };
-    Ok(match (here, remote) {
-        (None, None) => Err(format!(
-            "there is no branch {WORK}, from which an epic starts."
-        )),
-        (Some(only), None) | (None, Some(only)) => Ok(only),
-        (Some(here), Some(remote)) => {
-            if repository.is_before(&here, &remote)? {
-                Ok(remote)
-            } else if repository.is_before(&remote, &here)? {
-                Ok(here)
-            } else {
-                Err(format!(
-                    "{WORK} here and on the remote have both changed. Bring them together first."
-                ))
-            }
-        }
-    })
 }
 
 /// A file that is there already stays as it is.
@@ -181,7 +155,7 @@ pub fn approve(dir: &Path, tag: Option<&str>) -> Answer {
             + " Give it at the end: `devflow epic start --approved AI-<vendor>-<model>`."));
     }
     let mut shown = Vec::new();
-    if !check_open(root, &mut shown)? {
+    if !check_open(&repository, &mut shown)? {
         return Ok(Err(format!(
             "the documents of the epic have mistakes:\n\n{}\nCorrect them and show them to the \
              developer again.",

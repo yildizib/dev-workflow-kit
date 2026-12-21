@@ -373,6 +373,18 @@ impl Repository {
         }
     }
 
+    /// The commits of this branch that are not on `branch` and change `file`, the oldest first.
+    pub fn commits_since(&self, branch: &str, file: &str) -> Result<Vec<String>, GitError> {
+        let Some(start) = self.common_commit("HEAD", branch)? else {
+            return Ok(Vec::new());
+        };
+        let range = format!("{start}..HEAD");
+        let args = ["rev-list", "--reverse", &range, "--", file];
+        let found = answer(&self.root, &args)?;
+        let found = String::from_utf8_lossy(&found);
+        Ok(found.lines().map(ToOwned::to_owned).collect())
+    }
+
     /// The branches whose names start with `kind`, such as `epic/`, here and as the last fetch
     /// saw them.
     pub fn branches(&self, kind: &str) -> Result<Vec<String>, GitError> {

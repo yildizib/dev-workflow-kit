@@ -19,6 +19,8 @@ pub struct Task {
     /// Empty until the task starts.
     pub branch: String,
     pub depends: Vec<TaskId>,
+    /// What a blocked task waits for.
+    pub blocked: Option<String>,
     /// In the order of the file.
     pub criteria: Vec<Criterion>,
 }
@@ -136,6 +138,29 @@ const FIELDS: [(&str, &str); 3] = [
     ("Documents:", "documents"),
 ];
 
+/// The line of a blocked task that says why, under its status line.
+const BLOCKED: &str = "Blocked:";
+
+/// The text with the reason why the task whose heading is in line `heading` waits, or without
+/// one.
+pub fn with_reason(text: &str, heading: usize, reason: Option<&str>) -> String {
+    let mut lines: Vec<_> = text.split_inclusive('\n').map(str::to_owned).collect();
+    // Below the heading and the status line.
+    let below = (heading + 1).min(lines.len());
+    let length = lines[below..]
+        .iter()
+        .take_while(|line| !is_task_heading(line));
+    let end = below + length.count();
+    if let Some(old) = (below..end).find(|at| lines[*at].starts_with(BLOCKED)) {
+        lines.remove(old);
+    }
+    if let Some(reason) = reason {
+        let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        lines.insert(below, format!("{BLOCKED} {reason}{end}"));
+    }
+    lines.concat()
+}
+
 impl Reader {
     fn read(epic: EpicId, text: &str) -> Self {
         let mut reader = Self {
@@ -198,6 +223,7 @@ impl Reader {
                 status,
                 branch,
                 depends,
+                blocked: None,
                 criteria: Vec::new(),
             });
         }
@@ -250,6 +276,11 @@ impl Reader {
                     Ok(criterion) => task.criteria.push(criterion),
                     Err(message) => self.broken.push((number, message)),
                 }
+            }
+        } else if let Some(reason) = line.strip_prefix(BLOCKED) {
+            let task = self.tasks.last_mut();
+            if let Some(task) = task.filter(|task| Some(task.id) == open.id) {
+                task.blocked = Some(reason.trim().to_owned());
             }
         } else if let Some((index, text)) = field(line) {
             open.has_field[index] |= !text.trim().is_empty();
@@ -409,6 +440,27 @@ status: planned | issue: | branch: | pr: | depends: T01, T02
         let text = TASKS.replacen(from, to, 1);
         assert_ne!(text, TASKS, "{from}");
         read("tasks.md", epic(), &text).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn e05_t05_c3_the_reason_of_a_blocked_task_is_written_and_removed() {
+        let epic = "E03".parse().unwrap();
+        for end in ["\n", "\r\n"] {
+            let task = |id| {
+                format!(
+                    "## {id} a\nstatus: blocked | issue: | branch: | pr: | depends: none\nGoal: b\n"
+                )
+            };
+            let text = (task("T01") + &task("T02")).replace('\n', end);
+            let with = with_reason(&text, 4, Some("the key"));
+            let tasks = read("tasks.md", epic, &with).unwrap();
+            let reasons: Vec<_> = tasks.iter().map(|task| task.blocked.as_deref()).collect();
+            assert_eq!(reasons, [None, Some("the key")]);
+            let other = with_reason(&with, 4, Some("the bank"));
+            assert_eq!(other, with.replace("the key", "the bank"));
+            assert_eq!(with_reason(&other, 1, None), other);
+            assert_eq!(with_reason(&other, 4, None), text);
+        }
     }
 
     #[test]

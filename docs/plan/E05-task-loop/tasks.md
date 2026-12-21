@@ -34,7 +34,7 @@ Out of scope: the epic issue (E06), fix epics (E09)
 Documents: README (epic)
 
 ## T05 task-start
-status: planned | issue: github#162 | branch: | pr: | depends: T04
+status: in_progress | issue: github#162 | branch: feature/E05-T05-task-start | pr: | depends: T04
 Goal: `devflow task start` opens a task.
 - [ ] E05-T05-C1: It is refused while the plan of the epic is not approved, another task is open, or a task it depends on is not completed; otherwise the task branch exists and the task is `in_progress`.
 - [ ] E05-T05-C2: From then on a changed, removed or relabelled criterion of the task is found, and `epic check` refuses it.
