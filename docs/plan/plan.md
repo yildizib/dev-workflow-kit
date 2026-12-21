@@ -26,7 +26,7 @@ Out of scope: `update`, `migrate`
 Notes: Brings the program copy, `.devflow/version`, the configuration, `.gitignore`, devflow's part of `AGENTS.md` and the hook files. A project that names another version than the installed one is refused until E10 can fetch it.
 
 ### E03 git-hooks
-status: planned | depends: E02
+status: completed | depends: E02
 Goal: A bad commit or push is stopped: failed checks, a secret, a missing ID, a permanent branch.
 Out of scope: the agent's hooks
 Notes: Commands: `secrets`, `hook` for `pre-commit`, `commit-msg` and `pre-push`. The proof lookup of `pre-push` comes with E05. The mark of an agent's commit is read here as the spike of E01 decides; the hook that sets it comes with E07. The hooks must also work on a branch without the kit, such as `gh-pages`: git skips a missing hook without a word.

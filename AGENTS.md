@@ -15,7 +15,7 @@ The rules in the devflow part below hold too.
 - devflow cannot run its own flow yet, so ask the developer before a commit, push, pull request or merge.
 - Work on the open epic and its tasks only. The criteria of a started task change only with the developer's approval.
 - Everything in the repository is written in English.
-- The devflow part below, `.devflow/hooks/` and `.devflow/version` are written from `src/core/kit/`. Change them there first; a test compares them.
+- The devflow part below and `.devflow/version` are written from `src/core/kit/`. Change them there first; a test compares them.
 
 ## Build and run
 
@@ -26,6 +26,15 @@ DEVFLOW_HANDOVER=off cargo run -- help
 
 A devflow hands over to the copy `.devflow/bin/devflow` of the project it runs in. `DEVFLOW_HANDOVER=off` runs the program that was just built instead.
 
+The git hooks run that copy too, so it has to be renewed after a change of devflow that the hooks need. The same two commands switch the hooks on in a fresh clone:
+
+```
+rm -rf .devflow/bin
+cargo run --release -- status
+```
+
+With the hooks on, an agent reads what it has staged with `devflow secrets review` before it commits. No hook is ever skipped with `--no-verify`.
+
 Before a task is called done, every check passes: `DEVFLOW_HANDOVER=off cargo run -- setup check`. Coverage needs `rustup component add llvm-tools` once.
 
 - Unit tests: beside the code
@@ -35,7 +44,7 @@ Before a task is called done, every check passes: `DEVFLOW_HANDOVER=off cargo ru
 ## References
 
 - Design and rules of the flow: `docs/devflow-product-plan.md`
-- Releases and epics: `docs/plan/plan.md`; the open epic: `docs/plan/E02-install/`
+- Releases and epics: `docs/plan/plan.md`; the open epic: `docs/plan/E03-git-hooks/`
 - Coding standards: `docs/coding-standards.md`
 - Decision records: `docs/architecture/adr/`
 
@@ -49,7 +58,7 @@ This project is built with devflow, which checks every step.
 - Never claim a check passed without running it. Never write a proof by hand.
 - No secrets in code, documents or messages.
 - When a right is missing, ask the developer.
-- Never edit the files of devflow by hand: `.devflow/version`, `.devflow/hooks/` and this part.
+- Never edit the files of devflow by hand: `.devflow/version` and this part.
 
 Commands: `devflow status` shows where the project stands, `devflow setup check` what is missing.
 

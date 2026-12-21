@@ -1,8 +1,15 @@
 //! Functional tests: they run the real program.
 
 mod cli;
+mod hook_branches;
+mod hook_checks;
+mod hook_message;
+mod hook_push;
+mod hook_secrets;
+mod hooks;
 mod init;
 mod init_existing;
+mod own_hooks;
 mod own_kit;
 mod program_copy;
 mod repository;

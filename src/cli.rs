@@ -1,8 +1,12 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
 mod handover;
+mod hook;
+mod hooks;
 mod init;
+mod secrets;
 mod setup;
+mod show;
 mod status;
 
 use std::ffi::OsString;
@@ -10,17 +14,26 @@ use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::core::secrets::review::Reading;
+use secrets::SecretsError;
+
 const HELP: &str = "\
 devflow: a workflow tool for solo developers who build with an AI agent
 
 Usage: devflow <command>
 
 Commands:
-  help         Show this text
-  init         Set devflow up in this project
-  setup check  Check the files of devflow and run every check command once
-  status       Show the branch, the releases, the epics and the open tasks
-  --version    Show the version
+  help          Show this text
+  init          Set devflow up in this project
+  setup check   Check the files of devflow and run every check command once
+  status        Show the branch, the releases, the epics and the open tasks
+  secrets scan  Search the staged content for passwords, tokens and private data
+  secrets review
+                Show the staged changes to read them, and record the result
+  secrets allow <finding> <reason>
+                Release a false alarm; only the developer can
+  hook <name>   Check a commit or a push; the git hooks of the project call it
+  --version     Show the version
 ";
 
 /// How a command ended, as the caller of the program sees it.
@@ -75,25 +88,52 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     };
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
-    if command == "setup" {
+    let seconds = match command.as_str() {
+        "setup" => "check",
+        "secrets" => "scan, review or allow",
+        "hook" => "pre-commit, commit-msg or pre-push",
+        _ => "",
+    };
+    if !seconds.is_empty() {
         let Some((step, after)) = rest.split_first() else {
-            return wrong_use(err, "'setup' needs a second word: check");
+            return wrong_use(err, &format!("'{command}' needs a second word: {seconds}"));
         };
         command = format!("{command} {}", step.to_string_lossy());
         rest = after;
     }
     let known = matches!(
         command.as_str(),
-        "help" | "--help" | "-h" | "--version" | "-V" | "init" | "setup check" | "status"
+        "help"
+            | "--help"
+            | "-h"
+            | "--version"
+            | "-V"
+            | "init"
+            | "setup check"
+            | "status"
+            | "secrets scan"
+            | "secrets review"
+            | "secrets allow"
+            | "hook pre-commit"
+            | "hook commit-msg"
+            | "hook pre-push"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
     }
-    if let Some(extra) = rest.first() {
+    let takes = match command.as_str() {
+        // git names the file with the message.
+        "hook commit-msg" => 1,
+        "secrets review" => 3,
+        // The remote, by its name and its address.
+        "secrets allow" | "hook pre-push" => 2,
+        _ => 0,
+    };
+    if let Some(extra) = rest.get(takes) {
         let extra = extra.to_string_lossy();
         return wrong_use(
             err,
-            &format!("'{command}' takes no argument, got '{extra}'"),
+            &format!("'{command}' takes no such argument: '{extra}'"),
         );
     }
     let text = match command.as_str() {
@@ -101,6 +141,38 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },
+        _ if command.starts_with("secrets ") => {
+            let Some(result) = about_secrets(&command, rest)? else {
+                return wrong_use(
+                    err,
+                    "it is `devflow secrets review`, then `devflow secrets review <id> clean` or \
+                     `... <id> finding <what>`, and `devflow secrets allow <finding> <reason>`",
+                );
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<SecretsError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
+        "hook pre-push" => {
+            let Some(remote) = rest.first() else {
+                return wrong_use(err, "'hook pre-push' needs the name of the remote");
+            };
+            let dir = std::env::current_dir()?;
+            let pushed = io::read_to_string(io::stdin().lock())?;
+            // git leaves its own output free for programs that read it.
+            let result = hook::pre_push(&dir, &remote.to_string_lossy(), &pushed, err);
+            return hooked(result, err);
+        }
+        "hook commit-msg" => {
+            let Some(file) = rest.first() else {
+                return wrong_use(err, "'hook commit-msg' needs the file with the message");
+            };
+            let result = hook::commit_msg(&std::env::current_dir()?, file.as_ref());
+            return hooked(result, err);
+        }
         "init" => match init::run(&std::env::current_dir()?) {
             Ok(text) => text,
             Err(error) => return failed(err, &error),
@@ -115,6 +187,38 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     out.write_all(text.as_bytes())?;
     out.flush()?;
     Ok(Exit::Passed)
+}
+
+/// `None` when the words after the command do not fit.
+fn about_secrets(command: &str, rest: &[OsString]) -> io::Result<Option<secrets::Answer>> {
+    let dir = std::env::current_dir()?;
+    let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+    let words: Vec<&str> = words.iter().map(|word| &**word).collect();
+    Ok(Some(match (command, &words[..]) {
+        ("secrets scan", []) => secrets::scan(&dir),
+        ("secrets review", []) => secrets::show(&dir),
+        ("secrets review", [id, "clean"]) => secrets::review(&dir, id, Reading::Clean),
+        ("secrets review", [id, "finding", what]) if !what.trim().is_empty() => {
+            secrets::review(&dir, id, Reading::Finding((*what).to_owned()))
+        }
+        ("secrets allow", [finding, reason]) => secrets::allow(&dir, finding, reason),
+        _ => return Ok(None),
+    }))
+}
+
+/// Shows why a gate stops the step.
+fn hooked<E: Display>(result: Result<Vec<String>, E>, err: &mut dyn Write) -> io::Result<Exit> {
+    let reasons = match result {
+        Ok(reasons) => reasons,
+        Err(error) => return failed(err, &error),
+    };
+    for reason in &reasons {
+        writeln!(err, "devflow: {reason}")?;
+    }
+    Ok(match reasons.is_empty() {
+        true => Exit::Passed,
+        false => Exit::Refused,
+    })
 }
 
 fn failed(err: &mut dyn Write, error: &dyn Display) -> io::Result<Exit> {
@@ -172,7 +276,7 @@ mod tests {
             (&["setup", "now"], "unknown command 'setup now'"),
             (
                 &["setup", "check", "all"],
-                "'setup check' takes no argument",
+                "'setup check' takes no such argument",
             ),
         ] {
             let (exit, out, err) = run_with(args);

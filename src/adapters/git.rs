@@ -2,10 +2,11 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::io;
+use std::fs;
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{ChildStdin, ChildStdout, Command, Output, Stdio};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
@@ -15,9 +16,24 @@ pub struct Repository {
     pub branch: Option<String>,
 }
 
+/// One content of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blob {
+    /// The commit that brings it; `None` when it is only staged.
+    pub commit: Option<String>,
+    /// From the root of the repository.
+    pub file: PathBuf,
+    id: String,
+}
+
 #[derive(Debug)]
 pub enum GitError {
     NotStarted(io::Error),
+    /// A file of git itself.
+    Unreadable {
+        file: PathBuf,
+        error: io::Error,
+    },
     /// `dir` has no working copy that git can use; `reason` is what git says.
     NoRepository {
         dir: PathBuf,
@@ -36,6 +52,9 @@ impl fmt::Display for GitError {
         match self {
             Self::NotStarted(error) => {
                 write!(f, "git could not be started: {error}. Is it installed?")
+            }
+            Self::Unreadable { file, error } => {
+                write!(f, "{} could not be read: {error}", file.display())
             }
             Self::NoRepository { dir, reason } => write!(
                 f,
@@ -102,12 +121,238 @@ impl Repository {
             "--ignored",
             "--exclude-per-directory=.gitignore",
         ];
-        let output = answer(&self.root, &args)?;
-        let names = output.split(|byte| *byte == 0);
-        Ok(names
-            .filter(|name| !name.is_empty())
-            .map(|name| OsString::from_vec(name.to_vec()).into())
-            .collect())
+        Ok(names(&answer(&self.root, &args)?))
+    }
+
+    /// Every file that the next commit adds, changes or deletes. A renamed one counts twice.
+    pub fn staged(&self) -> Result<Vec<PathBuf>, GitError> {
+        let args = [
+            "diff",
+            "--cached",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-relative",
+            "--ignore-submodules=none",
+        ];
+        Ok(names(&answer(&self.root, &args)?))
+    }
+
+    /// Every staged file with its content.
+    pub fn staged_blobs(&self) -> Result<Vec<Blob>, GitError> {
+        let args = [
+            "diff",
+            "--cached",
+            "--raw",
+            "-z",
+            "--no-abbrev",
+            "--no-renames",
+            "--no-relative",
+        ];
+        Ok(blobs(&answer(&self.root, &args)?))
+    }
+
+    /// Every file that the commits up to `commit` bring and that `remote` does not have yet, as
+    /// the last fetch saw it. Without a name it is every remote. `known` is a commit that the
+    /// remote has for sure. A merge brings only what none of its parents had.
+    pub fn new_blobs(
+        &self,
+        commit: &str,
+        remote: Option<&str>,
+        known: Option<&str>,
+    ) -> Result<Vec<Blob>, GitError> {
+        let remotes = match remote {
+            Some(name) => format!("--remotes={name}"),
+            None => "--remotes".to_owned(),
+        };
+        let mut args = vec![
+            "-c",
+            "log.showRoot=true",
+            "-c",
+            "log.showSignature=false",
+            "log",
+            "--format=%H",
+            "--raw",
+            "-z",
+            "-c",
+            "--no-abbrev",
+            "--no-renames",
+            "--no-relative",
+            commit,
+            "--not",
+            &remotes,
+        ];
+        args.extend(known);
+        args.push("--");
+        Ok(blobs(&answer(&self.root, &args)?))
+    }
+
+    /// Whether the commit is here; a remote can name one that was never fetched.
+    pub fn has(&self, commit: &str) -> Result<bool, GitError> {
+        self.holds(commit, "")
+    }
+
+    /// Every file that differs between two commits.
+    pub fn changed(&self, from: &str, to: &str) -> Result<Vec<PathBuf>, GitError> {
+        let args = [
+            "diff-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            from,
+            to,
+        ];
+        Ok(names(&answer(&self.root, &args)?))
+    }
+
+    /// Calls `each` with every blob and its content.
+    pub fn read(&self, blobs: &[Blob], mut each: impl FnMut(&Blob, &[u8])) -> Result<(), GitError> {
+        if blobs.is_empty() {
+            return Ok(());
+        }
+        let args = ["cat-file", "--batch"];
+        let mut child = command(&self.root, &args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(GitError::NotStarted)?;
+        let mut result = Ok(());
+        if let (Some(mut ask), Some(answers)) = (child.stdin.take(), child.stdout.take()) {
+            let mut answers = BufReader::new(answers);
+            for blob in blobs {
+                match object(&mut ask, &mut answers, &blob.id) {
+                    Ok(content) => each(blob, &content),
+                    Err(error) => {
+                        let file = blob.file.clone();
+                        result = Err(GitError::Unreadable { file, error });
+                        break;
+                    }
+                }
+            }
+        }
+        // Its pipes are closed now, so it ends.
+        child.wait().map_err(GitError::NotStarted)?;
+        result
+    }
+
+    /// The ID of the whole staged content; every other content has another one.
+    pub fn staged_content(&self) -> Result<String, GitError> {
+        let tree = answer(&self.root, &["write-tree"])?;
+        Ok(String::from_utf8_lossy(&without_line_end(tree)).into_owned())
+    }
+
+    /// The staged changes as text for a reader, without the settings of this user.
+    pub fn staged_changes(&self) -> Result<Vec<u8>, GitError> {
+        let args = [
+            "diff",
+            "--cached",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-relative",
+        ];
+        answer(&self.root, &args)
+    }
+
+    /// The text of one file in a commit, or among the staged files when `commit` is empty.
+    pub fn file_in(&self, commit: &str, path: &str) -> Result<Option<String>, GitError> {
+        if !self.holds(commit, path)? {
+            return Ok(None);
+        }
+        let name = format!("{commit}:{path}");
+        let text = answer(&self.root, &["cat-file", "blob", &name])?;
+        Ok(Some(String::from_utf8_lossy(&text).into_owned()))
+    }
+
+    /// Stages one file, from the root of the repository.
+    pub fn stage(&self, path: &str) -> Result<(), GitError> {
+        answer(&self.root, &["add", "--", path]).map(drop)
+    }
+
+    /// Whether the working copy is what is staged: no change and no new file beside it.
+    pub fn is_as_staged(&self) -> Result<bool, GitError> {
+        let args = ["diff", "--quiet", "--no-ext-diff"];
+        let output = git(&self.root, &args)?;
+        match output.status.code() {
+            Some(0) => {}
+            Some(1) => return Ok(false),
+            _ => {
+                return Err(GitError::Failed {
+                    command: args.join(" "),
+                    reason: reason(&output),
+                });
+            }
+        }
+        let args = ["ls-files", "--others", "--exclude-standard"];
+        Ok(answer(&self.root, &args)?.is_empty())
+    }
+
+    /// The ID of the whole content of a commit, comparable with `staged_content`.
+    pub fn content(&self, commit: &str) -> Result<String, GitError> {
+        let name = format!("{commit}^{{tree}}");
+        let tree = answer(&self.root, &["rev-parse", "--verify", &name])?;
+        Ok(String::from_utf8_lossy(&without_line_end(tree)).into_owned())
+    }
+
+    /// Brings a whole content into a working copy of its own, and gives its folder and
+    /// whether it is new. It stays in the git folder, so the next time only the changed files
+    /// are written, and what the commands of the project left there is used again.
+    pub fn copy_of(&self, content: &str) -> Result<(PathBuf, bool), GitError> {
+        let folder = self.own_folder()?.join("devflow/staged");
+        let is_new = !folder.join(".git").exists();
+        if is_new {
+            match fs::remove_dir_all(&folder) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    let file = folder;
+                    return Err(GitError::Unreadable { file, error });
+                }
+                _ => {}
+            }
+            let args = [
+                // The hooks of the project have nothing to do with it.
+                "-c",
+                "core.hooksPath=/dev/null",
+                "worktree",
+                "add",
+                "--quiet",
+                "--force",
+                "--detach",
+                "--no-checkout",
+            ];
+            let mut command = command(&self.root, &args);
+            command.arg(&folder).env_remove("GIT_INDEX_FILE");
+            succeed(command, &["worktree", "add"])?;
+        }
+        let args = ["read-tree", "--reset", "-u", content];
+        let mut command = command(&folder, &args);
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
+            command.env_remove(name);
+        }
+        succeed(command, &args)?;
+        Ok((folder, is_new))
+    }
+
+    /// The commits that are being merged; empty when no merge is going on.
+    pub fn merged(&self) -> Result<Vec<String>, GitError> {
+        let output = answer(&self.root, &["rev-parse", "--git-path", "MERGE_HEAD"])?;
+        let file = OsString::from_vec(without_line_end(output));
+        let file = self.root.join(file);
+        match fs::read_to_string(&file) {
+            Ok(text) => Ok(text.lines().map(ToOwned::to_owned).collect()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(GitError::Unreadable { file, error }),
+        }
+    }
+
+    /// Whether `branch` has the commit already, here or as the last fetch saw it on a remote.
+    pub fn is_in(&self, commit: &str, branch: &str) -> Result<bool, GitError> {
+        let contains = format!("--contains={commit}");
+        let here = format!("refs/heads/{branch}");
+        let remote = format!("refs/remotes/*/{branch}");
+        let args = ["for-each-ref", &contains, &here, &remote];
+        Ok(!answer(&self.root, &args)?.is_empty())
     }
 
     /// The folder in which git looks for hooks.
@@ -120,6 +365,11 @@ impl Repository {
     /// The git folder that all worktrees share. A clone or a pull brings nothing into it.
     pub fn common_folder(&self) -> Result<PathBuf, GitError> {
         self.git_folder("--git-common-dir")
+    }
+
+    /// The git folder of this working copy; a worktree has its own.
+    pub fn own_folder(&self) -> Result<PathBuf, GitError> {
+        self.git_folder("--git-dir")
     }
 
     fn git_folder(&self, kind: &str) -> Result<PathBuf, GitError> {
@@ -292,6 +542,65 @@ pub fn hash_of(dir: &Path, file: &Path) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&without_line_end(output)).into_owned())
 }
 
+/// Reads the raw output of `git diff` or `git log`. Deleted files have no content, and the
+/// content of a submodule lies in another repository.
+fn blobs(raw: &[u8]) -> Vec<Blob> {
+    let mut blobs = Vec::new();
+    let mut commit = None;
+    let mut fields = raw.split(|byte| *byte == 0);
+    while let Some(field) = fields.next() {
+        let field = String::from_utf8_lossy(field);
+        let field = field.trim_start_matches('\n');
+        if !field.starts_with(':') {
+            if !field.is_empty() {
+                commit = Some(field.to_owned());
+            }
+            continue;
+        }
+        // One colon, mode and ID for each version before, then the mode and the ID of the new
+        // one, and the status. The modes come first. The name is the next field.
+        let Some(name) = fields.next() else { break };
+        let before = field.chars().take_while(|char| *char == ':').count();
+        let parts: Vec<_> = field.split(' ').collect();
+        let (Some(mode), Some(id)) = (parts.get(before), parts.get(2 * before + 1)) else {
+            continue;
+        };
+        if *mode != "160000" && id.contains(|digit| digit != '0') {
+            blobs.push(Blob {
+                commit: commit.clone(),
+                file: PathBuf::from(OsString::from_vec(name.to_vec())),
+                id: (*id).to_owned(),
+            });
+        }
+    }
+    blobs
+}
+
+/// Asks a running `git cat-file --batch` for one object.
+fn object(
+    ask: &mut ChildStdin,
+    answers: &mut BufReader<ChildStdout>,
+    id: &str,
+) -> io::Result<Vec<u8>> {
+    writeln!(ask, "{id}")?;
+    // `<id> <type> <size>`, the content and a line end.
+    let mut head = String::new();
+    answers.read_line(&mut head)?;
+    let size = head.trim_end().rsplit(' ').next().map(str::parse::<u64>);
+    let Some(Ok(size)) = size else {
+        return Err(io::Error::other(format!(
+            "git answered '{}'",
+            head.trim_end()
+        )));
+    };
+    let mut content = Vec::new();
+    answers.take(size + 1).read_to_end(&mut content)?;
+    if content.pop() != Some(b'\n') || content.len() as u64 != size {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(content)
+}
+
 /// What a command that has to work writes to stdout.
 fn answer(dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
     succeed(command(dir, args), args)
@@ -338,6 +647,15 @@ fn command(dir: &Path, args: &[&str]) -> Command {
     // Messages in one language, because `find_any` reads one.
     command.env("LC_ALL", "C").arg("-C").arg(dir).args(args);
     command
+}
+
+/// Reads names that end with a zero byte.
+fn names(output: &[u8]) -> Vec<PathBuf> {
+    output
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| OsString::from_vec(name.to_vec()).into())
+        .collect()
 }
 
 fn reason(output: &Output) -> String {

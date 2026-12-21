@@ -5,11 +5,13 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::Exit;
+use super::hooks;
+use super::show::{self, start};
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
 use crate::core::checks::{self, Setting};
-use crate::core::kit::{self, CONFIG, GUIDE, HOOKS, SESSION};
+use crate::core::kit::{self, CONFIG, GUIDE, SESSION};
 use crate::formats::guide;
 
 #[derive(Debug)]
@@ -66,18 +68,8 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     in_order &= report(out, "ignored files", &ignored_files(&repository)?)?;
     in_order &= report(out, "references", &broken_references(root)?)?;
     start(out, "git hooks")?;
-    let hooks = repository.hooks()?;
-    if hooks == root.join(HOOKS) {
-        writeln!(out, "switched on")?;
-    } else {
-        // Not a refusal: no version of devflow switches them on yet (E03).
-        let hooks = hooks.strip_prefix(root).unwrap_or(&hooks);
-        writeln!(
-            out,
-            "switched off: git looks in {}, not in {HOOKS}",
-            hooks.display()
-        )?;
-    }
+    // Not a refusal: a hook manager can call devflow in a way that is not seen here.
+    writeln!(out, "{}", hooks::state(&repository)?)?;
 
     writeln!(out, "\nCommands of {CONFIG}")?;
     let mut without_command = false;
@@ -175,29 +167,11 @@ fn report(out: &mut dyn Write, name: &str, problems: &[String]) -> io::Result<bo
     Ok(problems.is_empty())
 }
 
-/// Shows the name before the result, so that a slow command can be seen running.
-fn start(out: &mut dyn Write, name: &str) -> io::Result<()> {
-    write!(out, "  {name:15}  ")?;
-    out.flush()
-}
-
-/// Gives whether the command passed.
+/// Gives whether the command passed. Without named files it checks the whole project.
 fn run(root: &Path, command: &str, out: &mut dyn Write) -> Result<bool, SetupError> {
-    let finished = shell::run(root, command).map_err(|error| SetupError::NotRun {
+    let finished = shell::run(root, command, &[]).map_err(|error| SetupError::NotRun {
         command: command.to_owned(),
         error,
     })?;
-    if finished.status.success() {
-        writeln!(out, "passed")?;
-        return Ok(true);
-    }
-    writeln!(out, "failed ({}): {command}", finished.status)?;
-    for line in finished.output.split_inclusive(|byte| *byte == b'\n') {
-        out.write_all(b"    ")?;
-        out.write_all(line)?;
-    }
-    if !finished.output.is_empty() && !finished.output.ends_with(b"\n") {
-        writeln!(out)?;
-    }
-    Ok(false)
+    Ok(show::result(out, command, &finished)?)
 }

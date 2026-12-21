@@ -2,11 +2,17 @@
 
 use crate::formats::block::{self, Place};
 
-/// The folder of the git hooks, from the root of the repository.
-pub const HOOKS: &str = ".devflow/hooks";
+/// The git hooks that devflow answers.
+pub const HOOKS: [&str; 3] = ["pre-commit", "commit-msg", "pre-push"];
+
+/// The script they all call. It lies in the git folder (decision record 0008).
+pub const HOOK: &str = include_str!("kit/hook.sh");
 
 /// From the root of the repository.
 pub const CONFIG: &str = ".devflow/config.yml";
+
+/// The secret findings that the developer has released. It is there after the first one.
+pub const ALLOWED: &str = ".devflow/allowed-secrets";
 
 /// Names the version of devflow that the project runs.
 pub const VERSION: &str = ".devflow/version";
@@ -18,15 +24,7 @@ pub const GUIDE: &str = "AGENTS.md";
 pub const SESSION: &str = "docs/session.md";
 
 /// Every file of the kit except the configuration, without which nothing can be checked.
-pub const FILES: [&str; 7] = [
-    VERSION,
-    ".devflow/hooks/pre-commit",
-    ".devflow/hooks/commit-msg",
-    ".devflow/hooks/pre-push",
-    IGNORE,
-    GUIDE,
-    CLAUDE,
-];
+pub const FILES: [&str; 4] = [VERSION, IGNORE, GUIDE, CLAUDE];
 
 /// The three permanent branches of every project.
 pub const BRANCHES: [&str; 3] = ["main", "develop", "gh-pages"];
@@ -44,10 +42,9 @@ pub const INSTALL: &str = "kit/devflow-install";
 pub const PLAN: &str = "docs/plan/plan.md";
 
 const IGNORE: &str = ".gitignore";
-const CLAUDE: &str = "CLAUDE.md";
+/// The guide of Claude Code; it only names the other one.
+pub const CLAUDE: &str = "CLAUDE.md";
 const IMPORT: &str = "@AGENTS.md";
-
-const HOOK: &str = include_str!("kit/hook.sh");
 
 /// A file as `devflow init` writes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +52,6 @@ pub struct File {
     /// From the root of the repository.
     pub path: &'static str,
     pub text: String,
-    pub executable: bool,
 }
 
 /// Everything that is written into a new project.
@@ -64,22 +60,13 @@ pub fn new_project() -> Vec<File> {
         "# Agent guide\n\n{}\n## Project\n\nNot written yet: the agent fills this in when the plan is made.\n",
         include_str!("kit/agents.md")
     );
-    let hook = |path| File {
-        path,
-        text: HOOK.to_owned(),
-        executable: true,
-    };
     let file = |path, text: &str| File {
         path,
         text: text.to_owned(),
-        executable: false,
     };
     vec![
         file(CONFIG, include_str!("kit/config.yml")),
         file(VERSION, concat!(env!("CARGO_PKG_VERSION"), "\n")),
-        hook(".devflow/hooks/pre-commit"),
-        hook(".devflow/hooks/commit-msg"),
-        hook(".devflow/hooks/pre-push"),
         file(IGNORE, include_str!("kit/gitignore")),
         file(GUIDE, &guide),
         file(CLAUDE, &format!("{IMPORT}\n")),
@@ -88,6 +75,41 @@ pub fn new_project() -> Vec<File> {
         file("docs/architecture/adr/.gitkeep", ""),
         file("docs/plan/.gitkeep", ""),
     ]
+}
+
+/// The lines with which a shell script in the hooks of git calls devflow and stops when
+/// devflow stops.
+pub fn call(name: &str) -> String {
+    let script = SCRIPT;
+    if name != "pre-push" {
+        return format!("{script} {name} \"$@\" || exit\n");
+    }
+    // git writes to this hook what is pushed. The lines after ours can read it too.
+    format!(
+        "pushed=$(cat)\n\
+         printf '%s\\n' \"$pushed\" | {script} {name} \"$@\" || exit\n\
+         exec <<END\n\
+         $pushed\n\
+         END\n"
+    )
+}
+
+/// The path is found again each time, so that a project can be moved.
+const SCRIPT: &str = r#""$(git rev-parse --path-format=absolute --git-common-dir)/devflow/hook""#;
+
+/// The hook as devflow writes it.
+pub fn hook(name: &str) -> String {
+    format!(
+        "#!/bin/sh\n# Written by devflow. Lines of your own can follow.\n{}",
+        call(name)
+    )
+}
+
+/// Whether the text of a hook calls devflow, wherever its other lines come from.
+pub fn calls_devflow(text: &str, name: &str) -> bool {
+    let call = format!("/devflow/hook\" {name} ");
+    text.lines()
+        .any(|line| !line.trim_start().starts_with('#') && line.contains(&call))
 }
 
 /// The text of a file that the project shares with devflow, with the part of devflow in it.
@@ -117,6 +139,17 @@ mod tests {
         for file in FILES {
             assert!(written.iter().any(|new| new.path == file), "{file}");
         }
+    }
+
+    #[test]
+    fn e03_t07_c3_a_hook_that_calls_devflow_is_recognized() {
+        for name in HOOKS {
+            assert!(calls_devflow(&hook(name), name));
+            assert!(!calls_devflow(&hook(name), "post-merge"));
+            let off = call(name).replace('\n', "\n# ");
+            assert!(!calls_devflow(&format!("# {off}"), name), "{off}");
+        }
+        assert!(!calls_devflow("#!/bin/sh\nnpm test\n", "pre-commit"));
     }
 
     #[test]

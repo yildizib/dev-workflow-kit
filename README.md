@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status` and `devflow setup check` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -61,7 +61,7 @@ cargo build --release
 
 ## Commands
 
-`devflow init` sets devflow up in a project. It writes the configuration, the git hooks, a `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the folders for documents, and it names the next steps.
+`devflow init` sets devflow up in a project. It writes the configuration, a `.gitignore`, `AGENTS.md`, `CLAUDE.md` and the folders for documents, switches the git hooks on, and names the next steps.
 
 - **A new project** (no repository yet, or no commits): it makes the first commit, with exactly these files, and the branches `main` and `develop` from it. `gh-pages` is empty and has a history of its own, because it holds only published pages. You are on `develop` afterwards. A file of devflow that exists already stops it.
 - **A project with commits**: it needs a working copy without changes. It makes one commit on the branch `kit/devflow-install`, which you merge into `develop` with a pull request, and adds the permanent branches that are missing, `gh-pages` as an empty one. Your `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line; devflow only adds its own part.
@@ -70,7 +70,9 @@ Every project runs its own devflow. `init` puts a copy of the program into `.dev
 
 Only a copy that devflow made itself runs. devflow notes its hash in the git folder (`.git/devflow/program`), where a clone or a pull brings nothing. The commands and the git hooks compare it, and a program that came with the repository counts as missing.
 
-A project that has devflow or a plan in `docs/plan/plan.md` already is refused. `init` never pushes. When it cannot finish, it takes everything back. The git hooks are not switched on yet.
+A project that has devflow or a plan in `docs/plan/plan.md` already is refused. `init` never pushes. When it cannot finish, it takes everything back.
+
+The git hooks lie in `.git/hooks`, so they work on every branch and in every worktree. git brings no hooks with a clone: the first devflow command there, such as `devflow status`, switches them on, and until then nothing is checked. A hook that your project has already stays as it is, and so does a folder that `core.hooksPath` names. devflow tells you about them and shows the lines to add, with which your hook calls devflow first and then goes on. To give an install up, delete its branch and the hooks `pre-commit`, `commit-msg` and `pre-push` in `.git/hooks`.
 
 `devflow status` shows where the project stands: the branch, the releases with their epics, and the tasks of the open epic. It works from any folder of the repository and changes nothing. It reads the plan from `docs/plan/plan.md` and the tasks from `docs/plan/<epic>/tasks.md`; a line it does not understand is reported with file and line.
 
@@ -92,7 +94,7 @@ Tasks of E02 payment
 - a file of devflow that is missing, with the command that restores it
 - a file in git that `.gitignore` names
 - a file or folder that `AGENTS.md` refers to and that does not exist; it looks at links and at paths in `code`
-- git hooks that are switched off; this is only shown and refuses nothing
+- git hooks that do not call devflow, with the lines that change it; this is only shown and refuses nothing
 
 Then it runs every check command of `.devflow/config.yml` once, from the root of the repository, and shows which ones pass. A command that fails shows its output; the others still run. Every check needs a command, or a reason why the project does not have it:
 
@@ -106,6 +108,75 @@ not_applicable:
 ```
 
 `setup` is optional and runs first. The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage` and `dependency_scan`. The file takes plain values only; a command that needs quotes goes into a script.
+
+`devflow hook <name>` is what the git hooks of a project call. They stop a commit in the wrong place:
+
+- **On `main`, `develop` and `gh-pages`** every commit and every merge is stopped. They change only by a merged pull request; the message names the branch to use, for `gh-pages` a `pages/<topic>` branch that starts from it.
+- **On an epic branch** only changes in `docs/plan/` and a merge of `develop` pass.
+- **On every branch** a staged file that a `.gitignore` names is stopped.
+
+And a commit with the wrong message:
+
+- **On a task branch** (`feature/E03-T02-card`) the message starts with `E03-T02: `, on an epic or fix branch (`epic/E03-payment`, `hotfix/E09-crash`) with `E03: ` or `E09: `. Merges and the branches `docs/`, `pages/`, `kit/` and `release/` need no ID. A branch of no known kind is stopped, with the command that renames it.
+- **A commit of the AI agent** names its model on a line of its own, for example `AI-Anthropic-claude-opus-5-5`.
+
+And a commit whose code does not pass the quick checks: `format`, `lint`, `unused_imports` and `compile`. No test runs. A commit of documents only (`docs/`, `AGENTS.md`, `CLAUDE.md`) and one on a `pages/` branch run none of them.
+
+- **They see what is staged.** When there are other changes or new files that are not staged, the staged files are checked in a copy, `.git/devflow/staged`, and your files stay as they are. The `setup` command prepares the copy when it is new, and once more when a check fails there. git lists the copy as a worktree.
+- **They get the names of the staged files** as `"$@"`, for example `lint: npx eslint "$@"`. There is no name when `devflow setup check` runs them, or when there are too many files; the command must check the whole project then.
+
+And on every branch a commit in which `devflow secrets scan` finds something, or which the AI agent has not read itself (below).
+
+Before a push the name of the branch on the remote decides:
+
+| Branch | What a push needs |
+|---|---|
+| `main`, `develop`, `gh-pages` | Refused, also a forced one and a deletion. Only the first push, which creates the branch on the remote, is accepted, without any check. |
+| `feature/`, `hotfix/` | The secret scan, and `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`. They see the pushed commit, not the files in your folder. They do not run again when only documents changed since the last push. |
+| `docs/`, `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
+| Any other name | Refused, with the command that renames the branch. |
+
+The scan reads every new commit, not only the last one: a secret that a later commit took out is still in the history. A tag is scanned the same way, because it brings its commits along. The deletion of other branches and of tags passes.
+
+git runs no commit hook for `git revert`, `git cherry-pick`, a rebase and a merge that only moves the branch forward. The push still checks what they made.
+
+### Secrets
+
+`devflow secrets scan` reads the whole staged content of every file that is part of the commit, code and documents alike. It looks for:
+
+- tokens of known services (AWS, GitHub, Google, Slack, Stripe, Anthropic, OpenAI, npm and others), private keys, and files such as `.env` or `*.p12`
+- a password in an address, as in `postgres://user:...@host`
+- a value with a telling name, such as `password`, `api_key` or `token`, when it has at least 8 characters and a digit or a sign in it
+- text of 24 characters or more that looks random
+- card numbers, bank account numbers (IBAN) and private email addresses
+
+A finding names the file, the line, the column, the kind and at most the first four characters. The secret itself is never shown:
+
+```
+docs/setup.md:12:8: GitHub token (ghp_...)
+```
+
+Take the secret out and stage the file again. One that was pushed or shared before must be replaced at its service. References such as `${DB_PASSWORD}` and examples such as `changeme` are no findings.
+
+The scan finds what looks like a secret. It misses a password made of plain words, a key of only small letters and digits without a telling name (it looks like a hash), and some random keys: about one of five with 24 characters, one of thirty with 40.
+
+**The agent reads too.** Before a commit of the AI agent is made, it reads the staged changes for what a pattern misses, such as a password in a sentence:
+
+```
+devflow secrets review                       # shows the changes and their ID
+devflow secrets review <id> clean            # or: finding "docs/setup.md:12 a password"
+```
+
+The record holds for exactly this staged content. Without it, or with a finding in it, the commit is stopped. A commit you make by hand needs no reading.
+
+**Only you release a false alarm**, in a terminal of your own; a call by the agent is refused:
+
+```
+devflow secrets allow docs/setup.md:12:8 "the example of the manual"
+devflow secrets allow review "it is only a story"    # a finding of the agent
+```
+
+The first one is written with your reason to `.devflow/allowed-secrets` and staged, so it belongs to the commit and holds for everybody. It covers this text in this file, on whatever line; the list holds no secret. The second one holds only for what is staged now.
 
 Exit codes of every command: 0 passed, 1 something is not in order, 2 wrong use or an error of devflow itself.
 
