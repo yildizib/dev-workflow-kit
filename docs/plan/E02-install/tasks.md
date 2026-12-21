@@ -68,7 +68,7 @@ Out of scope: running the flow with devflow (E05)
 Documents: `AGENTS.md` (the part of devflow), `.gitignore`
 
 ## T08 trusted-copy
-status: in_progress | issue: github#113 | branch: feature/E02-T08-trusted-copy | pr: | depends: T06, T07
+status: completed | issue: github#113 | branch: feature/E02-T08-trusted-copy | pr: #114 (e1fdf79) | depends: T06, T07
 Goal: A program that came with the repository never runs in the place of devflow.
 - [ ] E02-T08-C1: A copy without a note of devflow in the git folder, or whose hash is not the one in the note, is never run by a command; the installed program replaces it when it has the version the project names, and refuses otherwise with that version.
 - [ ] E02-T08-C2: The hook files compare the same way; when it does not fit, they stop the step and name the command that puts the copy right.
