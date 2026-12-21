@@ -5,14 +5,12 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
-use crate::core::kit::GUIDE;
+use crate::core::kit::{CONFIG, GUIDE};
 use crate::formats::config::{self, Config};
 use crate::formats::plan::{self, Epic, Plan};
 use crate::formats::tasks::{self, Task};
 use crate::formats::terms::ReadError;
 
-/// From the root of the repository.
-pub const CONFIG: &str = ".devflow/config.yml";
 /// From the root of the repository.
 pub const PLAN: &str = "docs/plan/plan.md";
 

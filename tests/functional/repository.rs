@@ -30,6 +30,26 @@ impl TempDir {
         Ok(())
     }
 
+    /// What `git` answers, without the line end.
+    pub fn git_answer(&self, args: &[&str]) -> io::Result<String> {
+        let output = self.isolated("git", &self.path).args(args).output()?;
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned())
+    }
+
+    /// Like `devflow`, with a name for commits.
+    pub fn devflow_with_name(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
+        let mut command = self.isolated(env!("CARGO_BIN_EXE_devflow"), dir);
+        for who in ["AUTHOR", "COMMITTER"] {
+            command
+                .env(format!("GIT_{who}_NAME"), "Test")
+                .env(format!("GIT_{who}_EMAIL"), "test@example.com");
+        }
+        command.args(args).output()
+    }
+
     pub fn devflow(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
         self.isolated(env!("CARGO_BIN_EXE_devflow"), dir)
             .args(args)
@@ -45,7 +65,17 @@ impl TempDir {
             // Never find a repository above the temporary folder.
             .env("GIT_CEILING_DIRECTORIES", &self.parent);
         // Set when the tests are started by a git hook.
-        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
+        for name in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_PREFIX",
+            "GIT_AUTHOR_NAME",
+            "GIT_AUTHOR_EMAIL",
+            "GIT_COMMITTER_NAME",
+            "GIT_COMMITTER_EMAIL",
+            "EMAIL",
+        ] {
             command.env_remove(name);
         }
         command
