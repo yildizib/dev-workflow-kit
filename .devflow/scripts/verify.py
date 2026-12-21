@@ -145,7 +145,7 @@ def search_in_test_files(root, cids):
 
 
 def read_junit(pattern, root):
-    """Returns: [(name, status, haystack)] status: passed|failed|skipped"""
+    """Returns: [(name, status)] status: passed|failed|skipped. Only the name links a test to a criterion, not its output."""
     result = []
     for path in sorted(glob.glob(os.path.join(root, pattern), recursive=True)):
         try:
@@ -154,14 +154,13 @@ def read_junit(pattern, root):
             continue
         for tc in xml_root.iter("testcase"):
             name = (tc.get("classname") or "") + "." + (tc.get("name") or "")
-            haystack = name + " " + " ".join((e.text or "") for e in tc.iter("system-out"))
             if tc.find("failure") is not None or tc.find("error") is not None:
                 d = "failed"
             elif tc.find("skipped") is not None:
                 d = "skipped"
             else:
                 d = "passed"
-            result.append((name.strip("."), d, haystack))
+            result.append((name.strip("."), d))
     return result
 
 
@@ -235,7 +234,7 @@ def cmd_evidence(a):
             new[cid] = {"kind": "manual", "subtask": sub, "text": text, "result": o.get("result", "EMPTY"),
                         "date": o.get("date", ""), "note": o.get("note", "")}
             continue
-        matching = [(name, d) for name, d, raw in junit if rx.search(raw)]
+        matching = [(name, d) for name, d in junit if rx.search(name)]
         if any(d == "failed" for _, d in matching):
             result = "RED"
         elif matching and all(d == "passed" for _, d in matching):

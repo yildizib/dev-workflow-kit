@@ -16,18 +16,20 @@ fi
 
 # E14: which files the staged change touches, so a command in qa.conf can limit itself to them.
 # QUICK_ALL=1 when there is no usable list (not a git repository, nothing staged): check everything.
-# CHANGED_SH and CHANGED_PY are space-separated; a name with a space is not supported.
+# CHANGED_FILES also names deleted files and the old name of a renamed one: their tests must run (E17-C3).
+# CHANGED_SH and CHANGED_PY hold existing files only, space-separated; a name with a space is not supported.
 QUICK_ALL=1; CHANGED_FILES=""; CHANGED_SH=""; CHANGED_PY=""
 if git rev-parse --git-dir >/dev/null 2>&1; then
-  CHANGED_FILES="$(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR)"
-  if [ -n "$CHANGED_FILES" ]; then
+  EXISTING="$(git -c core.quotepath=off diff --cached --no-renames --name-only --diff-filter=ACMT)"
+  if [ -n "$EXISTING" ]; then
     QUICK_ALL=0
+    CHANGED_FILES="$(git -c core.quotepath=off diff --cached --no-renames --name-only)"
     while IFS= read -r f; do
       case "$f" in
         *.py) CHANGED_PY="$CHANGED_PY $f" ;;
         *.sh|.devflow/scripts/hooks/*) CHANGED_SH="$CHANGED_SH $f" ;;
       esac
-    done <<< "$CHANGED_FILES"
+    done <<< "$EXISTING"
     CHANGED_PY="${CHANGED_PY# }"; CHANGED_SH="${CHANGED_SH# }"
   fi
 fi

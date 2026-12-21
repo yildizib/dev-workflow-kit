@@ -2432,6 +2432,12 @@ class EvidenceTest(Base):
         self.assertEqual(self.verify("approve", "E01-C2", "yes", "--note", "ok").returncode, 0)
         self.assertEqual(self.evidence()["E01-C2"]["result"], "GREEN")
 
+    def test_E17_C5_an_id_in_the_output_of_a_test_is_no_evidence(self):
+        self.write("p/r.xml", '<testsuite><testcase classname="t" name="test_other"><system-out>E01-C1</system-out></testcase></testsuite>')
+        self.run_cmd(".devflow/scripts/verify.py", "evidence", "E01", "--tag", "t", "--commit", "HEAD", "--junit", "r.xml",
+                     cwd=self.p, check=True)
+        self.assertEqual(self.evidence()["E01-C1"]["result"], "EMPTY")
+
     def test_E05_C5_changed_kit_scripts_make_the_evidence_stale(self):
         self.freeze()
         self.verify("approve", "E01-C2", "yes")
@@ -2594,6 +2600,19 @@ class QuickScopeTest(Base):
         self.git("add", "-A", cwd=p)
         self.assertEqual(self.scope(p), ("0", set(), {"kept.py"}))
 
+    def test_E17_C3_a_deletion_or_rename_is_in_changed_files(self):
+        p = self.project("p")
+        for name in ("gone.py", "old.sh"):
+            self.write("p/" + name, "content of %s\n" % name * 5)
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-qm", "base", cwd=p)
+        self.git("rm", "-q", "gone.py", cwd=p)
+        self.git("mv", "old.sh", "new.sh", cwd=p)
+        self.set_conf("p", STATIC_CMD=r"printf '%s' \"\$CHANGED_FILES\" > files.out")
+        all_, sh_, py_ = self.scope(p)
+        self.assertEqual((all_, sh_, py_), ("0", {"new.sh"}, set()))
+        self.assertEqual(set(self.read("p/files.out").split()), {"gone.py", "old.sh", "new.sh"})
+
 class QuickSelectTest(Base):
     """E14-T02: the quick layer picks the tests of what changed and falls back to the full suite."""
 
@@ -2615,6 +2634,18 @@ class QuickSelectTest(Base):
                       ["docs/tests/quick_select.py"], ["docs/skills/devflow/scripts/devflow.sh", "foo.xyz"], []):
             with self.subTest(files=files):
                 self.assertIsNone(sel(files))
+
+    def test_E17_C4_a_markdown_change_runs_every_class_that_names_the_file(self):
+        sel = self.select().select
+        source = repo_text("docs", "tests", "test_scripts.py")
+        classes = re.findall(r"(?ms)^class (\w+)\(.*?(?=^class |^if __name__|\Z)", source)
+        bodies = re.split(r"(?m)^class \w+\(", source)[1:]
+        for path in (".devflow/workflow/git-workflow.md", ".devflow/security/security.md", "AGENTS.md"):
+            with self.subTest(path):
+                naming = {c for c, b in zip(classes, bodies) if '"%s"' % os.path.basename(path) in b}
+                self.assertTrue(naming)
+                self.assertLessEqual(naming, sel([path]))
+        self.assertIn("GrantsTest", sel([".devflow/workflow/git-workflow.md"]))
 
     def test_E14_C2_every_class_in_the_map_exists(self):
         mod = self.select()

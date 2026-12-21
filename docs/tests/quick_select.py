@@ -6,6 +6,7 @@ nothing when the whole suite must run: no list, a file that is not mapped, or a 
 """
 import fnmatch
 import os
+import re
 import sys
 
 DOCS = ["MigrateDocsTest", "MigrateSkillTest", "ReviewDocsTest", "EvidenceTest", "VerifyTest", "AuditRemoteTest"]
@@ -34,6 +35,14 @@ MAP = {
 ALWAYS_FULL = [".devflow/qa.conf", ".devflow/scripts/quick.sh", "docs/tests/*", "VERSION"]
 
 
+def naming(path):
+    """The test classes whose code names this .md file, or that walk all of them (E17-C4)."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_scripts.py"), encoding="utf-8") as f:
+        parts = re.split(r"(?m)^class (\w+)\(", f.read())
+    base = os.path.basename(path)
+    return {name for name, body in zip(parts[1::2], parts[2::2]) if base in body or "markdown_files()" in body}
+
+
 def select(files):
     """The set of test class names for these files, or None when the whole suite must run."""
     if not files:
@@ -47,6 +56,8 @@ def select(files):
             return None
         for v in hit:
             names.update(v)
+        if f.endswith(".md"):
+            names |= naming(f)
     return names
 
 
