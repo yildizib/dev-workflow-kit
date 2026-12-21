@@ -1,7 +1,7 @@
 ---
 id: E18
 title: The epic gate tests what the epic changed
-status: created
+status: in_progress
 issue: 74
 ---
 ## Goal

@@ -2,10 +2,10 @@
 id: T01
 epic: E18
 title: select only the changed test classes
-status: created
+status: completed
 issue: 75
 branch: feature/75/changed-test-classes
-pr:
+pr: 80
 ---
 ## Goal
 A sub-task that adds or changes a test in the shared test file does not run every test.

@@ -2,12 +2,17 @@
 
 quick.sh sets QUICK_ALL (1 = no usable list) and CHANGED_FILES. This prints a pytest -k filter of test classes, or
 nothing when the whole suite must run: no list, a file that is not mapped, or a file every test depends on
-(qa.conf, quick.sh, the tests themselves). The epic gate runs the full suite and does not use this.
+(qa.conf, quick.sh, this file, the shared part of the tests). Of test_scripts.py only the changed test classes run
+(E18-C1). The epic gate runs the full suite and does not use this.
 """
+import ast
 import fnmatch
 import os
 import re
+import subprocess
 import sys
+
+TESTS = "docs/tests/test_scripts.py"
 
 DOCS = ["MigrateDocsTest", "MigrateSkillTest", "ReviewDocsTest", "EvidenceTest", "VerifyTest", "AuditRemoteTest"]
 
@@ -43,12 +48,52 @@ def naming(path):
     return {name for name, body in zip(parts[1::2], parts[2::2]) if base in body or "markdown_files()" in body}
 
 
-def select(files):
-    """The set of test class names for these files, or None when the whole suite must run."""
+def parts_of(source):
+    """(the code outside the test classes, {test class: its code}); comments and layout do not count."""
+    shared, classes = [], {}
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.ClassDef) and node.name.endswith("Test"):
+            classes[node.name] = ast.dump(node)
+        else:
+            shared.append(ast.dump(node))
+    return shared, classes
+
+
+def changed_classes(old, new):
+    """The test classes that differ and those that use them; None when everything must run: the code outside the test
+    classes changed, a class is gone, or a version is missing or cannot be parsed."""
+    try:
+        (old_shared, before), (new_shared, after) = parts_of(old), parts_of(new)
+    except (SyntaxError, TypeError, ValueError):
+        return None
+    if old_shared != new_shared or set(before) - set(after):
+        return None
+    changed = {name for name in after if after[name] != before.get(name)}
+    while True:
+        users = {n for n, code in after.items() if any("id='%s'" % c in code for c in changed)} - changed
+        if not users:
+            return changed
+        changed |= users
+
+
+def staged_and_committed():
+    """test_scripts.py in the last commit and as staged; None where git does not have it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for version in ("HEAD:./test_scripts.py", ":./test_scripts.py"):
+        r = subprocess.run(["git", "-C", here, "show", version], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        yield r.stdout.decode("utf-8") if r.returncode == 0 else None
+
+
+def select(files, changed=None):
+    """The set of test class names for these files, or None when the whole suite must run.
+    changed: the changed classes of test_scripts.py, None when they are not known."""
     if not files:
         return None
     names = set()
     for f in files:
+        if f == TESTS and changed is not None:
+            names |= changed
+            continue
         if any(fnmatch.fnmatch(f, g) for g in ALWAYS_FULL):
             return None
         hit = [v for g, v in MAP.items() if fnmatch.fnmatch(f, g)]
@@ -63,6 +108,7 @@ def select(files):
 
 if __name__ == "__main__":
     if os.environ.get("QUICK_ALL", "1") == "0":
-        got = select([f for f in os.environ.get("CHANGED_FILES", "").split("\n") if f])
+        staged = [f for f in os.environ.get("CHANGED_FILES", "").split("\n") if f]
+        got = select(staged, changed_classes(*staged_and_committed()) if TESTS in staged else None)
         if got:
             sys.stdout.write(" or ".join(sorted(got)))
