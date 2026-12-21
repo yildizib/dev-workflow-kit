@@ -1700,7 +1700,7 @@ class GrantsTest(Base):
         r = self.in_session(command, session)
         self.assertEqual((r.returncode, r.stdout), (0, ""), "%s (session %s)" % (command, session))
 
-    def test_E08_C1_C2_the_new_grants_change_only_their_rules(self):
+    def test_E08_C1_E08_C2_the_new_grants_change_only_their_rules(self):
         expected = {"push": {"Bash(git push:*)"}, "pr-close": {"Bash(gh pr close:*)"},
                     "pr-edit": {"Bash(gh pr edit:*)", "Bash(gh pr comment:*)"},
                     "issue-edit": {"Bash(gh issue edit:*)", "Bash(gh issue comment:*)"}}
@@ -1715,7 +1715,7 @@ class GrantsTest(Base):
                 self.grants("revoke", name)
                 self.assertEqual(set(self.settings()["permissions"]["ask"]), before)
 
-    def test_E08_C3_C4_C6_a_granted_push_covers_one_feature_branch_to_origin(self):
+    def test_E08_C3_E08_C4_E08_C6_a_granted_push_covers_one_feature_branch_to_origin(self):
         one = ("git push -u origin feature/7/x", "git push origin HEAD", "git -c a=b push origin feature/7/x",
                "bash -c 'git push origin feature/7/x'", "git push origin")
         more = ("git push", "git push upstream feature/7/x", "git push origin feature/7/x feature/7/y", "git push --tags",
@@ -1736,7 +1736,7 @@ class GrantsTest(Base):
             with self.subTest(msg="blocked" + " " + c):
                 self.assertEqual(self.guard(c).returncode, 2, c)
 
-    def test_E08_C3_C4_edits_need_something_this_session_opened(self):
+    def test_E08_C3_E08_C4_edits_need_something_this_session_opened(self):
         mine = ("gh pr edit 12 --title new", "gh pr edit 12 --body-file b.md", "gh pr comment 12 --body hi",
                 "gh issue edit 40 --title t", "gh issue comment 40 --body hi", "git push origin HEAD && gh pr edit 12 --title t")
         other = ("gh pr edit 13 --title x", "gh pr edit 12 --base main", "gh pr edit 12 --add-label x", "gh pr edit --title x",
@@ -1755,7 +1755,7 @@ class GrantsTest(Base):
             with self.subTest(msg="granted, not covered" + " " + c):
                 self.assertAsksIn(c, "A")
 
-    def test_E08_C3_C4_closing_needs_an_open_unmerged_pr_into_develop_that_this_session_opened(self):
+    def test_E08_C3_E08_C4_closing_needs_an_open_unmerged_pr_into_develop_that_this_session_opened(self):
         self.grants("grant", "pr-close")
         self.opened("A", "gh pr create --base develop --title t --body b", "https://github.com/o/r/pull/12\n")
         pr = {"state": "OPEN", "baseRefName": "develop", "mergedAt": None}

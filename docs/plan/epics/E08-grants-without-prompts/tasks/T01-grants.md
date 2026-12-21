@@ -5,7 +5,7 @@ title: Grants for all routine steps; no questions once granted
 status: in_progress
 issue: 32
 branch: feature/32/grants-without-prompts
-pr:
+pr: 33
 ---
 ## Goal
 Close the gaps between what `/devflow permissions` can grant and the routine steps, and make the guard hooks consistent with the grants: a granted step is not asked about by the ask rules, the guard or the git hooks; an ungranted step is asked as before.
