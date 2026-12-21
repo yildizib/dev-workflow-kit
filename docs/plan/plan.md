@@ -29,7 +29,7 @@ Notes: Brings the program copy, `.devflow/version`, the configuration, `.gitigno
 status: planned | depends: E02
 Goal: A bad commit or push is stopped: failed checks, a secret, a missing ID, a permanent branch.
 Out of scope: the agent's hooks
-Notes: Commands: `secrets`, `hook` for `pre-commit`, `commit-msg` and `pre-push`. The proof lookup of `pre-push` comes with E05. The mark of an agent's commit is read here as the spike of E01 decides; the hook that sets it comes with E07.
+Notes: Commands: `secrets`, `hook` for `pre-commit`, `commit-msg` and `pre-push`. The proof lookup of `pre-push` comes with E05. The mark of an agent's commit is read here as the spike of E01 decides; the hook that sets it comes with E07. The hooks must also work on a branch without the kit, such as `gh-pages`: git skips a missing hook without a word.
 
 ### E04 plan
 status: planned | depends: E02
@@ -82,7 +82,7 @@ Must have:
 status: planned | depends: E09
 Goal: An existing project moves to a new devflow version or into devflow.
 Out of scope: more agent tools
-Notes: Commands: `update`, `migrate kit`, `migrate all`. Decides how a version is fetched and checked.
+Notes: Commands: `update`, `migrate kit`, `migrate all`. Decides how a version is fetched and checked. Brings the `.gitignore` groups of other languages, which `init` adds for the language it finds (11.1).
 
 ## Not planned yet
 
@@ -95,4 +95,5 @@ Parts of the product document that no epic covers so far:
 
 ## Change log
 
+- 2026-12-21: hooks on a branch without the kit added to E03; the `.gitignore` groups of other languages added to E10. Both came up in E02, approved by the developer.
 - 2026-12-21: the package of a release added to E09 and to release 0.1.0, because no epic covered it (asked by the developer).
