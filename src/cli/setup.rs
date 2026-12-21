@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::Exit;
 use super::hooks;
-use super::show::{self, start};
+use super::show::{self, report, start};
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
@@ -150,21 +150,6 @@ fn broken_references(root: &Path) -> Result<Vec<String>, SetupError> {
         }
     }
     Ok(problems)
-}
-
-/// Gives whether there is no problem.
-fn report(out: &mut dyn Write, name: &str, problems: &[String]) -> io::Result<bool> {
-    start(out, name)?;
-    let result = if problems.is_empty() {
-        "passed"
-    } else {
-        "failed"
-    };
-    writeln!(out, "{result}")?;
-    for problem in problems {
-        writeln!(out, "    {problem}")?;
-    }
-    Ok(problems.is_empty())
 }
 
 /// Gives whether the command passed. Without named files it checks the whole project.

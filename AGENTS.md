@@ -44,7 +44,7 @@ Before a task is called done, every check passes: `DEVFLOW_HANDOVER=off cargo ru
 ## References
 
 - Design and rules of the flow: `docs/devflow-product-plan.md`
-- Releases and epics: `docs/plan/plan.md`; the open epic: `docs/plan/E03-git-hooks/`
+- Releases and epics: `docs/plan/plan.md`; the open epic: its folder in `docs/plan/`
 - Coding standards: `docs/coding-standards.md`
 - Decision records: `docs/architecture/adr/`
 
