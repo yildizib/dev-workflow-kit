@@ -13,7 +13,7 @@ that no test can prove E08-T01-C3 [manual]: ...
 -->
 
 ## T01 epic-review
-status: planned | issue: | branch: | pr: | depends: none
+status: planned | issue: github#202 | branch: | pr: | depends: none
 Goal: The review of an epic is recorded for the code it read, and a finding has a place to go.
 - [ ] E08-T01-C1: `devflow epic review` shows what the review has to read: the changes of the epic against `develop`, the criteria, the out-of-scope list and the coding standards.
 - [ ] E08-T01-C2: `devflow epic review clean` and `devflow epic review finding open|fixed|debt <what>` record the result in `proofs/epic.md` for the fingerprint of the code; a debt is added to `docs/plan/debts.md`.
@@ -23,7 +23,7 @@ Out of scope: the medium QA (T02)
 Documents: README (epic close)
 
 ## T02 epic-verify
-status: planned | issue: | branch: | pr: | depends: T01
+status: planned | issue: github#203 | branch: | pr: | depends: T01
 Goal: The medium QA runs on a frozen copy of the epic branch and leaves a proof with a demo.
 - [ ] E08-T02-C1: `devflow epic verify` runs every check command and the tests of all task criteria on a frozen copy of the epic branch, and a failed check is named.
 - [ ] E08-T02-C2: Every `[epic]` criterion must have turned green, and the coverage threshold holds on the code the epic changed.
@@ -33,7 +33,7 @@ Out of scope: the acceptance (T03)
 Documents: README (epic close)
 
 ## T03 epic-accept
-status: planned | issue: | branch: | pr: | depends: T02
+status: planned | issue: github#204 | branch: | pr: | depends: T02
 Goal: Only the developer accepts an epic, for the code that was verified.
 - [ ] E08-T03-C1: The `[manual]` criteria that are still open are asked, and only the developer answers them.
 - [ ] E08-T03-C2: `devflow epic accept` is the developer's step: a command of the agent is refused, and without a terminal that asks nothing changes.
@@ -42,7 +42,7 @@ Out of scope: the merge (T04)
 Documents: README (epic close)
 
 ## T04 epic-close
-status: planned | issue: | branch: | pr: | depends: T03
+status: planned | issue: github#205 | branch: | pr: | depends: T03
 Goal: An accepted epic is merged into `develop` as one unit and its branch is cleaned up.
 - [ ] E08-T04-C1: `devflow epic close` stops when the proof or the acceptance does not match the code, and names what to run again.
 - [ ] E08-T04-C2: It takes the current `develop` in; when that brings code, review, verify and acceptance are asked again.
@@ -53,7 +53,7 @@ Out of scope: releases
 Documents: README (epic close)
 
 ## T05 epic-cancel
-status: planned | issue: | branch: | pr: | depends: T04
+status: planned | issue: github#206 | branch: | pr: | depends: T04
 Goal: An epic can be cancelled without losing what was merged.
 - [ ] E08-T05-C1: `devflow epic cancel` shows the merged tasks, the open tasks, the branches and the issues.
 - [ ] E08-T05-C2: When merged work should stay, the remaining tasks are cancelled with `devflow epic update` and the epic closes the normal way with the smaller scope.
