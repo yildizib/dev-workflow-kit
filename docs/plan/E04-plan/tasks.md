@@ -18,7 +18,7 @@ Out of scope: what the documents say
 Documents: README (plan)
 
 ## T03 epic-check
-status: in_progress | issue: github#140 | branch: feature/E04-T03-epic-check | pr: | depends: T01
+status: completed | issue: github#140 | branch: feature/E04-T03-epic-check | pr: #148 (8aa598b) | depends: T01
 Goal: `devflow epic check` finds what is wrong in `epic.md` and `tasks.md` of the open epic.
 - [ ] E04-T03-C1: A task without goal, criteria, out of scope or documents, and a criterion whose ID does not belong to its task, are each named with their line.
 - [ ] E04-T03-C2: A dependency on a task that does not exist, or one that forms a cycle, is refused.
