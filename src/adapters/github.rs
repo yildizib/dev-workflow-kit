@@ -8,6 +8,7 @@ use std::process::{Command, Output, Stdio};
 use super::git::{GitError, Repository};
 use super::shell::OF_A_HOOK;
 use crate::core::connection::{self, Connection, Gh};
+use crate::core::sync::{Issue, Pull};
 use crate::formats::config::{Config, Tracker};
 
 /// Whether the project is carried to GitHub, and whether GitHub answers now. Asks nothing of
@@ -146,6 +147,37 @@ pub fn squash_pull_request(
         body,
     ];
     succeeded(dir, &args).map(drop)
+}
+
+/// What GitHub says about an issue.
+pub fn issue_state(dir: &Path, number: u64) -> Result<Issue, String> {
+    let number = number.to_string();
+    let said = succeeded(
+        dir,
+        &[
+            "issue", "view", &number, "--json", "state", "--jq", ".state",
+        ],
+    )?;
+    match said.trim() {
+        "OPEN" => Ok(Issue::Open),
+        "CLOSED" => Ok(Issue::Closed),
+        other => Err(format!("`gh` named the state '{other}' of an issue")),
+    }
+}
+
+/// What GitHub says about a pull request.
+pub fn pull_state(dir: &Path, number: u64) -> Result<Pull, String> {
+    let number = number.to_string();
+    let said = succeeded(
+        dir,
+        &["pr", "view", &number, "--json", "state", "--jq", ".state"],
+    )?;
+    match said.trim() {
+        "OPEN" => Ok(Pull::Open),
+        "MERGED" => Ok(Pull::Merged),
+        "CLOSED" => Ok(Pull::Closed),
+        other => Err(format!("`gh` named the state '{other}' of a pull request")),
+    }
 }
 
 pub fn close_issue(dir: &Path, number: u64, comment: &str) -> Result<(), String> {

@@ -16,5 +16,6 @@ pub mod push;
 pub mod review;
 pub mod secrets;
 pub mod standards;
+pub mod sync;
 pub mod task_changes;
 pub mod tasks;

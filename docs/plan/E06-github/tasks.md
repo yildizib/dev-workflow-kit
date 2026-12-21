@@ -38,11 +38,11 @@ Out of scope: the pull request of an epic (E08)
 Documents: README (task)
 
 ## T05 sync-differences
-status: planned | issue: github#188 | branch: | pr: | depends: T01, T02
+status: verified | issue: github#188 | branch: feature/E06-T05-sync-differences | pr: | depends: T01, T02
 Goal: `devflow sync status` shows what is pending and where the tracker and the plan differ.
-- [ ] E06-T05-C1: It lists every pending issue, pull request and branch, and says that `devflow sync push` carries them.
-- [ ] E06-T05-C2: A difference, such as an issue closed by hand or a pull request that was merged or closed on GitHub, is shown with both sides and is never taken over.
-- [ ] E06-T05-C3: The command changes neither the plan files nor GitHub.
+- [x] E06-T05-C1: It lists every pending issue, pull request and branch, and says that `devflow sync push` carries them.
+- [x] E06-T05-C2: A difference, such as an issue closed by hand or a pull request that was merged or closed on GitHub, is shown with both sides and is never taken over.
+- [x] E06-T05-C3: The command changes neither the plan files nor GitHub.
 Out of scope: carrying anything (T06)
 Documents: README (sync)
 

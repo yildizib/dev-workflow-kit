@@ -160,6 +160,13 @@ trackers: github
 
 There are three states, and each message names the next step. *Local only*: the configuration names no tracker, or the project has no remote; every merge is made on this machine. *Offline*: `gh` is not installed, not logged in (`gh auth login`), or GitHub does not answer; the work goes on here, and what needs GitHub is recorded as pending. *Connected*: GitHub answers for the repository of the remote. devflow starts the program `gh` with an argument list, keeps no token and sends nothing itself. The command changes nothing, here or on GitHub, and a project that is local only never asks GitHub anything.
 
+For a project that names a tracker, `devflow sync status` also shows what waits and where the plan and GitHub differ:
+
+- *Pending*: the issue of the epic or of a task that is `pending`, a task that was merged here (`pr: pending (local a1b2c3d)`) whose issue is not closed yet, and the branches of the open epic that the remote does not have in full, as far as the last push or fetch tells. `devflow sync push` carries them.
+- *Differences*: the plan and GitHub say something else, for example an issue that was closed by hand while the task is open, or a pull request that was merged or closed on GitHub while the plan says otherwise. Each line gives both sides. A difference is only shown: it is never taken over, and the plan files stay the source until you decide. Without a connection the comparison is not made, and the command says so.
+
+The command only asks GitHub (`gh ... view` and `list`); it never opens, merges, closes or edits anything, and it changes no file.
+
 `devflow task next` names what comes next: the open task, the cleanup, the first task that waits for no other one, or that the epic is ready to close. `devflow status` ends with the same line.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:

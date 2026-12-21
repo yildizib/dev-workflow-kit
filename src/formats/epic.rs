@@ -30,17 +30,25 @@ Out of scope: {scope}
     )
 }
 
+/// What the line `Issue:` says: a number such as `github#157`, `pending`, or nothing.
+pub fn issue_value(text: &str) -> &str {
+    let line = text.lines().find_map(|line| line.strip_prefix("Issue:"));
+    line.map_or("", str::trim)
+}
+
 /// The number of the epic issue on GitHub, from the line `Issue: github#157`; `None` when the
 /// epic has none yet or it is pending.
 pub fn issue(text: &str) -> Option<u64> {
-    let line = text.lines().find_map(|line| line.strip_prefix("Issue:"))?;
-    line.trim().strip_prefix("github#")?.trim().parse().ok()
+    issue_value(text)
+        .strip_prefix("github#")?
+        .trim()
+        .parse()
+        .ok()
 }
 
 /// Whether the line `Issue:` says anything yet: a number, or `pending`.
 pub fn has_issue(text: &str) -> bool {
-    let line = text.lines().find_map(|line| line.strip_prefix("Issue:"));
-    line.is_some_and(|value| !value.trim().is_empty())
+    !issue_value(text).is_empty()
 }
 
 /// The text with `Issue: <value>` under the status line, in a paragraph of its own. Without a

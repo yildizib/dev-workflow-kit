@@ -32,6 +32,18 @@ impl Repository {
         Ok(found.split_whitespace().next().map(ToOwned::to_owned))
     }
 
+    /// How many commits of `branch` the remote does not have, as far as the last push or fetch
+    /// tells; `None` when it knows no such branch. This asks nobody.
+    pub fn commits_ahead(&self, remote: &str, branch: &str) -> Result<Option<usize>, GitError> {
+        let known = format!("refs/remotes/{remote}/{branch}");
+        if self.commit_of(&known)?.is_none() {
+            return Ok(None);
+        }
+        let range = format!("{known}..refs/heads/{branch}");
+        let count = answer(&self.root, &["rev-list", "--count", &range])?;
+        Ok(String::from_utf8_lossy(&count).trim().parse().ok())
+    }
+
     /// Pushes `branch` to the remote under the same name. The hooks of the project run.
     pub fn push_branch(&self, remote: &str, branch: &str) -> Result<(), GitError> {
         let name = format!("refs/heads/{branch}:refs/heads/{branch}");
