@@ -42,7 +42,7 @@ Out of scope: judging the answers
 Documents: README (plan)
 
 ## T06 brainstorm
-status: in_progress | issue: github#143 | branch: feature/E04-T06-brainstorm | pr: | depends: none
+status: completed | issue: github#143 | branch: feature/E04-T06-brainstorm | pr: #151 (a3dba1f) | depends: none
 Goal: `devflow brainstorm` keeps one file per topic.
 - [ ] E04-T06-C1: `new` creates `docs/brainstorm/<date>-<topic>.md` with its parts, and `list` shows the open and the closed topics.
 - [ ] E04-T06-C2: `close` demands either the IDs of epics that are in the plan or a reason for dropping it, and refuses while open questions are left.
