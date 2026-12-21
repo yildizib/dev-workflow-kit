@@ -34,7 +34,7 @@ Out of scope: the other branches
 Documents: README (hook)
 
 ## T05 product
-status: in_progress | issue: github#142 | branch: feature/E04-T05-product | pr: | depends: none
+status: completed | issue: github#142 | branch: feature/E04-T05-product | pr: #150 (1b63b82) | depends: none
 Goal: `devflow product` creates and checks `docs/product.md`.
 - [ ] E04-T05-C1: `product start` writes the file with a heading and a question for every part of 6.1, and never overwrites one that exists.
 - [ ] E04-T05-C2: `product check` names every part that is still empty; only a complete file can be recorded as approved.
