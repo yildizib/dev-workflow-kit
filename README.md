@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check`, `devflow task start`, `block`, `unblock`, `verify`, `review` and `finish`, and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check`, `devflow task start`, `block`, `unblock`, `verify`, `review`, `finish`, `clean` and `next`, and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -137,6 +137,15 @@ values:
 ```
 
 `devflow task finish` merges the task into the branch of its epic. It trusts neither the hooks nor the status and looks again: the proof is there, was written by devflow on this computer, and is for exactly this code; every criterion is green; the branch has the newest state of the epic; no secret came in; and every document that the task names under `Documents:` is changed, or says why not: `README (no change: the command stays)`. The `[manual]` criteria are asked in the terminal, and only you can answer them: a command of the agent is refused. Then the whole task becomes one commit on the branch of the epic, and a second commit writes the status and the merge down. When a step fails, both branches stay as they were. Pull requests are not opened yet; push the branch of the epic yourself.
+
+`devflow task clean` removes what the finished tasks of the open epic left: their branches, here and on the remote, and the temporary paths that `.devflow/config.yml` names. It lists them first and then deletes them. A branch with commits that are not merged is kept and named; so is a path that leads out of the project or holds files that are in git. No new task starts before this list is empty.
+
+```yaml
+temporary:
+  - tmp/
+```
+
+`devflow task next` names what comes next: the open task, the cleanup, the first task that waits for no other one, or that the epic is ready to close. `devflow status` ends with the same line.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 

@@ -17,13 +17,13 @@ fn said(output: &Output) -> (Option<i32>, String) {
     (output.status.code(), text)
 }
 
-fn finish(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+pub fn finish(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
     let output = dir.devflow_with_name(dir.path(), &["task", "finish"])?;
     Ok(said(&output))
 }
 
 /// Verifies the task and commits the proof.
-fn verify(dir: &TempDir) -> io::Result<()> {
+pub fn verify(dir: &TempDir) -> io::Result<()> {
     let (code, text) = run(dir, &["task", "verify"])?;
     assert_eq!(code, Some(0), "{text}");
     dir.commit_all()
@@ -205,7 +205,7 @@ fn e05_t08_c4_the_merge_is_one_commit_and_the_status_another() {
     let task = dir.git_answer(&["rev-parse", "HEAD^{tree}"]).unwrap();
     let (code, text) = finish(&dir).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains("there is no remote"), "{text}");
+    assert!(text.contains("Next step: `devflow task clean`"), "{text}");
 
     let answer = |args: &[&str]| dir.git_answer(args).unwrap();
     assert_eq!(answer(&["symbolic-ref", "--short", "HEAD"]), EPIC_BRANCH);
@@ -226,7 +226,9 @@ fn e05_t08_c4_the_merge_is_one_commit_and_the_status_another() {
          depends: none"
     );
     assert!(tasks.contains(&status), "{tasks}");
-    // The next one can start now.
+    // The next one can start after the cleanup.
+    let (code, text) = run(&dir, &["task", "clean"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
     let (code, text) = run(&dir, &["task", "start", "E02-T02"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
 }

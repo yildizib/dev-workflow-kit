@@ -1,5 +1,6 @@
 //! Reads and changes a repository through the `git` command.
 
+mod cleanup;
 mod fingerprint;
 mod merge;
 

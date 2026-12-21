@@ -4,6 +4,7 @@ use std::fmt::{self, Write};
 use std::path::Path;
 
 use super::show::table;
+use super::task;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::core::kit::{PLAN, PRODUCT};
@@ -100,6 +101,12 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
                 project_files::tasks_file(epic)
             )?,
         }
+    }
+    // Something that is wrong on the branch of the epic must not hide the rest.
+    match task::next_step(&repository) {
+        Ok(Some(Ok(text) | Err(text))) => writeln!(out, "\nNext step: {text}")?,
+        Err(error) => writeln!(out, "\nNext step: {error}")?,
+        Ok(None) => {}
     }
     Ok(out)
 }

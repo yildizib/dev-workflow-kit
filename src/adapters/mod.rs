@@ -6,5 +6,6 @@ pub mod hooks;
 pub mod program;
 pub mod project_files;
 pub mod shell;
+pub mod temporary;
 pub mod terminal;
 pub mod written_files;
