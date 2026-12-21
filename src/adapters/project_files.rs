@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
 
+use super::written_files::WrittenFiles;
 use crate::core::kit::{CONFIG, DECISIONS, EPICS, PLAN};
 use crate::core::standards::Record;
 use crate::formats::config::{self, Config};
@@ -20,6 +21,10 @@ pub enum FileError {
         file: String,
         error: io::Error,
     },
+    NotWritten {
+        file: String,
+        error: io::Error,
+    },
     Refused(ReadError),
 }
 
@@ -27,6 +32,7 @@ impl fmt::Display for FileError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unreadable { file, error } => write!(f, "{file} could not be read: {error}"),
+            Self::NotWritten { file, error } => write!(f, "{file} could not be written: {error}"),
             Self::Refused(error) => error.fmt(f),
         }
     }
@@ -123,6 +129,35 @@ pub fn misnamed_folders(root: &Path, epic: &Epic) -> Result<Vec<String>, FileErr
     Ok(folders
         .filter(|folder| *folder != epic_folder(epic))
         .collect())
+}
+
+/// Writes a new file with its folders. Gives `false`, and changes nothing, when it exists.
+pub fn create(root: &Path, file: &str, text: &str) -> Result<bool, FileError> {
+    let mut written = WrittenFiles::default();
+    match written.write(root, file, text) {
+        Ok(()) => Ok(true),
+        Err(error) => {
+            written.undo();
+            if error.kind() == ErrorKind::AlreadyExists {
+                return Ok(false);
+            }
+            Err(not_written(file, error))
+        }
+    }
+}
+
+/// Gives a file that exists another text.
+pub fn change(root: &Path, file: &str, text: &str) -> Result<(), FileError> {
+    let mut written = WrittenFiles::default();
+    let result = written.change(root, file, text);
+    result.map_err(|error| not_written(file, error))
+}
+
+fn not_written(file: &str, error: io::Error) -> FileError {
+    FileError::NotWritten {
+        file: file.to_owned(),
+        error,
+    }
 }
 
 /// The text of any file, from the root of the repository; `None` when it does not exist.

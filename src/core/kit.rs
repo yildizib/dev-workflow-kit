@@ -38,6 +38,9 @@ pub const WORK: &str = "develop";
 /// The branch on which devflow enters a project that has commits already.
 pub const INSTALL: &str = "kit/devflow-install";
 
+/// What is built, for whom, and what is out.
+pub const PRODUCT: &str = "docs/product.md";
+
 /// The plan of a project.
 pub const PLAN: &str = "docs/plan/plan.md";
 
