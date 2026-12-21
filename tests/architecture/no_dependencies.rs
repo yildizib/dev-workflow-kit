@@ -21,11 +21,11 @@ fn dependency_lines(manifest: &str) -> Vec<&str> {
 
 #[test]
 fn e01_t01_c3_this_project_has_no_dependency() {
-    let found = dependency_lines(include_str!("../Cargo.toml"));
+    let found = dependency_lines(include_str!("../../Cargo.toml"));
     assert!(found.is_empty(), "Cargo.toml has dependencies: {found:?}");
 
     // Cargo.lock lists every package cargo resolved, whatever the manifest looks like.
-    let packages = include_str!("../Cargo.lock")
+    let packages = include_str!("../../Cargo.lock")
         .lines()
         .filter(|line| line.trim() == "[[package]]")
         .count();

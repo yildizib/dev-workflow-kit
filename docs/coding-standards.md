@@ -39,7 +39,8 @@ The rest of this file is checked in the reviews.
 ## Tests
 
 - Unit tests sit beside the code. Every reader is tested with broken input as well.
-- Functional tests are in `tests/`. They run the real program in a temporary git repository and never touch the network or the user's git configuration.
+- The tests of the architecture rules are in `tests/architecture/`.
+- Functional tests are in `tests/functional/`. They run the real program in a temporary git repository and never touch the network or the user's git configuration.
 - A test that proves a criterion carries its ID: `fn e03_t02_c1_refuses_a_push_to_main()`. Rust names are lower case, so IDs are matched without regard to case.
 - Critical core: the gates, the rights, the fingerprint, the secret scan and the writing of proofs.
 

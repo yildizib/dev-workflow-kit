@@ -23,8 +23,13 @@ One program in Rust, standard library only, for macOS and Linux.
 ```
 cargo build
 cargo run -- help
-cargo test
 ```
+
+Every check has its command in `.devflow/config.yml`. Before a task is called done, all of them run and pass. Coverage needs `rustup component add llvm-tools` once.
+
+- Unit tests: beside the code
+- Functional tests, which run the real program: `tests/functional/`
+- Architecture rules (layers, no dependencies): `tests/architecture/`
 
 ## References
 
