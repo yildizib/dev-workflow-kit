@@ -59,7 +59,7 @@ Out of scope: fetching a version (E10)
 Documents: README (init), `AGENTS.md` (how to run devflow while developing it)
 
 ## T07 kit-of-this-repository
-status: planned | issue: github#105 | branch: | pr: | depends: T03, T05, T06
+status: in_progress | issue: github#105 | branch: feature/E02-T07-kit-of-this-repository | pr: | depends: T03, T05, T06
 Goal: devflow itself is a devflow project.
 - [ ] E02-T07-C1: The kit files of this repository are the ones `init` writes; a test compares them.
 - [ ] E02-T07-C2 [epic]: `devflow setup check` is green in this repository.
