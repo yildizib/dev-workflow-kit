@@ -19,14 +19,14 @@ Out of scope: reading the configuration (E02), the secret scan (E03)
 Documents: `AGENTS.md` (how to test)
 
 ## T03 agent-mark-spike
-status: planned | issue: | branch: | pr: | depends: T01
+status: planned | issue: github#86 | branch: | pr: | depends: T01
 Goal: We know how the agent's commands are marked and where the model name comes from.
 - [ ] E01-T03-C1 [manual]: Decision record 0007 answers, from a trial with Claude Code: how a command of the agent is marked, how `git commit` inside it sees the mark, where the model name comes from, and what happens when it is unknown.
 Out of scope: the adapter itself (E07)
 Documents: decision record 0007
 
 ## T04 plan-reader
-status: planned | issue: | branch: | pr: | depends: T02
+status: planned | issue: github#87 | branch: | pr: | depends: T02
 Goal: devflow understands `plan.md`.
 - [ ] E01-T04-C1: Releases and epics are read with their status, order and dependencies.
 - [ ] E01-T04-C2: An unknown status or a broken epic heading is refused with file and line.
@@ -35,7 +35,7 @@ Out of scope: checking the rules of a plan (E04), writing
 Documents: none
 
 ## T05 tasks-reader
-status: planned | issue: | branch: | pr: | depends: T04
+status: planned | issue: github#88 | branch: | pr: | depends: T04
 Goal: devflow understands `tasks.md`.
 - [ ] E01-T05-C1: Tasks are read with status, dependencies and criteria, including `[epic]`, `[manual]` and the tick.
 - [ ] E01-T05-C2: A criterion ID that does not belong to its task is refused with file and line.
@@ -43,7 +43,7 @@ Out of scope: writing, checking the rules of an epic (E04)
 Documents: none
 
 ## T06 git-adapter
-status: planned | issue: | branch: | pr: | depends: T02
+status: planned | issue: github#89 | branch: | pr: | depends: T02
 Goal: devflow knows where it is.
 - [ ] E01-T06-C1: The root of the repository and the branch are found from a subfolder.
 - [ ] E01-T06-C2: A path with spaces and non-ASCII characters works.
@@ -52,7 +52,7 @@ Out of scope: commands that change a repository
 Documents: none
 
 ## T07 status-command
-status: planned | issue: | branch: | pr: | depends: T05, T06
+status: planned | issue: github#90 | branch: | pr: | depends: T05, T06
 Goal: `devflow status` shows where the project stands.
 - [ ] E01-T07-C1 [epic]: In a real repository `devflow status` shows the branch, the releases, the epics with their status, and the tasks of the open epic.
 - [ ] E01-T07-C2: Without a plan it says so and names the next step.

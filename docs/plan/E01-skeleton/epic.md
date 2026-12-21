@@ -1,5 +1,7 @@
 # E01 skeleton
 
+Issue: github#85
+
 Goal: `devflow status` reads the plan and shows the releases and epics; the check commands of this project run.
 
 Out of scope: every other command.
