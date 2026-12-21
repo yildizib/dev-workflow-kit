@@ -33,7 +33,7 @@ Out of scope: the acceptance (T03)
 Documents: README (epic close)
 
 ## T03 epic-accept
-status: verified | issue: github#204 | branch: feature/E08-T03-epic-accept | pr: | depends: T02
+status: completed | issue: github#204 | branch: feature/E08-T03-epic-accept | pr: local (649cdf5) | depends: T02
 Goal: Only the developer accepts an epic, for the code that was verified.
 - [x] E08-T03-C1: The `[manual]` criteria that are still open are asked, and only the developer answers them.
 - [x] E08-T03-C2: `devflow epic accept` is the developer's step: a command of the agent is refused, and without a terminal that asks nothing changes.
