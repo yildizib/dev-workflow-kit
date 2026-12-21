@@ -1,5 +1,7 @@
 //! Reads and changes a repository through the `git` command.
 
+mod fingerprint;
+
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
@@ -7,6 +9,8 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Output, Stdio};
+
+pub use fingerprint::Fingerprint;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
