@@ -49,12 +49,6 @@ fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Resu
     Ok(dir)
 }
 
-fn commit_all(dir: &TempDir) -> io::Result<()> {
-    dir.git(&["add", "--all", "--force"])?;
-    let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
-    dir.git(&[&name[..], &["commit", "--quiet", "--message=all"]].concat())
-}
-
 fn setup_check(dir: &TempDir) -> io::Result<(Output, String)> {
     let output = dir.devflow(dir.path(), &["setup", "check"])?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -167,7 +161,7 @@ fn e02_t03_c1_a_tracked_file_that_an_ignore_rule_names_is_refused() {
     for file in ["ğ a.log", "kept.log"] {
         fs::write(dir.path().join(file), "").unwrap();
     }
-    commit_all(&dir).unwrap();
+    dir.commit_all().unwrap();
     // Ignored and not in git is what the rule is for.
     fs::write(dir.path().join("other.log"), "").unwrap();
     let (output, text) = setup_check(&dir).unwrap();
@@ -202,7 +196,7 @@ fn e02_t03_c3_a_missing_file_of_the_kit_is_named_with_the_command_that_restores_
     let dir = project("setup-kit", &[], "").unwrap();
     for committed in [false, true] {
         if committed {
-            commit_all(&dir).unwrap();
+            dir.commit_all().unwrap();
         }
         for file in KIT {
             fs::remove_file(dir.path().join(file)).unwrap();

@@ -30,6 +30,13 @@ impl TempDir {
         Ok(())
     }
 
+    /// Commits everything, also what is ignored.
+    pub fn commit_all(&self) -> io::Result<()> {
+        self.git(&["add", "--all", "--force"])?;
+        let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+        self.git(&[&name[..], &["commit", "--quiet", "--message=all"]].concat())
+    }
+
     /// What `git` answers, without the line end.
     pub fn git_answer(&self, args: &[&str]) -> io::Result<String> {
         let output = self.isolated("git", &self.path).args(args).output()?;

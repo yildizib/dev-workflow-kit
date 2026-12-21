@@ -6,6 +6,7 @@ use std::path::Path;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::core::epic;
+use crate::core::kit::PLAN;
 
 #[derive(Debug)]
 pub enum StatusError {
@@ -49,7 +50,7 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
     let mut out = format!("Repository: {}\nBranch: {branch}\n", root.display());
 
     let Some(plan) = project_files::plan(&root)? else {
-        let file = project_files::PLAN;
+        let file = PLAN;
         write!(
             out,
             "\nNo plan yet: {file} does not exist.\n\

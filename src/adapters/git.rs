@@ -123,28 +123,92 @@ impl Repository {
         Ok(!output.is_empty())
     }
 
-    pub fn remotes(&self) -> Result<Vec<String>, GitError> {
+    /// `origin`, or the first remote when none has this name.
+    pub fn remote(&self) -> Result<Option<String>, GitError> {
         let output = answer(&self.root, &["remote"])?;
         let names = String::from_utf8_lossy(&output);
-        Ok(names.lines().map(str::to_owned).collect())
+        let origin = names.lines().find(|name| *name == "origin");
+        Ok(origin.or(names.lines().next()).map(str::to_owned))
     }
 
-    /// Commits exactly `files` as the first commit, makes `branches` from it and checks out
-    /// `work`, one of them. What was staged before stays staged and is not committed.
+    /// Whether nothing is changed, staged or new. Ignored files do not count.
+    pub fn is_clean(&self) -> Result<bool, GitError> {
+        let args = ["status", "--porcelain", "--untracked-files=normal"];
+        Ok(answer(&self.root, &args)?.is_empty())
+    }
+
+    /// The commit that `name` stands for, when there is one.
+    pub fn commit_of(&self, name: &str) -> Result<Option<String>, GitError> {
+        let name = format!("{name}^{{commit}}");
+        let output = git(&self.root, &["rev-parse", "--verify", "--quiet", &name])?;
+        let commit = String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned();
+        Ok(output.status.success().then_some(commit))
+    }
+
+    /// Makes `branch` without checking it out. It follows `start` when that is a remote branch.
+    pub fn add_branch(&self, branch: &str, start: &str) -> Result<(), GitError> {
+        answer(&self.root, &["branch", "--quiet", branch, start]).map(drop)
+    }
+
+    /// Makes `branch` and checks it out. No file is overwritten, not even an ignored one.
+    pub fn start_branch(&self, branch: &str, start: &str) -> Result<(), GitError> {
+        let args = [
+            "checkout",
+            "--quiet",
+            "--no-overwrite-ignore",
+            "--no-track",
+            "-b",
+            branch,
+            start,
+        ];
+        answer(&self.root, &args).map(drop)
+    }
+
+    /// Commits `files`, which hold every change of the working copy.
+    pub fn commit(&self, files: &[&str], message: &str) -> Result<(), GitError> {
+        answer(&self.root, &[&["add", "--force", "--"], files].concat())?;
+        answer(&self.root, &["commit", "--quiet", "--message", message]).map(drop)
+    }
+
+    /// Goes back to `before`, a branch or a commit, and deletes the branches in `made`.
+    /// The files must be as they were in the last commit; the index is brought back here.
+    pub fn go_back(&self, before: &str, made: &[String]) -> Result<(), GitError> {
+        answer(&self.root, &["reset", "--quiet"])?;
+        answer(&self.root, &["checkout", "--quiet", before, "--"])?;
+        for branch in made {
+            answer(&self.root, &["branch", "--quiet", "-D", branch])?;
+        }
+        Ok(())
+    }
+
+    /// Makes a branch with a history of its own, which starts with an empty commit.
+    pub fn add_empty_branch(&self, branch: &str) -> Result<(), GitError> {
+        let id = |output| String::from_utf8_lossy(&without_line_end(output)).into_owned();
+        // Its input is empty, and so is the tree.
+        let tree = id(answer(&self.root, &["mktree"])?);
+        let message = format!("Start {branch}");
+        let args = ["commit-tree", "-m", &message, &tree];
+        let commit = id(answer(&self.root, &args)?);
+        self.add_branch(branch, &commit)
+    }
+
+    /// Commits exactly `files` as the first commit of `work` and `main`, makes the empty branch
+    /// `pages` and checks out `work`. What was staged before stays staged and is not committed.
     /// When a step fails, the branches and the checked out branch are as before.
     pub fn first_commit(
         &self,
         files: &[&str],
         message: &str,
-        branches: &[&str],
-        work: &str,
+        [main, work, pages]: [&str; 3],
     ) -> Result<(), GitError> {
         let before = answer(&self.root, &["symbolic-ref", "HEAD"])?;
         let before = String::from_utf8_lossy(&without_line_end(before)).into_owned();
-        let result = self.commit_and_branch(files, message, branches, work);
+        let result = self.commit_and_branch(files, message, [main, work, pages]);
         if result.is_err() {
             // The first error is the one to report. A branch that was not made yet is no error.
-            for branch in branches {
+            for branch in [main, work, pages] {
                 let name = format!("refs/heads/{branch}");
                 let _ = git(&self.root, &["update-ref", "-d", &name]);
             }
@@ -157,8 +221,7 @@ impl Repository {
         &self,
         files: &[&str],
         message: &str,
-        branches: &[&str],
-        work: &str,
+        [main, work, pages]: [&str; 3],
     ) -> Result<(), GitError> {
         let add = [&["add", "--force", "--"], files].concat();
         let head = format!("refs/heads/{work}");
@@ -178,15 +241,14 @@ impl Repository {
         let _ = std::fs::remove_file(&index);
         committed?;
 
-        for branch in branches.iter().filter(|branch| **branch != work) {
-            answer(&self.root, &["branch", "--no-track", branch, work])?;
-        }
+        self.add_branch(main, work)?;
+        self.add_empty_branch(pages)?;
         answer(&self.root, &add).map(drop)
     }
 
-    /// Whether the last commit holds `file`. Without any commit it does not.
-    pub fn is_committed(&self, file: &str) -> Result<bool, GitError> {
-        let output = git(&self.root, &["cat-file", "-e", &format!("HEAD:{file}")])?;
+    /// Whether `commit` holds a file or folder at `path`. Without such a commit it does not.
+    pub fn holds(&self, commit: &str, path: &str) -> Result<bool, GitError> {
+        let output = git(&self.root, &["cat-file", "-e", &format!("{commit}:{path}")])?;
         Ok(output.status.success())
     }
 }

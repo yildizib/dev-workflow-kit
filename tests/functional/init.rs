@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 
 use crate::repository::TempDir;
 
-const COMMITTED: &str = "\
+pub const COMMITTED: &str = "\
 .devflow/config.yml
 .devflow/hooks/commit-msg
 .devflow/hooks/pre-commit
@@ -20,14 +20,14 @@ docs/architecture/adr/.gitkeep
 docs/brainstorm/.gitkeep
 docs/plan/.gitkeep";
 
-fn init(dir: &TempDir) -> io::Result<(Output, String)> {
+pub fn init(dir: &TempDir) -> io::Result<(Output, String)> {
     let output = dir.devflow_with_name(dir.path(), &["init"])?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     Ok((output, text))
 }
 
 /// Every file below `dir` with its content, without `.git`.
-fn files(dir: &Path) -> io::Result<BTreeMap<PathBuf, Vec<u8>>> {
+pub fn files(dir: &Path) -> io::Result<BTreeMap<PathBuf, Vec<u8>>> {
     let mut found = BTreeMap::new();
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
@@ -44,10 +44,23 @@ fn files(dir: &Path) -> io::Result<BTreeMap<PathBuf, Vec<u8>>> {
     Ok(found)
 }
 
+/// The branch has one commit, without a file and without a history in common with the code.
+pub fn assert_empty_branch(dir: &TempDir, branch: &str) -> io::Result<()> {
+    assert_eq!(dir.git_answer(&["rev-list", "--count", branch])?, "1");
+    assert_eq!(
+        dir.git_answer(&["ls-tree", "-r", "--name-only", branch])?,
+        ""
+    );
+    Ok(())
+}
+
 fn assert_new_project(dir: &TempDir) -> io::Result<()> {
     let head = dir.git_answer(&["rev-parse", "HEAD"])?;
     let list = ["for-each-ref", "--format=%(refname) %(objectname)"];
-    let expected = ["develop", "gh-pages", "main"].map(|name| format!("refs/heads/{name} {head}"));
+    let pages = dir.git_answer(&["rev-parse", "gh-pages"])?;
+    let expected = [("develop", &head), ("gh-pages", &pages), ("main", &head)]
+        .map(|(name, commit)| format!("refs/heads/{name} {commit}"));
+    assert_empty_branch(dir, "gh-pages")?;
     assert_eq!(dir.git_answer(&list)?, expected.join("\n"));
     assert_eq!(dir.git_answer(&["branch", "--show-current"])?, "develop");
     assert_eq!(dir.git_answer(&["rev-list", "--count", "HEAD"])?, "1");
@@ -159,7 +172,7 @@ fn e02_t04_c4_a_file_that_would_be_overwritten_is_named_and_kept() {
     let (output, _) = init(&dir).unwrap();
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let message = String::from_utf8_lossy(&output.stderr);
-    assert!(message.contains("overwrite: AGENTS.md."), "{message}");
+    assert!(message.contains("writes there: AGENTS.md."), "{message}");
     assert_eq!(files(dir.path()).unwrap(), before);
     assert!(!dir.path().join(".git").exists());
 }

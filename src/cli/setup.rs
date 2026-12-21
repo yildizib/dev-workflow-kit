@@ -127,7 +127,7 @@ fn missing_files(repository: &Repository) -> Result<Vec<String>, SetupError> {
     let mut problems = Vec::new();
     for file in kit::FILES {
         if !project_files::exists(&repository.root, file)? {
-            let command = if repository.is_committed(file)? {
+            let command = if repository.holds("HEAD", file)? {
                 format!("git checkout HEAD -- {file}")
             } else {
                 "devflow migrate kit".to_owned()
