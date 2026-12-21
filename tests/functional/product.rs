@@ -76,7 +76,7 @@ fn e04_t05_c2_only_a_complete_file_is_recorded_as_approved() {
     let (code, text) = product(&dir, &["check"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
     assert!(
-        text.contains("Next step: show it to the developer"),
+        text.contains("Next step: show docs/product.md to the developer"),
         "{text}"
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), complete);
@@ -91,7 +91,10 @@ fn e04_t05_c2_only_a_complete_file_is_recorded_as_approved() {
     assert_eq!(approved, complete.replace("Status: draft", &status));
     let (code, text) = product(&dir, &["check"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains(&format!("approved it on 20{date}")), "{text}");
+    assert!(
+        text.contains(&format!("approved docs/product.md on 20{date}")),
+        "{text}"
+    );
 }
 
 #[test]

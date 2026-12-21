@@ -3,10 +3,11 @@
 use std::fmt::{self, Write};
 use std::path::Path;
 
+use super::show::table;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::core::epic;
-use crate::core::kit::PLAN;
+use crate::core::kit::{PLAN, PRODUCT};
 
 #[derive(Debug)]
 pub enum StatusError {
@@ -50,11 +51,16 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
     let mut out = format!("Repository: {}\nBranch: {branch}\n", root.display());
 
     let Some(plan) = project_files::plan(&root)? else {
-        let file = PLAN;
+        let next = match project_files::exists(&root, PRODUCT)? {
+            true => {
+                "`devflow product check` shows whether the product is approved; then \
+                     `devflow plan new` starts the plan"
+            }
+            false => "`devflow product start` begins with what the product is",
+        };
         write!(
             out,
-            "\nNo plan yet: {file} does not exist.\n\
-             Next step: write the releases and epics of the project into {file}.\n"
+            "\nNo plan yet: {PLAN} does not exist.\nNext step: {next}.\n"
         )?;
         return Ok(out);
     };
@@ -63,9 +69,9 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
         writeln!(out, "\nRelease {}: {}", release.version, release.title)?;
         let rows = release.epics.iter().map(|epic| {
             let name = format!("{} {}", epic.id, epic.name);
-            (name, epic.status.name())
+            [name, epic.status.to_string()]
         });
-        out += &table(rows.collect());
+        out += &table(&rows.collect::<Vec<_>>());
     }
 
     for epic in epic::open(&plan) {
@@ -74,9 +80,9 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
             Some(tasks) => {
                 let rows = tasks.iter().map(|task| {
                     let name = format!("{} {}", task.id, task.name);
-                    (name, task.status.name())
+                    [name, task.status.to_string()]
                 });
-                out += &table(rows.collect());
+                out += &table(&rows.collect::<Vec<_>>());
             }
             None => writeln!(
                 out,
@@ -86,13 +92,4 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
         }
     }
     Ok(out)
-}
-
-/// One indented line for each row, with the second column aligned.
-fn table(rows: Vec<(String, &str)>) -> String {
-    let width = rows.iter().map(|(name, _)| name.chars().count()).max();
-    let width = width.unwrap_or_default();
-    rows.iter()
-        .map(|(name, status)| format!("  {name:width$}  {status}\n"))
-        .collect()
 }

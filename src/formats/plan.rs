@@ -1,11 +1,36 @@
 //! The reader of `plan.md`: releases and epics, as the product document (section 11) writes them.
 //!
 //! Text before the first release and under a heading that is not a release is free.
-//! Inside a release every line must be understood; it is never skipped silently.
+//! Inside a release every line must be understood; it is never skipped silently. Only a comment
+//! (`<!-- ... -->`) is no part of the plan.
 
 use std::iter::Peekable;
 
+use super::document;
 use super::terms::{EpicId, Mistake, ReadError, Status, is_name};
+
+/// The file as `devflow plan new` writes it. The first epic is always the skeleton (product
+/// document, 6.4).
+pub const FRAME: &str = "\
+# Plan
+
+Status: draft
+
+## Release 0.1.0: first release
+
+Must have:
+<!-- What must a user be able to do with this release? One line `- ...` for each point. -->
+
+### E01 skeleton
+status: planned | depends: none
+Goal: <!-- Which thin flow runs from end to end, with a test at each level? -->
+Out of scope: <!-- What does a later epic bring? -->
+Notes: The commands of all checks come into `.devflow/config.yml`.
+
+<!-- The next epics, each one something the user can see: `### E02 name` with the same lines. -->
+
+## Change log
+";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
@@ -93,7 +118,8 @@ const LABELS: [&str; 3] = ["Goal:", "Out of scope:", "Notes:"];
 impl Reader {
     fn read(text: &str) -> Self {
         let mut reader = Self::default();
-        let mut lines = (1..).zip(text.lines()).peekable();
+        let visible = document::visible(text);
+        let mut lines = (1..).zip(visible.lines()).peekable();
         while let Some((number, line)) = lines.next() {
             if let Some(heading) = line.strip_prefix("## ") {
                 reader.close_release();
@@ -494,6 +520,31 @@ Any text, also - a list:
             let message = refused(&text);
             assert!(message.contains(expected), "{message}");
         }
+    }
+
+    #[test]
+    fn e04_t07_c1_the_frame_starts_with_the_skeleton_and_asks_for_the_rest() {
+        let (plan, mistakes) = read_all(FRAME);
+        let [release] = &plan.releases[..] else {
+            panic!("{plan:?}");
+        };
+        let [epic] = &release.epics[..] else {
+            panic!("{plan:?}");
+        };
+        assert_eq!(epic.name, "skeleton");
+        assert_eq!((epic.id.to_string(), epic.depends.len()), ("E01".into(), 0));
+        let messages: Vec<_> = mistakes
+            .iter()
+            .map(|(line, text)| (*line, &text[..20]))
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                (10, "epic E01 has no goal"),
+                (10, "epic E01 has no limi"),
+                (5, "the release has no m"),
+            ]
+        );
     }
 
     #[test]

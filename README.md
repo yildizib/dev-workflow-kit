@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan check`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -99,15 +99,18 @@ Tasks of E02 payment
 - `devflow brainstorm list` shows the open topics with the number of their open questions, and the closed ones with their end.
 - `devflow brainstorm close card-payment planned E04, E05` or `devflow brainstorm close card-payment dropped "the bank does not offer it"` writes the end into the file. The epics must be in the plan, and no question may be open: an answered one is marked with `- [x]` or leaves the list.
 
+`devflow plan new` writes the first plan, `docs/plan/plan.md`, once you have approved the product. It has one release, whose first epic `E01` is always the skeleton: one thin flow from end to end, and the check commands of the project. `devflow plan show` lists the releases with their epics, status and dependencies.
+
 `devflow plan check` looks for mistakes in the plan, `docs/plan/plan.md`, and in the documents it stands on. It names all of them with file and line in one run:
 
 - a line it does not understand, a wrong ID, name or status, and an ID that is used twice
 - an epic without its goal (`Goal:`) or its limits (`Out of scope:`), and a release without its list `Must have:`
+- a plan without `Status: draft` or `Status: accepted (<date>)`
 - a dependency on an epic that is not in the plan, or epics that wait for each other: `E02 -> E04 -> E03 -> E02`
 - coding standards (`docs/coding-standards.md`) that name no decision record, or one that is missing or not in force. They name them like this: `Based on the decision records 0001 and 0002.` A record is the file `docs/architecture/adr/0001-<name>.md` with the line `Status: accepted (<date>)`
 - a file or folder that `AGENTS.md` refers to and that does not exist
 
-A document that is not written yet is no mistake; the command says so and goes on.
+A document that is not written yet is no mistake; the command says so and goes on. When you have approved a plan without mistakes, the agent records it with `devflow plan check --approved`.
 
 `devflow epic check` does the same for the open epic, in its folder `docs/plan/<epic>/`:
 

@@ -269,7 +269,7 @@ fn e03_t09_c2_a_tag_is_scanned_too() {
 #[test]
 fn e04_t04_c1_a_docs_branch_with_a_broken_plan_is_not_pushed() {
     let (dir, remote) = with_remote("push-plan").unwrap();
-    let plan = "## Release 0.1.0: first\nMust have:\n- a\n### E01 start\nstatus: planned | \
+    let plan = "Status: draft\n## Release 0.1.0: first\nMust have:\n- a\n### E01 start\nstatus: planned | \
                 depends: none\nGoal: a\nOut of scope: b\n";
     let broken = plan.replace("depends: none", "depends: E07");
     dir.git(&["checkout", "--quiet", "-b", "docs/plan"])
@@ -280,7 +280,7 @@ fn e04_t04_c1_a_docs_branch_with_a_broken_plan_is_not_pushed() {
     // Corrected in the working copy, but not in the commit.
     fs::write(dir.path().join("docs/plan/plan.md"), plan).unwrap();
     let output = push(&dir, &["origin", "HEAD"]).unwrap();
-    assert_refused(&remote, &output, "plan.md:5: epic E01 depends on E07").unwrap();
+    assert_refused(&remote, &output, "plan.md:6: epic E01 depends on E07").unwrap();
     assert_refused(&remote, &output, "has mistakes. Correct them, commit").unwrap();
 
     dir.git(&["add", "--all"]).unwrap();

@@ -2,15 +2,12 @@
 
 use std::path::Path;
 
-use super::documents::{DocumentError, today};
+use super::documents::{Answer, today};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files::{self, Topic};
 use crate::core::kit::{BRAINSTORMS, PLAN};
 use crate::formats::brainstorm::{self, End};
 use crate::formats::terms::is_name;
-
-/// What a command says, or why it is refused.
-pub type Answer = Result<Result<String, String>, DocumentError>;
 
 /// Writes the file of a new topic.
 pub fn new(dir: &Path, topic: &str) -> Answer {

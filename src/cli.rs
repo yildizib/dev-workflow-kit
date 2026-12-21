@@ -42,7 +42,11 @@ Commands:
   brainstorm close <topic> planned <epic IDs>
   brainstorm close <topic> dropped <reason>
                 Write down how a topic ended
-  plan check    Look for mistakes in the plan and its documents
+  plan new      Write the first plan; the product must be approved
+  plan check [--approved]
+                Look for mistakes in the plan and its documents, or record that the
+                developer approved it
+  plan show     Show the releases with their epics, status and dependencies
   epic check    Look for mistakes in the documents of the open epic
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
@@ -108,7 +112,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
     let seconds = match command.as_str() {
-        "setup" | "plan" | "epic" => "check",
+        "setup" | "epic" => "check",
+        "plan" => "new, check or show",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
         "secrets" => "scan, review or allow",
@@ -136,7 +141,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "brainstorm new"
             | "brainstorm list"
             | "brainstorm close"
+            | "plan new"
             | "plan check"
+            | "plan show"
             | "epic check"
             | "status"
             | "secrets scan"
@@ -154,7 +161,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "hook commit-msg" | "brainstorm new" => 1,
         // The IDs or the reason, in as many words as it takes.
         "brainstorm close" => usize::MAX,
-        "product check" if rest.first().is_some_and(|word| word == "--approved") => 1,
+        "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
+            1
+        }
         "secrets review" => 3,
         // The remote, by its name and its address.
         "secrets allow" | "hook pre-push" => 2,
@@ -179,10 +188,25 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
-        "plan check" => match plan::check(&std::env::current_dir()?, out) {
-            Ok(exit) => return Ok(exit),
-            Err(error) => return failed(err, &error),
-        },
+        "plan check" => {
+            let is_approved = !rest.is_empty();
+            match plan::check(&std::env::current_dir()?, is_approved, out) {
+                Ok(exit) => return Ok(exit),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "plan new" | "plan show" => {
+            let dir = std::env::current_dir()?;
+            let result = match command.as_str() {
+                "plan new" => plan::new(&dir),
+                _ => plan::show(&dir),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         "epic check" => match epic::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
@@ -272,7 +296,7 @@ fn about_secrets(command: &str, rest: &[OsString]) -> io::Result<Option<secrets:
 }
 
 /// `None` when the words after the command do not fit.
-fn about_a_topic(command: &str, rest: &[OsString]) -> io::Result<Option<brainstorm::Answer>> {
+fn about_a_topic(command: &str, rest: &[OsString]) -> io::Result<Option<documents::Answer>> {
     let dir = std::env::current_dir()?;
     let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
     let words: Vec<&str> = words
