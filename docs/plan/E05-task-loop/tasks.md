@@ -52,11 +52,11 @@ Out of scope: functional and screen tests as a level of their own, coverage (E08
 Documents: README (task)
 
 ## T07 task-review
-status: in_progress | issue: github#164 | branch: feature/E05-T07-task-review | pr: | depends: T06
+status: verified | issue: github#164 | branch: feature/E05-T07-task-review | pr: | depends: T06
 Goal: `devflow task review` records the reading of a task.
-- [ ] E05-T07-C1: The review is written into the proof file as a note, bound to the fingerprint; a later code change marks it as outdated.
-- [ ] E05-T07-C2: A finding is recorded as open, fixed or a debt, and a debt also reaches `docs/plan/debts.md`.
-- [ ] E05-T07-C3: When the configuration demands the review, a task without a valid one cannot be finished.
+- [x] E05-T07-C1: The review is written into the proof file as a note, bound to the fingerprint; a later code change marks it as outdated.
+- [x] E05-T07-C2: A finding is recorded as open, fixed or a debt, and a debt also reaches `docs/plan/debts.md`.
+- [x] E05-T07-C3: When the configuration demands the review, a task without a valid one cannot be finished.
 Out of scope: the review of the epic (E08)
 Documents: README (task, configuration)
 
