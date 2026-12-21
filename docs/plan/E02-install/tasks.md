@@ -1,7 +1,7 @@
 # E02 install: tasks
 
 ## T01 config-reader
-status: planned | issue: | branch: | pr: | depends: none
+status: planned | issue: github#99 | branch: | pr: | depends: none
 Goal: devflow understands `.devflow/config.yml`.
 - [ ] E02-T01-C1: The commands, the result paths, the checks that are not applicable with their reason, and the values a project may change are read; a value that is not set has its default.
 - [ ] E02-T01-C2: Everything outside the YAML subset, an unknown key and a key given twice are refused with file and line.
@@ -11,7 +11,7 @@ Out of scope: writing the configuration, trackers (E06)
 Documents: none
 
 ## T02 setup-check-commands
-status: planned | issue: | branch: | pr: | depends: T01
+status: planned | issue: github#100 | branch: | pr: | depends: T01
 Goal: `devflow setup check` runs every configured command once.
 - [ ] E02-T02-C1: Every command runs from the root of the repository, also when an earlier one failed, and is shown as passed or failed; the output of a failed one is shown.
 - [ ] E02-T02-C2: A failed, missing or empty command ends with exit code 1.
@@ -21,7 +21,7 @@ Out of scope: proofs (E05), the list of changed files (E03)
 Documents: README (setup check)
 
 ## T03 setup-check-files
-status: planned | issue: | branch: | pr: | depends: T02
+status: planned | issue: github#101 | branch: | pr: | depends: T02
 Goal: `devflow setup check` finds what is wrong with the files of the kit.
 - [ ] E02-T03-C1: A tracked file that an ignore rule names is reported and ends with exit code 1.
 - [ ] E02-T03-C2: A file that `AGENTS.md` refers to and that does not exist is reported and ends with exit code 1; `docs/session.md` is excepted.
@@ -30,7 +30,7 @@ Out of scope: rights and agent hooks (E07), a missing `gh` (E06)
 Documents: README (setup check)
 
 ## T04 init-new-repository
-status: planned | issue: | branch: | pr: | depends: T01
+status: planned | issue: github#102 | branch: | pr: | depends: T01
 Goal: `devflow init` turns an empty folder into a project.
 - [ ] E02-T04-C1: In a folder without a repository, and in a repository without commits, it makes the first commit and the branches `main`, `develop` and `gh-pages`, and ends on `develop`.
 - [ ] E02-T04-C2: The commit holds the configuration, `.devflow/version`, the hook files, the `.gitignore` block, `AGENTS.md`, `CLAUDE.md` and the folders for documents, and nothing the developer had there before.
@@ -40,7 +40,7 @@ Out of scope: the agent hooks (E07)
 Documents: README (init)
 
 ## T05 init-existing-repository
-status: planned | issue: | branch: | pr: | depends: T04
+status: planned | issue: github#103 | branch: | pr: | depends: T04
 Goal: `devflow init` adds devflow to a project that already has code.
 - [ ] E02-T05-C1: It works on the branch `kit/devflow-install`, leaves the existing branches where they are, creates the missing permanent ones and names the pull request into `develop`.
 - [ ] E02-T05-C2: An existing `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line; devflow adds only its own part, between two marker lines where the file has them.
@@ -49,7 +49,7 @@ Out of scope: converting a plan (E10)
 Documents: README (init)
 
 ## T06 program-copy
-status: planned | issue: | branch: | pr: | depends: T04
+status: planned | issue: github#104 | branch: | pr: | depends: T04
 Goal: Every project runs its own devflow.
 - [ ] E02-T06-C1: `init` puts a copy into `.devflow/bin/devflow`; git ignores it, and `.devflow/version` names its version.
 - [ ] E02-T06-C2: The installed program hands over to the copy, with the same arguments, output and exit code.
@@ -59,7 +59,7 @@ Out of scope: fetching a version (E10)
 Documents: README (init), `AGENTS.md` (how to run devflow while developing it)
 
 ## T07 kit-of-this-repository
-status: planned | issue: | branch: | pr: | depends: T03, T05, T06
+status: planned | issue: github#105 | branch: | pr: | depends: T03, T05, T06
 Goal: devflow itself is a devflow project.
 - [ ] E02-T07-C1: The kit files of this repository are the ones `init` writes; a test compares them.
 - [ ] E02-T07-C2 [epic]: `devflow setup check` is green in this repository.

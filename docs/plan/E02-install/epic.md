@@ -1,6 +1,6 @@
 # E02 install
 
-Issue:
+Issue: github#98
 
 Goal: `devflow init` sets up a new or existing repository; `devflow setup check` says what is missing.
 
