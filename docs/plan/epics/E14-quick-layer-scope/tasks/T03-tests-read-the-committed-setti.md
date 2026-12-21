@@ -2,9 +2,9 @@
 id: T03
 epic: E14
 title: tests read the committed settings.json
-status: created
+status: in_progress
 issue: 47
-branch:
+branch: feature/47/committed-settings
 pr:
 ---
 ## Goal
