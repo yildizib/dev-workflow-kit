@@ -10,7 +10,7 @@ Out of scope: the other documents (T02), the tasks of an epic (T03)
 Documents: README (plan), `AGENTS.md` (the reference to the open epic)
 
 ## T02 document-check
-status: in_progress | issue: github#139 | branch: feature/E04-T02-document-check | pr: | depends: T01
+status: completed | issue: github#139 | branch: feature/E04-T02-document-check | pr: #147 (a0f3ac3) | depends: T01
 Goal: `devflow plan check` also reads the documents the plan stands on.
 - [ ] E04-T02-C1: Coding standards that name a decision record which is missing, replaced or not accepted are refused.
 - [ ] E04-T02-C2: A reference in `AGENTS.md` to a file that does not exist is refused; `docs/session.md` is excepted.
