@@ -53,10 +53,10 @@ Out of scope: releases
 Documents: README (epic close)
 
 ## T05 epic-cancel
-status: planned | issue: github#206 | branch: | pr: | depends: T04
+status: verified | issue: github#206 | branch: feature/E08-T05-epic-cancel | pr: | depends: T04
 Goal: An epic can be cancelled without losing what was merged.
-- [ ] E08-T05-C1: `devflow epic cancel` shows the merged tasks, the open tasks, the branches and the issues.
-- [ ] E08-T05-C2: When merged work should stay, the remaining tasks are cancelled with `devflow epic update` and the epic closes the normal way with the smaller scope.
-- [ ] E08-T05-C3: A cancellation is the developer's step and is recorded in `plan.md` and in the change log.
+- [x] E08-T05-C1: `devflow epic cancel` shows the merged tasks, the open tasks, the branches and the issues.
+- [x] E08-T05-C2: When merged work should stay, the remaining tasks are cancelled with `devflow epic update` and the epic closes the normal way with the smaller scope.
+- [x] E08-T05-C3: A cancellation is the developer's step and is recorded in `plan.md` and in the change log.
 Out of scope: deleting merged code
-Documents: README (epic close)
+Documents: README (no change: the overview names no single command), docs/commands.md

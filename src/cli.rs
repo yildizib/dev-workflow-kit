@@ -75,6 +75,8 @@ Commands:
   epic review clean
   epic review finding open|fixed|debt <what>
                 Write the review of the epic into its review proof
+  epic cancel [--approved <reason>]
+                Show what the open epic made, or record that the developer cancelled it
   epic close    Merge the accepted epic into develop, close its issue and delete its branch
   epic accept   The developer accepts the verified epic (in a terminal of their own)
   epic verify   Run the checks on a frozen copy of the epic and write the proof of the epic
@@ -162,7 +164,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut rest = rest;
     let seconds = match command.as_str() {
         "setup" => "check or claude",
-        "epic" => "start, check, update, review, verify, accept or close",
+        "epic" => "start, check, update, review, verify, accept, close or cancel",
         "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
         "product" => "start or check",
@@ -209,6 +211,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "epic verify"
             | "epic accept"
             | "epic close"
+            | "epic cancel"
             | "task start"
             | "task block"
             | "task unblock"
@@ -246,8 +249,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "rights revoke" | "setup claude" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" | "epic update" | "epic review" | "task block"
-        | "task review" | "session stop" => usize::MAX,
+        "brainstorm close" | "plan change" | "epic update" | "epic review" | "epic cancel"
+        | "task block" | "task review" | "session stop" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -509,6 +512,32 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 _ => {
                     let message = "it is `devflow task review`, then `devflow task review clean` \
                                    or `devflow task review finding open|fixed|debt <what>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "epic cancel" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let result = match &words[..] {
+                [] => epic::cancel(&dir, None),
+                ["--approved", reason @ ..]
+                    if reason
+                        .iter()
+                        .any(|word| word.contains(char::is_alphanumeric)) =>
+                {
+                    epic::cancel(&dir, Some(&reason.join(" ")))
+                }
+                _ => {
+                    let message = "it is `devflow epic cancel`, and after the approval \
+                                   `devflow epic cancel --approved <reason>`";
                     return wrong_use(err, message);
                 }
             };

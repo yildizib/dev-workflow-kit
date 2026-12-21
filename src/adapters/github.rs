@@ -223,6 +223,21 @@ pub fn pull_request_base(dir: &Path, number: u64) -> Result<String, String> {
     }
 }
 
+/// Closes an issue as not planned.
+pub fn close_issue_not_planned(dir: &Path, number: u64, comment: &str) -> Result<(), String> {
+    let number = number.to_string();
+    let args = [
+        "issue",
+        "close",
+        &number,
+        "--reason",
+        "not planned",
+        "--comment",
+        comment,
+    ];
+    succeeded(dir, &args).map(drop)
+}
+
 pub fn close_issue(dir: &Path, number: u64, comment: &str) -> Result<(), String> {
     let number = number.to_string();
     succeeded(dir, &["issue", "close", &number, "--comment", comment]).map(drop)

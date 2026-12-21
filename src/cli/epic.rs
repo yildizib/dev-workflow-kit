@@ -1,6 +1,7 @@
 //! `devflow epic`: the epic that is open.
 
 mod accept;
+mod cancel;
 mod close;
 mod issue;
 mod review;
@@ -23,6 +24,7 @@ use crate::formats;
 use crate::formats::plan::Epic;
 
 pub use accept::accept;
+pub use cancel::cancel;
 pub use close::close;
 pub use review::{Reading, record as record_review, show as show_review};
 pub use start::{approve, start};

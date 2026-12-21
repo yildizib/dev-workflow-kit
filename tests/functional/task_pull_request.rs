@@ -66,7 +66,7 @@ if [ "$1" = tests ]; then . ./tests.sh; fi
 
 /// A task that is open on its branch, with the stand-in `gh`; `remote` gives it a bare repository
 /// as its remote, and `config` is what follows the checks in the configuration.
-fn project(name: &str, config: &str, remote: bool, issue: &str) -> io::Result<TempDir> {
+pub fn project(name: &str, config: &str, remote: bool, issue: &str) -> io::Result<TempDir> {
     let tasks = match issue.is_empty() {
         true => TASKS.to_owned(),
         false => TASKS.replacen("issue: |", &format!("issue: {issue} |"), 1),
