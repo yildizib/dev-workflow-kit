@@ -1,7 +1,7 @@
 ---
 id: E17
 title: Third review fixes and README
-status: in_progress
+status: completed
 issue: 67
 ---
 ## Goal
