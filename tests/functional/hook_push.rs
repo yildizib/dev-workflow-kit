@@ -216,3 +216,52 @@ fn a_branch_of_no_known_kind_is_not_pushed_and_a_tag_is() {
     dir.git(&["tag", "v0.1.0"]).unwrap();
     assert_accepted(&push(&dir, &["origin", "v0.1.0"]).unwrap());
 }
+
+#[test]
+fn e03_t09_c1_a_branch_is_pushed_while_a_merge_has_a_conflict() {
+    let (dir, remote) = with_remote("push-conflict").unwrap();
+    for (branch, code) in [
+        ("feature/E01-T01-good", "better"),
+        ("feature/E01-T02-bad", "bad"),
+    ] {
+        dir.git(&["checkout", "--quiet", "-b", branch, "develop"])
+            .unwrap();
+        write(&dir, "code.txt", code).unwrap();
+    }
+    let output = git(&dir, &["merge", "--quiet", "feature/E01-T01-good"]).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let output = push(&dir, &["origin", "feature/E01-T02-bad"]).unwrap();
+    assert_refused(&remote, &output, "failed: build, tests, architecture").unwrap();
+    assert_accepted(&push(&dir, &["origin", "feature/E01-T01-good"]).unwrap());
+    let status = dir.git_answer(&["status", "--porcelain"]).unwrap();
+    assert_eq!(status, "UU code.txt");
+}
+
+#[test]
+fn e03_t09_c2_a_tag_is_scanned_too() {
+    let token = ["ghp_k2Jd8sLq0Zx7Vb4N", "m1Rt6Yw3Pc9Ha5Ge2TfU"].concat();
+    let (dir, remote) = with_remote("push-tag").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
+        .unwrap();
+    write(&dir, "note.txt", &token).unwrap();
+    dir.git(&["tag", "light"]).unwrap();
+    let name = [
+        "tag",
+        "--annotate",
+        "--no-sign",
+        "--message=x",
+        "full",
+        "HEAD",
+    ];
+    assert_eq!(git(&dir, &name).unwrap().status.code(), Some(0));
+    write(&dir, "note.txt", "Use the token\n").unwrap();
+    for tag in ["light", "full"] {
+        let output = push(&dir, &["origin", tag]).unwrap();
+        assert_refused(&remote, &output, "note.txt:1:1: GitHub token").unwrap();
+    }
+    let allow = ["secrets", "allow", "note.txt:1:1", "from the manual"];
+    assert_accepted(&dir.devflow(dir.path(), &allow).unwrap());
+    commit(&dir, "Release it").unwrap();
+    assert_accepted(&push(&dir, &["origin", "light", "full"]).unwrap());
+    assert_accepted(&push(&dir, &["origin", "--delete", "light"]).unwrap());
+}

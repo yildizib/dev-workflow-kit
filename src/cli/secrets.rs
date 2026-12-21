@@ -148,8 +148,8 @@ pub fn staged(repository: &Repository) -> Result<Option<String>, SecretsError> {
     Ok(Some(text))
 }
 
-/// What was found in the new files of the commits up to `commit`. The list of the last commit
-/// counts for all of them, so a false alarm can be released after its commit.
+/// What was found in the `new` files of commits. The list in `commit` counts for all of them,
+/// so a false alarm can be released after its commit.
 pub fn committed(
     repository: &Repository,
     commit: &str,
