@@ -14,6 +14,25 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
   rm -f "$RECEIPT"
 fi
 
+# E14: which files the staged change touches, so a command in qa.conf can limit itself to them.
+# QUICK_ALL=1 when there is no usable list (not a git repository, nothing staged): check everything.
+# CHANGED_SH and CHANGED_PY are space-separated; a name with a space is not supported.
+QUICK_ALL=1; CHANGED_FILES=""; CHANGED_SH=""; CHANGED_PY=""
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  CHANGED_FILES="$(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR)"
+  if [ -n "$CHANGED_FILES" ]; then
+    QUICK_ALL=0
+    while IFS= read -r f; do
+      case "$f" in
+        *.py) CHANGED_PY="$CHANGED_PY $f" ;;
+        *.sh|.devflow/scripts/hooks/*) CHANGED_SH="$CHANGED_SH $f" ;;
+      esac
+    done <<< "$CHANGED_FILES"
+    CHANGED_PY="${CHANGED_PY# }"; CHANGED_SH="${CHANGED_SH# }"
+  fi
+fi
+export QUICK_ALL CHANGED_FILES CHANGED_SH CHANGED_PY
+
 RAN=0
 run() {
   local name=$1 cmd=$2
