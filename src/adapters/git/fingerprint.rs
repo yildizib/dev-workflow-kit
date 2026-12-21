@@ -35,9 +35,16 @@ impl Repository {
         self.hash(&counted).map(Fingerprint)
     }
 
-    /// The files that count for the fingerprint and are changed, staged, deleted or new, so that
-    /// the working copy is not the code of the last commit. Ignored files are not among them.
+    /// The files that count for the fingerprint and are not committed, so that the working copy is
+    /// not the code of the last commit.
     pub fn uncommitted_code(&self) -> Result<Vec<PathBuf>, GitError> {
+        let mut files = self.uncommitted()?;
+        files.retain(|path| is_code(path));
+        Ok(files)
+    }
+
+    /// The files that are changed, staged, deleted or new. Ignored files are not among them.
+    pub fn uncommitted(&self) -> Result<Vec<PathBuf>, GitError> {
         let args = [
             "status",
             "--porcelain=v1",
@@ -53,10 +60,7 @@ impl Repository {
         let listed = succeed(command, &args)?;
         // Two letters and a blank stand before each name.
         let changed = listed.split(|byte| *byte == 0).filter_map(|e| e.get(3..));
-        Ok(changed
-            .flat_map(names)
-            .filter(|path| is_code(path))
-            .collect())
+        Ok(changed.flat_map(names).collect())
     }
 
     fn hash(&self, text: &[u8]) -> Result<String, GitError> {

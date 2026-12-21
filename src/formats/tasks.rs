@@ -77,6 +77,26 @@ pub fn read(file: &str, epic: EpicId, text: &str) -> Result<Vec<Task>, ReadError
     }
 }
 
+/// A new `tasks.md` without a task. It passes no check.
+pub fn frame(epic: EpicId, title: &str) -> String {
+    format!(
+        "# {title}: tasks
+
+<!-- One part like this for each task. A task takes about a day at most. A criterion that only a
+functional or screen test of the whole epic can prove is written {epic}-T01-C2 [epic]: ..., and one
+that no test can prove {epic}-T01-C3 [manual]: ...
+
+    ## T01 name
+    status: planned | issue: | branch: | pr: | depends: none
+    Goal: what is there when the task is done
+    - [ ] {epic}-T01-C1: what is true then
+    Out of scope: what is left out
+    Documents: what the task changes in them, or none
+-->
+"
+    )
+}
+
 /// Reads as much as possible and gives every mistake: broken lines, and parts that are missing.
 pub fn read_all(epic: EpicId, text: &str) -> (Vec<Task>, Vec<Mistake>) {
     let mut reading = Reader::read(epic, text);

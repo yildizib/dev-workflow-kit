@@ -19,6 +19,7 @@ use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::core::message::is_tag;
 use crate::core::secrets::review::Reading;
 use crate::formats::brainstorm::End;
 use documents::DocumentError;
@@ -50,6 +51,10 @@ Commands:
   plan change [--approved <reason>]
                 Show what differs from the approved plan, or record that the developer
                 approved it
+  epic start <ID>
+                Open an epic: its branch and the files for its tasks
+  epic start --approved [AI-<vendor>-<model>]
+                Commit the plan of the epic, which the developer approved
   epic check    Look for mistakes in the documents of the open epic
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
@@ -115,7 +120,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
     let seconds = match command.as_str() {
-        "setup" | "epic" => "check",
+        "setup" => "check",
+        "epic" => "start or check",
         "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
@@ -148,6 +154,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan check"
             | "plan show"
             | "plan change"
+            | "epic start"
             | "epic check"
             | "status"
             | "secrets scan"
@@ -163,6 +170,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let takes = match command.as_str() {
         // git names the file with the message.
         "hook commit-msg" | "brainstorm new" => 1,
+        "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
         "brainstorm close" | "plan change" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
@@ -229,6 +237,28 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },
+        "epic start" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let result = match words.iter().map(|word| &**word).collect::<Vec<_>>()[..] {
+                ["--approved"] => epic::approve(&dir, None),
+                ["--approved", tag] if is_tag(tag) => epic::approve(&dir, Some(tag)),
+                [id] if id != "--approved" => match id.parse() {
+                    Ok(id) => epic::start(&dir, id),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                _ => {
+                    let message = "it is `devflow epic start <ID>`, and after the approval \
+                                   `devflow epic start --approved [AI-<vendor>-<model>]`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         "setup check" => match setup::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),

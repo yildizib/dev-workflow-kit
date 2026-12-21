@@ -25,7 +25,7 @@ Out of scope: running the tests (T06)
 Documents: README (configuration)
 
 ## T04 epic-start
-status: planned | issue: github#161 | branch: | pr: | depends: T02
+status: in_progress | issue: github#161 | branch: feature/E05-T04-epic-start | pr: | depends: T02
 Goal: `devflow epic start` opens an epic.
 - [ ] E05-T04-C1: It is refused while another epic is open, or while an epic this one depends on is not in `develop`; the message names that epic.
 - [ ] E05-T04-C2: It creates the epic branch from `develop`, the frame of `epic.md` and `tasks.md`, and sets the epic to `in_progress`.

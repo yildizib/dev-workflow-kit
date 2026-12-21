@@ -113,7 +113,7 @@ fn has_id(mut subject: &str, id: &str) -> bool {
 }
 
 /// Whether a line is a tag such as `AI-Anthropic-claude-opus-5-5`, and nothing else.
-fn is_tag(line: &str) -> bool {
+pub fn is_tag(line: &str) -> bool {
     let name = line.trim_end().strip_prefix("AI-");
     let Some((vendor, model)) = name.and_then(|name| name.split_once('-')) else {
         return false;
