@@ -1,5 +1,7 @@
 //! `devflow sync`: what is carried to the trackers, and what waits.
 
+mod push;
+
 use std::path::Path;
 
 use super::documents::{Answer, DocumentError};
@@ -73,6 +75,8 @@ fn differences(found: &[Difference]) -> String {
     }
     text
 }
+
+pub use push::push;
 
 /// The branches of the open epic that the remote does not have in full.
 fn ahead(

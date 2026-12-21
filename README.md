@@ -167,6 +167,16 @@ For a project that names a tracker, `devflow sync status` also shows what waits 
 
 The command only asks GitHub (`gh ... view` and `list`); it never opens, merges, closes or edits anything, and it changes no file.
 
+`devflow sync push` catches up with what waited for GitHub. Run it on the branch of the open epic, with GitHub connected; only the folder of the epic may have changes that are not committed. In this order it:
+
+1. looks whether the remote moved: when a branch it is about to push has commits on the remote that are not here, it stops before it does anything, and shows where the branch stands there. You decide: take them in with a merge or a rebase, or leave them;
+2. opens the issues that are `pending`, the one of the epic and those of the tasks;
+3. pushes the branches that the remote does not have in full, also the branch of the epic with the tasks that were merged here;
+4. closes the issue of every task that was merged here (`pr: pending (local a1b2c3d)`); such a task needs no pull request, and its field then says `local (a1b2c3d)`;
+5. writes the numbers back as one commit that touches only the plan folder, `E03: Record what GitHub numbered`, and pushes it. An agent names its model at the end: `devflow sync push AI-<vendor>-<model>`.
+
+A step that fails stops the rest: what was done stays done, is committed, and is named in the message, and what is left stays `pending`. The same command goes on from there, and nothing is opened twice. `devflow sync status` shows that nothing waits any more.
+
 `devflow task next` names what comes next: the open task, the cleanup, the first task that waits for no other one, or that the epic is ready to close. `devflow status` ends with the same line.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:

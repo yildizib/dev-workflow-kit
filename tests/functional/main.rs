@@ -25,6 +25,7 @@ mod repository;
 mod setup;
 mod status;
 mod sync_differences;
+mod sync_push;
 mod sync_status;
 mod task_clean;
 mod task_finish;

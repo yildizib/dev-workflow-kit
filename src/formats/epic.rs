@@ -51,20 +51,35 @@ pub fn has_issue(text: &str) -> bool {
     !issue_value(text).is_empty()
 }
 
-/// The text with `Issue: <value>` under the status line, in a paragraph of its own. Without a
-/// status line nothing changes.
+/// The text with `Issue: <value>`: the line that is there gets the value, otherwise the line is
+/// put under the status line, in a paragraph of its own. Without a status line, and without an
+/// `Issue:` line, nothing changes.
 pub fn with_issue(text: &str, value: &str) -> String {
-    let Some((at, _)) = document::status(text) else {
+    let has_line = text.lines().any(|line| line.starts_with("Issue:"));
+    let at = match has_line {
+        true => text
+            .lines()
+            .position(|line| line.starts_with("Issue:"))
+            .map(|at| at + 1),
+        false => document::status(text).map(|(at, _)| at),
+    };
+    let Some(at) = at else {
         return text.to_owned();
     };
     let lines = (1..).zip(text.split_inclusive('\n'));
     lines
-        .map(|(number, line)| match number == at {
-            true => format!(
-                "{}\n\nIssue: {value}\n",
-                line.trim_end_matches(['\r', '\n'])
-            ),
-            false => line.to_owned(),
+        .map(|(number, line)| match (number == at, has_line) {
+            (true, true) => {
+                let end = &line[line.trim_end_matches(['\r', '\n']).len()..];
+                format!("Issue: {value}{end}")
+            }
+            (true, false) => {
+                format!(
+                    "{}\n\nIssue: {value}\n",
+                    line.trim_end_matches(['\r', '\n'])
+                )
+            }
+            _ => line.to_owned(),
         })
         .collect()
 }
@@ -217,5 +232,16 @@ Out of scope: refunds
         assert_eq!(criteria(text), ["- one", "- two"]);
         assert!(!has_issue("Issue:\n"));
         assert_eq!(with_issue("no status\n", "pending"), "no status\n");
+    }
+
+    #[test]
+    fn e06_t06_c2_an_issue_line_that_is_there_gets_the_number() {
+        let text = "# E01 a\n\nStatus: accepted (2026-12-22)\n\nIssue: pending\n\nGoal: x\n";
+        let with = with_issue(text, "github#7");
+        assert_eq!(
+            with,
+            "# E01 a\n\nStatus: accepted (2026-12-22)\n\nIssue: github#7\n\nGoal: x\n"
+        );
+        assert_eq!(issue(&with), Some(7));
     }
 }

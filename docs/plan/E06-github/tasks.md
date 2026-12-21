@@ -47,11 +47,11 @@ Out of scope: carrying anything (T06)
 Documents: README (sync)
 
 ## T06 sync-push
-status: planned | issue: github#189 | branch: | pr: | depends: T04, T05
+status: verified | issue: github#189 | branch: feature/E06-T06-sync-push | pr: | depends: T04, T05
 Goal: `devflow sync push` catches up with what was pending.
-- [ ] E06-T06-C1: It first looks whether the remote moved; when it did, it stops and shows what moved.
-- [ ] E06-T06-C2: It pushes the branches, including those that received a local merge, opens the issues and pull requests that are pending, closes what is done, and writes the numbers back as a commit that touches only the plan folder.
-- [ ] E06-T06-C3: A step that fails leaves the rest pending, and a second run carries on without opening anything twice.
+- [x] E06-T06-C1: It first looks whether the remote moved; when it did, it stops and shows what moved.
+- [x] E06-T06-C2: It pushes the branches, including those that received a local merge, opens the issues and pull requests that are pending, closes what is done, and writes the numbers back as a commit that touches only the plan folder.
+- [x] E06-T06-C3: A step that fails leaves the rest pending, and a second run carries on without opening anything twice.
 - [ ] E06-T06-C4 [epic]: A project that worked offline for a whole task is brought up to date with one `devflow sync push`.
 Out of scope: a merge into `main`, a tag and a release (E09)
 Documents: README (sync)
