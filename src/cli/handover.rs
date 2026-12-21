@@ -41,8 +41,8 @@ impl fmt::Display for HandoverError {
             ),
             Self::OtherVersion { wanted } => write!(
                 f,
-                "this project runs devflow {wanted} ({}), it has no copy of it, and the \
-                 installed devflow is {VERSION}. Install devflow {wanted} and run the \
+                "this project runs devflow {wanted} ({}), devflow has put no copy of it here, \
+                 and the installed devflow is {VERSION}. Install devflow {wanted} and run the \
                  command again.",
                 kit::VERSION
             ),
@@ -70,7 +70,7 @@ impl From<FileError> for HandoverError {
 
 /// Goes on as the copy of the project that `dir` belongs to, and does not return then.
 /// Returns when this program is the right one: outside of a project, when it is the copy,
-/// or when it has just put the missing copy back.
+/// or when it has just put the copy back that was missing, old or not from devflow.
 pub fn run(dir: &Path, args: &[OsString], err: &mut dyn Write) -> Result<(), HandoverError> {
     // Without a usable repository the command itself says what is wrong.
     let Ok(repository) = Repository::find(dir) else {
@@ -83,7 +83,7 @@ pub fn run(dir: &Path, args: &[OsString], err: &mut dyn Write) -> Result<(), Han
     if wanted.is_empty() {
         return Err(HandoverError::NoVersion);
     }
-    let copy = Copy::of(&repository.main_root()?);
+    let copy = Copy::of(&repository)?;
     let unusable = |error| HandoverError::Copy {
         path: copy.path(),
         error,

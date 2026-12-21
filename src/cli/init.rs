@@ -156,13 +156,16 @@ fn new(dir: &Path, found: Option<Repository>) -> Result<String, InitError> {
         return Err(InitError::Exists(existing));
     }
     git::can_commit(dir)?;
+    let copy = match &found {
+        Some(repository) => Copy::of(repository)?,
+        None => Copy::at(dir, &dir.join(".git")),
+    };
 
     // From here on something is written, and an error has to take it back.
     let is_new = found.is_none();
     let mut written = WrittenFiles::default();
-    let copy = Copy::of(dir);
     let had_copy = copy.exists();
-    match set_up(dir, found, &files, &mut written) {
+    match set_up(dir, found, &files, &copy, &mut written) {
         Ok(repository) => report(&repository),
         Err(error) => {
             let mut left = take_back(written, &copy, had_copy);
@@ -211,6 +214,7 @@ fn set_up(
     dir: &Path,
     found: Option<Repository>,
     files: &[kit::File],
+    copy: &Copy,
     written: &mut WrittenFiles,
 ) -> Result<Repository, InitError> {
     let repository = match found {
@@ -225,7 +229,7 @@ fn set_up(
                 error,
             })?;
     }
-    put_copy(&Copy::of(dir))?;
+    put_copy(copy)?;
     let paths: Vec<_> = files.iter().map(|file| file.path).collect();
     repository.first_commit(&paths, "Set up devflow", BRANCHES)?;
     Ok(repository)

@@ -8,3 +8,4 @@ mod program_copy;
 mod repository;
 mod setup;
 mod status;
+mod trusted_copy;

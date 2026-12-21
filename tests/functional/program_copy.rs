@@ -43,7 +43,7 @@ fn e02_t06_c1_init_puts_a_copy_that_git_ignores() {
 #[test]
 fn e02_t06_c2_the_installed_program_hands_over_to_the_copy() {
     let dir = project("copy-handover").unwrap();
-    dir.script(".devflow/bin/devflow", STAND_IN).unwrap();
+    dir.trusted_copy(STAND_IN).unwrap();
     let below = dir.path().join("docs");
     let output = dir.devflow(&below, &["any", "a b", "--c"]).unwrap();
     assert_eq!(output.status.code(), Some(7), "{output:?}");
@@ -67,7 +67,7 @@ fn e02_t06_c3_a_missing_or_old_copy_is_put_back() {
     let bin = dir.path().join(".devflow/bin");
     for is_old in [false, true] {
         if is_old {
-            dir.script(".devflow/bin/devflow", STAND_IN).unwrap();
+            dir.trusted_copy(STAND_IN).unwrap();
             fs::write(bin.join("version"), "0.0.1").unwrap();
         } else {
             fs::remove_dir_all(&bin).unwrap();
@@ -116,7 +116,7 @@ fn e02_t06_c4_a_worktree_uses_the_copy_of_the_main_working_copy() {
     let path = tree.display().to_string();
     dir.git(&["worktree", "add", "--quiet", "-b", "other", &path])
         .unwrap();
-    dir.script(".devflow/bin/devflow", STAND_IN).unwrap();
+    dir.trusted_copy(STAND_IN).unwrap();
     let output = dir.devflow(&tree, &["status"]).unwrap();
     assert_eq!(output.stdout, b"copy: status\n", "{output:?}");
     // The git hook finds the same one.
@@ -137,7 +137,7 @@ fn e02_t06_c4_a_worktree_uses_the_copy_of_the_main_working_copy() {
 #[test]
 fn the_switch_runs_the_program_that_was_called() {
     let dir = project("copy-switch").unwrap();
-    dir.script(".devflow/bin/devflow", STAND_IN).unwrap();
+    dir.trusted_copy(STAND_IN).unwrap();
     let output = dir
         .command(env!("CARGO_BIN_EXE_devflow"), dir.path())
         .env("DEVFLOW_HANDOVER", "off")

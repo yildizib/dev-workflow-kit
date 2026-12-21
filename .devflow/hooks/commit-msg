@@ -13,4 +13,11 @@ if [ ! -x "$program" ]; then
     echo "Run \`devflow status\` to put it back, then try again." >&2
     exit 1
 fi
+# Only the program that devflow put there runs, never one that came with the repository.
+hash=$(git hash-object --no-filters -- "$program") || exit 1
+if [ "$(cat "$common/devflow/program" 2>/dev/null)" != "$hash" ]; then
+    echo "devflow: $program is not the one that devflow put there, so it was not run." >&2
+    echo "Run \`devflow status\` to replace it, then try again." >&2
+    exit 1
+fi
 exec "$program" hook "${0##*/}" "$@"

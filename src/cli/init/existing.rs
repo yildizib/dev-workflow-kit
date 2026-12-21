@@ -58,7 +58,7 @@ pub fn run(repository: &Repository) -> Result<String, InitError> {
     // From here on something is written, and an error has to take it back.
     let mut made = Vec::new();
     let mut written = WrittenFiles::default();
-    let copy = Copy::of(&repository.main_root()?);
+    let copy = Copy::of(repository)?;
     let had_copy = copy.exists();
     let result = set_up(repository, &missing, &files, &mut made, &mut written);
     let result = result.and_then(|changed| {

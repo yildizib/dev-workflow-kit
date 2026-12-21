@@ -68,6 +68,8 @@ cargo build --release
 
 Every project runs its own devflow. `init` puts a copy of the program into `.devflow/bin/`, which git ignores, and `.devflow/version` names its version. The installed `devflow` hands every command except `help` and `--version` over to this copy. When the copy is missing, for example after a clone, the installed program puts it back if it has the named version, and refuses otherwise. Worktrees use the copy of the main working copy.
 
+Only a copy that devflow made itself runs. devflow notes its hash in the git folder (`.git/devflow/program`), where a clone or a pull brings nothing. The commands and the git hooks compare it, and a program that came with the repository counts as missing.
+
 A project that has devflow or a plan in `docs/plan/plan.md` already is refused. `init` never pushes. When it cannot finish, it takes everything back. The git hooks are not switched on yet.
 
 `devflow status` shows where the project stands: the branch, the releases with their epics, and the tasks of the open epic. It works from any folder of the repository and changes nothing. It reads the plan from `docs/plan/plan.md` and the tasks from `docs/plan/<epic>/tasks.md`; a line it does not understand is reported with file and line.
