@@ -61,12 +61,12 @@ Out of scope: the review of the epic (E08)
 Documents: README (task, configuration)
 
 ## T08 task-finish
-status: in_progress | issue: github#165 | branch: feature/E05-T08-task-finish | pr: | depends: T07
+status: verified | issue: github#165 | branch: feature/E05-T08-task-finish | pr: | depends: T07
 Goal: `devflow task finish` checks a task again and merges it into the epic branch.
-- [ ] E05-T08-C1: It trusts neither the hooks nor the status: a missing proof, one for other code, one changed by hand, a red or empty criterion, or a branch without the current epic branch is refused, and nothing is changed.
-- [ ] E05-T08-C2: It asks the `[manual]` criteria in an interactive terminal, refuses without one, and refuses a command marked as run by an agent; the answer reaches the proof file.
-- [ ] E05-T08-C3: A document the task names that was not changed is refused, until the task says why it needs no change.
-- [ ] E05-T08-C4: The merge is one commit with the ID and the tag of the agent; the task is `completed` with the merge commit written down, in a commit that touches only the plan folder. When a step fails, both branches are as before.
+- [x] E05-T08-C1: It trusts neither the hooks nor the status: a missing proof, one for other code, one changed by hand, a red or empty criterion, or a branch without the current epic branch is refused, and nothing is changed.
+- [x] E05-T08-C2: It asks the `[manual]` criteria in an interactive terminal, refuses without one, and refuses a command marked as run by an agent; the answer reaches the proof file.
+- [x] E05-T08-C3: A document the task names that was not changed is refused, until the task says why it needs no change.
+- [x] E05-T08-C4: The merge is one commit with the ID and the tag of the agent; the task is `completed` with the merge commit written down, in a commit that touches only the plan folder. When a step fails, both branches are as before.
 Out of scope: the pull request and the issue (E06)
 Documents: README (task)
 
