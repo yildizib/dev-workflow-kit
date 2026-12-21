@@ -50,7 +50,7 @@ Out of scope: GitLab, Jira
 Notes: Commands: `sync`, the remote part of `epic start` and of the `task` commands, work without a connection.
 
 ### E07 claude-code
-status: in_progress | depends: E06
+status: completed | depends: E06
 Goal: The agent works alone where it has the right, asks where it has not, and a new session continues from one file.
 Out of scope: Codex, OpenCode
 Notes: Commands: `rights`, `session`, `hook` for the events of Claude Code. The rights cover the `gh` commands too.
