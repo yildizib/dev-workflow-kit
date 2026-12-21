@@ -2,10 +2,10 @@
 id: T01
 epic: E13
 title: glab grants and proofs
-status: in_progress
+status: completed
 issue: 41
 branch: feature/41/glab-grants
-pr:
+pr: 43
 ---
 ## Goal
 Let the grants issue-open, pr-open, issue-edit and pr-edit work for `glab` with the same proofs as for `gh`.
