@@ -36,7 +36,7 @@ It tries to solve three problems:
 - **Epic done:** the code is tagged and frozen in a git worktree, full QA runs in the background (tagged scenarios, smoke set, integration, screens, coverage threshold, secret and dependency scans). The script binds test results to criteria IDs and writes the verification table. Closing the epic goes through `.devflow/scripts/verify.py close <epic>`; a red or empty row blocks it.
 - **After merge:** `.devflow/scripts/cleanup.sh` lists known temporary branches, worktrees, files and images; it deletes only after you approve.
 - **Single agent:** one agent does all the work and switches roles; in Claude Code a hook stops sub-agents and warns you.
-- Pushes, PRs, issues, tags and releases need the user's explicit approval. The user can grant opening and closing issues, opening and merging PRs into `develop`, and cleanup to the agent (`.devflow/scripts/grants.py`); the guard still asks when the proof is missing, and always before a PR that changes the agent's own rules is merged.
+- Pushes, PRs, issues, tags and releases need the user's explicit approval. The user can grant opening, closing and editing issues, opening, merging, closing and editing PRs into `develop`, pushing one feature branch, and cleanup to the agent (`.devflow/scripts/grants.py`); the guard still asks when the proof is missing, and always before a PR that changes the agent's own rules is merged.
 - **AI trail:** an agent's commits carry `AI-Model`, so `git log --grep='^AI-Model: ...'` shows what a model wrote; the author stays the person.
 
 ## Quick start

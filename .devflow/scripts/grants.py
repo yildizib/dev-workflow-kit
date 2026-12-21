@@ -8,7 +8,7 @@
 grant and revoke are for the user, in their own terminal: the Claude guard blocks them for the agent,
 and they refuse to run without a terminal. A permission is granted when its ask rules are absent from
 .claude/settings.json. The guard (.devflow/scripts/hooks/claude-guard.py) still asks when the proof for a step
-is missing. No permission opens force push, protected branches, git push, tags or releases.
+is missing. No permission opens force push, direct commits to or deletion of main, develop or gh-pages, tags or releases.
 """
 import json, os, sys
 
@@ -18,6 +18,12 @@ GRANTS = {
     "pr-open": ("open pull requests into develop", ["Bash(gh pr create:*)"]),
     "pr-merge": ("merge pull requests into develop", ["Bash(gh pr merge:*)"]),
     "issue-close": ("close issues whose PR is merged", ["Bash(gh issue close:*)"]),
+    "push": ("push one feature branch to origin (no force, delete, tag or second ref)", ["Bash(git push:*)"]),
+    "pr-close": ("close pull requests that this session opened", ["Bash(gh pr close:*)"]),
+    "pr-edit": ("edit the title or text of, and comment on, pull requests that this session opened",
+                ["Bash(gh pr edit:*)", "Bash(gh pr comment:*)"]),
+    "issue-edit": ("edit the title or text of, and comment on, issues that this session opened",
+                   ["Bash(gh issue edit:*)", "Bash(gh issue comment:*)"]),
     "cleanup": ("delete what .devflow/scripts/cleanup.sh listed (merged branches, finished QA worktrees, TEMP_PATHS, "
                 "TEMP_DOCKER_IMAGES)",
                 ["Bash(.devflow/scripts/cleanup.sh --apply:*)", "Bash(./.devflow/scripts/cleanup.sh --apply:*)",

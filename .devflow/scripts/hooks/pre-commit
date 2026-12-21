@@ -3,7 +3,7 @@
 cd "$(git rev-parse --show-toplevel)" || exit 1
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
 case "$branch" in
-  main|develop)
+  main|develop|gh-pages)
     echo "BLOCKED: no direct commits to $branch. Open an issue, work on a feature/<issue-no>/<description> branch, merge via PR." >&2; exit 1 ;;
 esac
 # Detached HEAD (e.g. during a rebase) has no branch name to check; the secrets scan still runs.

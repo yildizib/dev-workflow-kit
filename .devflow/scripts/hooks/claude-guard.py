@@ -15,7 +15,7 @@ This catches mistakes, not determined evasion; the git hooks are the second laye
 """
 import json, os, re, shlex, subprocess, sys
 
-PROTECTED = ("main", "develop")
+PROTECTED = ("main", "develop", "gh-pages")
 SEPARATOR = set("();&|\n")
 SHELLS = ("bash", "sh", "zsh")
 PREFIX_WORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "time",
@@ -40,6 +40,11 @@ SETTINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", 
 AI_MODEL = re.compile(r"^AI-Model:[ \t]*(\S+)", re.M | re.I)
 
 ask_reason = None
+SESSION = ""  # the Claude Code session of the command being checked
+# git push flags that do not widen what is pushed (a push of one feature branch may use only these).
+PUSH_FLAGS = {"-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--progress"}
+EDIT_OPTIONS = {"--title", "-t", "--body", "-b", "--body-file", "-F"}
+COMMENT_OPTIONS = {"--body", "-b", "--body-file", "-F"}
 
 
 def block(reason):
@@ -177,13 +182,74 @@ def check_script(name, words):
         ask("cleanup.sh --apply deletes what it listed.")
 
 
-def cleanup_granted():
+def granted(fragment):
     """Granted means that the ask rules are gone (.devflow/scripts/grants.py)."""
     try:
         with open(SETTINGS, encoding="utf-8") as f:
-            return not any("cleanup.sh --apply" in r for r in json.load(f)["permissions"]["ask"])
+            return not any(fragment in r for r in json.load(f)["permissions"]["ask"])
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+def cleanup_granted():
+    return granted("cleanup.sh --apply")
+
+
+def opened_path(cwd):
+    """What a session opened is kept per repository (shared by its worktrees), not in the project files."""
+    common = git_out(cwd, "rev-parse", "--git-common-dir")
+    return os.path.join(cwd, common, "devflow-opened.json") if common else ""
+
+
+def opened(cwd, kind):
+    """Numbers of the PRs or issues ('pr' or 'issue') that this session opened."""
+    try:
+        with open(opened_path(cwd), encoding="utf-8") as f:
+            return set(json.load(f).get(SESSION, {}).get(kind, [])) if SESSION else set()
+    except (OSError, ValueError, AttributeError, TypeError):
+        return set()
+
+
+def created(command):
+    """Kinds ('pr', 'issue') that the command creates with gh."""
+    kinds = set()
+    try:
+        parts = list(segments(HEREDOC.sub(drop_heredoc, command.replace("\\\n", " "))))
+    except ValueError:
+        return kinds
+    for words in parts:
+        words = words[command_start(words):]
+        args, i = words[1:], 0
+        while i < len(args) and args[i].startswith("-"):
+            i += 2 if args[i] in ("-R", "--repo") else 1
+        if words and os.path.basename(words[0]) == "gh" and args[i:i + 2] in (["pr", "create"], ["issue", "create"]):
+            kinds.add(args[i])
+    return kinds
+
+
+def record_opened(data, command):
+    """PostToolUse: remember the PR or issue that gh pr create or gh issue create printed, for this session."""
+    session, cwd, kinds = data.get("session_id") or "", data.get("cwd") or os.getcwd(), created(command)
+    response = data.get("tool_response")
+    text = response.get("stdout", "") if isinstance(response, dict) else str(response or "")
+    path = opened_path(cwd)
+    if not (session and kinds and path):
+        return
+    try:
+        with open(path, encoding="utf-8") as f:
+            store = json.load(f)
+    except (OSError, ValueError):
+        store = {}
+    entry = store.setdefault(session, {})
+    for kind in kinds:
+        numbers = {int(n) for n in re.findall(r"/%s/(\d+)\b" % ("pull" if kind == "pr" else "issues"), text)}
+        entry[kind] = sorted(set(entry.get(kind, [])) | numbers)
+    try:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(store, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
 
 
 def check_group(tool, args):
@@ -232,12 +298,19 @@ def check_gh(args, cwd):
     global ask_reason
     words = [a for a in args if not a.startswith("-")]
     checks = {("issue", "create"): issue_create, ("issue", "close"): issue_close,
-              ("pr", "create"): pr_create, ("pr", "merge"): pr_merge}
+              ("pr", "create"): pr_create, ("pr", "merge"): pr_merge, ("pr", "close"): pr_close,
+              ("pr", "edit"): lambda a, c: covered(a, c, "pr", EDIT_OPTIONS),
+              ("pr", "comment"): lambda a, c: covered(a, c, "pr", COMMENT_OPTIONS),
+              ("issue", "edit"): lambda a, c: covered(a, c, "issue", EDIT_OPTIONS),
+              ("issue", "comment"): lambda a, c: covered(a, c, "issue", COMMENT_OPTIONS)}
+    needs_grant = {("pr", "close"), ("pr", "edit"), ("pr", "comment"), ("issue", "edit"), ("issue", "comment")}
     for j in range(len(words) - 1):
         proof = checks.get((words[j], words[j + 1]))
         if proof:
             if tuple(args[:2]) != (words[j], words[j + 1]) or any(re.match(r"-R|--repo", a) for a in args):
                 missing = "the command names another repository"
+            elif (words[j], words[j + 1]) in needs_grant and not granted("gh %s %s" % (words[j], words[j + 1])):
+                missing = "this step is not granted (.devflow/scripts/grants.py)"
             else:
                 missing = proof(args[2:], cwd)
             if missing:
@@ -330,6 +403,38 @@ def lost_models(args, cwd, pr):
         return "the squash message (--body or --body-file) lacks " + ", ".join("AI-Model: " + m for m in lost)
 
 
+def covered(args, cwd, kind, options):
+    """Edits and comments are covered for a PR or issue of this session, with the listed options only."""
+    number = args[0] if args else ""
+    if not number.isdigit():
+        return "the number must come first"
+    i = 1
+    while i < len(args):
+        if not args[i].startswith("-") or args[i].split("=")[0] not in options:
+            return "%s is not covered (only title, text and comments)" % args[i]
+        i += 1 if "=" in args[i] else 2
+    if int(number) not in opened(cwd, kind):
+        return "this session did not open %s %s" % (kind, number)
+
+
+def pr_close(args, cwd):
+    number = args[0] if args else ""
+    if not number.isdigit():
+        return "the number must come first"
+    i = 1
+    while i < len(args):
+        if args[i].split("=")[0] not in ("--comment", "-c"):
+            return "%s is not covered (only a comment)" % args[i]
+        i += 1 if "=" in args[i] else 2
+    if int(number) not in opened(cwd, "pr"):
+        return "this session did not open pr %s" % number
+    pr = gh_json(cwd, "pr", "view", number, "--json", "state,baseRefName,mergedAt")
+    if not isinstance(pr, dict):
+        return "the PR could not be read"
+    if pr.get("state") != "OPEN" or pr.get("mergedAt") or pr.get("baseRefName") != "develop":
+        return "the PR is not open, unmerged and into develop"
+
+
 def issue_close(args, cwd):
     number = args[0].lstrip("#") if args else ""
     merged = gh_json(cwd, "pr", "list", "--state", "merged", "--limit", "200", "--json", "headRefName")
@@ -339,14 +444,18 @@ def issue_close(args, cwd):
 
 def check_api(tool, args):
     """`gh api` and `glab api` read by default; a method other than GET, or any field or input, writes: ask the user."""
-    writes = False
+    writes = delete = False
     for i, a in enumerate(args):
         if a in ("-X", "--method") and i + 1 < len(args):
             writes = writes or args[i + 1].upper() != "GET"
+            delete = delete or args[i + 1].upper() == "DELETE"
         elif a.startswith("--method=") or (a.startswith("-X") and len(a) > 2):
             writes = writes or a.split("=")[-1].lstrip("-X").upper() != "GET"
+            delete = delete or a.split("=")[-1].lstrip("-X").upper() == "DELETE"
         elif a in ("-f", "-F", "--field", "--raw-field", "--input") or re.match(r"--(field|raw-field|input)=|-[fF].", a):
             writes = True
+    if delete and any(re.search(r"git/refs/heads/(%s)$" % "|".join(map(re.escape, PROTECTED)), a) for a in args):
+        block("%s are never deleted." % ", ".join(PROTECTED))
     if writes:
         ask("%s api changes data on the remote system." % tool)
 
@@ -367,6 +476,11 @@ def check_git(args, state):
             block("--no-verify (-n) is forbidden; hooks cannot be skipped. Fix whatever the hook blocked.")
     if sub == "config":
         check_config(args)
+    elif sub == "branch":
+        check_branch(args, state.branch(cwd))
+    elif sub == "update-ref":
+        if "-d" in args and any(re.sub(r"^refs/heads/", "", a) in PROTECTED for a in args):
+            block("%s are never deleted." % ", ".join(PROTECTED))
     elif sub in ("commit", "merge", "rebase", "cherry-pick", "revert", "am"):
         branch = state.branch(cwd)
         if branch in PROTECTED and not (sub == "commit" and first_commit(cwd)):
@@ -375,6 +489,17 @@ def check_git(args, state):
         check_push(args, state.branch(cwd))
     elif sub in ("checkout", "switch"):
         check_switch(sub, args, state, cwd)
+
+
+def check_branch(args, current):
+    """git branch -d, -D, -m, -M, --delete and --move never touch a protected branch."""
+    flags = [a for a in args if a.startswith("-")]
+    if not any(a in ("--delete", "--move") or re.fullmatch(r"-[a-zA-Z]*[dDmM][a-zA-Z]*", a) for a in flags):
+        return
+    names = [a for a in args if not a.startswith("-")]
+    renames = any(a == "--move" or re.fullmatch(r"-[a-zA-Z]*[mM][a-zA-Z]*", a) for a in flags)
+    if any(n in PROTECTED for n in names) or (renames and len(names) == 1 and current in PROTECTED):
+        block("%s are never deleted or renamed." % ", ".join(PROTECTED))
 
 
 def first_commit(cwd):
@@ -441,7 +566,16 @@ def check_push(args, current):
             target = current
         if target in PROTECTED:
             block("no direct push to main/develop; use a PR.")
+    if granted("git push") and one_branch(args, positional, refspecs, current):
+        return
     ask_reason = "git push sends commits to the remote repository."
+
+
+def one_branch(args, positional, refspecs, current):
+    """A push of one branch with the branch rule's name to origin: no tags, deletion, second ref or other option."""
+    if any(a.startswith("-") and a not in PUSH_FLAGS for a in args) or positional[:1] != ["origin"] or len(refspecs) != 1:
+        return False
+    return bool(BRANCH_OK.fullmatch(current if refspecs[0] in ("HEAD", "@") else refspecs[0]))
 
 
 def check_switch(sub, args, state, cwd):
@@ -490,7 +624,10 @@ def main():
         command = data.get("tool_input", {}).get("command", "") or ""
     except Exception:
         sys.exit(2)
+    global SESSION
+    SESSION = data.get("session_id") or ""
     if data.get("hook_event_name") == "PostToolUse":
+        record_opened(data, command)
         return remind(command)
     check(command, State(data.get("cwd") or os.getcwd()))
     if ask_reason:
