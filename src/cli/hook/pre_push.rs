@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use super::{HookError, checks};
+use super::{HookError, checks, proof};
 use crate::adapters::git::Repository;
 use crate::cli::secrets;
 use crate::core::checks::is_code;
@@ -36,7 +36,14 @@ pub fn pre_push(
         // A tag and its branch can be pushed together.
         reasons.extend(found.filter(|found| !reasons.contains(found)));
         if need == Need::Checks && !is_checked(&repository, commit, known)? {
-            to_check.push(commit);
+            match proof::of_a_push(&repository, &update.name, commit)? {
+                Some(task) => writeln!(
+                    out,
+                    "devflow: the proof of {task} is green for this code, so the checks do not \
+                     run again."
+                )?,
+                None => to_check.push(commit),
+            }
         }
         if need == Need::Documents {
             documents.push(commit);

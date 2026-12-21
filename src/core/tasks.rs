@@ -1,8 +1,8 @@
 //! The rules of the tasks of an epic that no single line shows.
 
 use super::entries::{self, Entry};
-use crate::formats::tasks;
-use crate::formats::terms::{EpicId, Mistake};
+use crate::formats::tasks::{self, Task, TaskId};
+use crate::formats::terms::{EpicId, Mistake, Status};
 
 /// Everything that is wrong in the text of the `tasks.md` of `epic`, in the order of its lines.
 pub fn mistakes(epic: EpicId, text: &str) -> Vec<Mistake> {
@@ -28,6 +28,118 @@ pub fn mistakes(epic: EpicId, text: &str) -> Vec<Mistake> {
     mistakes.extend(entries::mistakes("task", "this epic", &entries));
     mistakes.sort_by_key(|(line, _)| *line);
     mistakes
+}
+
+/// The name of the branch of a task, for example `feature/E03-T02-card`.
+pub fn branch(epic: EpicId, task: &Task) -> String {
+    format!("feature/{epic}-{}-{}", task.id, task.name)
+}
+
+/// The epic and the task that the name of a branch names.
+pub fn of_branch(branch: &str) -> Option<(EpicId, TaskId)> {
+    let mut parts = branch.strip_prefix("feature/")?.split('-');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+/// Reads an ID such as `E03-T02`.
+pub fn read_id(text: &str) -> Result<(EpicId, TaskId), String> {
+    let parts = text
+        .split_once('-')
+        .ok_or(())
+        .and_then(|(epic, task)| Ok((epic.parse().map_err(drop)?, task.parse().map_err(drop)?)));
+    parts.map_err(|()| format!("'{text}' is not the ID of a task such as E03-T02"))
+}
+
+/// Whether nothing more happens in a task.
+pub const fn is_closed(status: Status) -> bool {
+    matches!(status, Status::Completed | Status::Cancelled)
+}
+
+/// The branch of the task that is open. `tasks` and `branches` are those of `can_start`.
+pub fn open_branch(epic: EpicId, tasks: &[Task], branches: &[String]) -> Option<String> {
+    let find = |id: TaskId| tasks.iter().find(|task| task.id == id);
+    let of_tasks = branches.iter().filter(|name| {
+        of_branch(name).is_some_and(|(of, id)| {
+            of == epic && find(id).is_none_or(|task| !is_closed(task.status))
+        })
+    });
+    let by_status = tasks
+        .iter()
+        .filter(|task| !matches!(task.status, Status::Planned) && !is_closed(task.status));
+    let mut open = of_tasks
+        .cloned()
+        .chain(by_status.map(|task| branch(epic, task)));
+    open.next()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next<'a> {
+    /// A task is open on this branch.
+    GoOn(String),
+    Start(&'a Task),
+    /// Every task is closed, and so the epic can be.
+    Close,
+    /// Tasks are left and none can start; the text says why.
+    Stuck(String),
+}
+
+/// What comes next in the epic. `tasks` and `branches` are those of `can_start`.
+pub fn next<'a>(epic: EpicId, tasks: &'a [Task], branches: &[String]) -> Next<'a> {
+    if let Some(branch) = open_branch(epic, tasks, branches) {
+        return Next::GoOn(branch);
+    }
+    let mut reason = None;
+    for task in tasks.iter().filter(|task| !is_closed(task.status)) {
+        match can_start(epic, tasks, task.id, branches) {
+            Ok(()) => return Next::Start(task),
+            Err(why) => reason = reason.or(Some(why)),
+        }
+    }
+    reason.map_or(Next::Close, Next::Stuck)
+}
+
+/// Why the task `id` cannot start. `tasks` are those on the branch of the epic: there a task is
+/// completed only together with its merge. `branches` are all that start with `feature/`; an
+/// open task says so on its own branch and not on the one of the epic.
+pub fn can_start(
+    epic: EpicId,
+    tasks: &[Task],
+    id: TaskId,
+    branches: &[String],
+) -> Result<(), String> {
+    let find = |id: TaskId| tasks.iter().find(|task| task.id == id);
+    let Some(task) = find(id) else {
+        return Err(format!("task {id} is not in epic {epic}."));
+    };
+    let own = branch(epic, task);
+    if is_closed(task.status) {
+        return Err(format!(
+            "task {epic}-{id} is {}, and that is final; more work is a new task.",
+            task.status
+        ));
+    }
+    if branches.contains(&own) {
+        return Err(format!(
+            "task {epic}-{id} has a branch already. Go on there: `git switch {own}`."
+        ));
+    }
+    if let Some(open) = open_branch(epic, tasks, branches) {
+        return Err(format!(
+            "only one task is open at a time, and {open} is not finished. Go on there: \
+             `git switch {open}`."
+        ));
+    }
+    let status = |id| find(id).map_or(Status::Planned, |task| task.status);
+    let waits_for = task.depends.iter().map(|id| (id, status(*id)));
+    let waits_for = waits_for.filter(|(_, status)| *status != Status::Completed);
+    let waits_for: Vec<_> = waits_for.map(|(id, s)| format!("{id} ({s})")).collect();
+    if !waits_for.is_empty() {
+        return Err(format!(
+            "task {epic}-{id} depends on tasks that are not completed: {}.",
+            waits_for.join(", ")
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -146,5 +258,101 @@ what is this
             super::mistakes("E03".parse().unwrap(), "# E03 payment\n").len(),
             1
         );
+    }
+
+    fn read(text: &str) -> Vec<Task> {
+        tasks::read("tasks.md", "E03".parse().unwrap(), text).unwrap()
+    }
+
+    fn task(id: &str, status: &str, depends: &str, criteria: &str) -> String {
+        format!(
+            "## {id} a\nstatus: {status} | issue: | branch: | pr: | depends: {depends}\n{criteria}"
+        )
+    }
+
+    #[test]
+    fn e05_t05_c1_a_task_starts_only_when_nothing_is_open_or_missing() {
+        let text = [
+            task("T01", "completed", "none", ""),
+            task("T02", "cancelled", "none", ""),
+            task("T03", "planned", "T01", ""),
+            task("T04", "planned", "T01, T02, T03", ""),
+        ]
+        .concat();
+        let start = |text: &str, id: &str, branches: &[&str]| {
+            let branches: Vec<_> = branches.iter().map(ToString::to_string).collect();
+            can_start(
+                "E03".parse().unwrap(),
+                &read(text),
+                id.parse().unwrap(),
+                &branches,
+            )
+        };
+        let closed = ["feature/E03-T01-a", "feature/E02-T09-x", "feature/other"];
+        assert_eq!(start(&text, "T03", &closed), Ok(()));
+        for (id, branches, why) in [
+            ("T09", &[][..], "T09 is not in epic E03"),
+            ("T01", &[], "E03-T01 is completed"),
+            (
+                "T03",
+                &["feature/E03-T03-a"],
+                "git switch feature/E03-T03-a",
+            ),
+            (
+                "T03",
+                &["feature/E03-T04-a"],
+                "feature/E03-T04-a is not finished",
+            ),
+            (
+                "T03",
+                &["feature/E03-T08-a"],
+                "feature/E03-T08-a is not finished",
+            ),
+            ("T04", &[], "T02 (cancelled), T03 (planned)."),
+        ] {
+            let message = start(&text, id, branches).unwrap_err();
+            assert!(message.contains(why), "{message}");
+        }
+        // A blocked task is open too.
+        let text = text.replace("cancelled", "blocked");
+        let message = start(&text, "T03", &[]).unwrap_err();
+        assert!(
+            message.contains("feature/E03-T02-a is not finished"),
+            "{message}"
+        );
+        assert_eq!(
+            read_id("E03-T02").map(|(e, t)| format!("{e}{t}")),
+            Ok("E03T02".to_owned())
+        );
+        for text in ["E03", "T02", "E3-T02", "E03-T02-C1", ""] {
+            assert!(read_id(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn e05_t09_c3_the_next_task_is_the_first_without_an_open_dependency() {
+        let text = [
+            task("T01", "completed", "none", ""),
+            task("T02", "planned", "T03", ""),
+            task("T03", "planned", "T01", ""),
+            task("T04", "planned", "none", ""),
+        ]
+        .concat();
+        let next = |text: &str, branches: &[&str]| {
+            let branches: Vec<_> = branches.iter().map(ToString::to_string).collect();
+            match super::next("E03".parse().unwrap(), &read(text), &branches) {
+                Next::GoOn(branch) => branch,
+                Next::Start(task) => task.id.to_string(),
+                Next::Close => "close".to_owned(),
+                Next::Stuck(reason) => reason,
+            }
+        };
+        assert_eq!(next(&text, &["feature/E03-T01-a"]), "T03");
+        let open = "feature/E03-T04-a";
+        assert_eq!(next(&text, &[open]), open);
+        assert_eq!(next(&text.replace("planned", "completed"), &[]), "close");
+        assert_eq!(next(&text.replace("planned", "cancelled"), &[]), "close");
+        let stuck = task("T01", "cancelled", "none", "") + &task("T02", "planned", "T01", "");
+        assert!(next(&stuck, &[]).contains("E03-T02 depends on"));
     }
 }

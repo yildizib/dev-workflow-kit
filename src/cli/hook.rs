@@ -2,6 +2,7 @@
 
 mod checks;
 mod pre_push;
+mod proof;
 
 use std::fmt;
 use std::fs;
@@ -138,7 +139,9 @@ impl From<DocumentError> for HookError {
         match error {
             DocumentError::Git(error) => Self::Git(error),
             DocumentError::File(error) => Self::File(error),
+            DocumentError::Secrets(error) => Self::Secrets(error),
             DocumentError::Output(error) => Self::Output(error),
+            DocumentError::NotRun { command, error } => Self::NotRun { command, error },
         }
     }
 }

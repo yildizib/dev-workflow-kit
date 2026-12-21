@@ -237,3 +237,85 @@ fn e02_t03_c3_hooks_that_are_switched_off_are_named() {
     let expected = "switched off for pre-commit, commit-msg, pre-push. The setting core.hooksPath sends git to elsewhere,";
     assert!(found.starts_with(expected), "{found}");
 }
+
+/// The words after `git hooks` in `devflow setup check`.
+fn hooks_state(dir: &TempDir) -> io::Result<String> {
+    let (output, text) = setup_check(dir)?;
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let found = result(&text, "git hooks");
+    Ok(found.map(str::to_owned).unwrap_or(text))
+}
+
+#[test]
+fn e05_t12_c1_hooks_that_are_not_there_are_not_called_hooks_of_the_project() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project("setup-hooks-absent", &[], "").unwrap();
+    let folder = dir.path().join(".git/hooks");
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+    // The owner of the folder can write to it whatever it says, as root does.
+    let is_writable = fs::write(folder.join("probe"), "").is_ok();
+    let found = hooks_state(&dir).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    if is_writable {
+        return;
+    }
+    assert!(
+        found.starts_with("switched off for pre-commit, commit-msg, pre-push."),
+        "{found}"
+    );
+    assert!(
+        found.contains("pre-commit, commit-msg, pre-push are not there yet. Run `devflow status`"),
+        "{found}"
+    );
+    assert!(!found.contains("does not change"), "{found}");
+    // The next step does what it says.
+    assert_eq!(hooks_state(&dir).unwrap(), "switched on");
+}
+
+#[test]
+fn e05_t12_c1_a_hook_of_the_project_is_told_apart_from_a_missing_one() {
+    let dir = project("setup-hooks-own", &[], "").unwrap();
+    dir.script(".git/hooks/pre-commit", "#!/bin/sh\nexit 0\n")
+        .unwrap();
+    let found = hooks_state(&dir).unwrap();
+    assert!(found.starts_with("switched off for pre-commit. devflow does not change hooks in .git/hooks that it did not write (pre-commit)."), "{found}");
+    assert!(
+        found.contains("A shell script calls devflow with these lines at its top:"),
+        "{found}"
+    );
+    assert!(!found.contains("not there yet"), "{found}");
+    assert!(!found.contains("commit-msg"), "{found}");
+}
+
+#[test]
+fn e05_t12_c1_a_hook_that_git_skips_names_the_command_to_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project("setup-hooks-loose", &[], "").unwrap();
+    assert_eq!(hooks_state(&dir).unwrap(), "switched on");
+    let hook = dir.path().join(".git/hooks/pre-push");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o644)).unwrap();
+    let found = hooks_state(&dir).unwrap();
+    let expected = "switched off for pre-push. pre-push is not executable, so git skips it. Run `chmod +x .git/hooks/pre-push`.";
+    assert_eq!(found, expected);
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(hooks_state(&dir).unwrap(), "switched on");
+}
+
+#[test]
+fn e05_t12_c1_a_folder_that_is_a_link_cannot_be_written() {
+    let dir = project("setup-hooks-link", &[], "").unwrap();
+    let hooks = dir.path().join(".git/hooks");
+    let _ = fs::remove_dir_all(&hooks);
+    let shared = TempDir::new("setup-hooks-link-shared").unwrap();
+    std::os::unix::fs::symlink(shared.path(), &hooks).unwrap();
+    let found = hooks_state(&dir).unwrap();
+    assert!(
+        found.contains("is a link, and devflow writes nothing through it"),
+        "{found}"
+    );
+    assert!(
+        found.contains("A shell script calls devflow with these lines at its top:"),
+        "{found}"
+    );
+    assert!(!found.contains("does not change"), "{found}");
+}

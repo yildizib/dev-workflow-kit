@@ -224,3 +224,44 @@ fn an_open_epic_without_tasks_is_shown() {
         "{text}"
     );
 }
+
+#[test]
+fn e05_t02_c2_a_verified_task_falls_back_when_its_code_changes() {
+    let dir = project("falls-back").unwrap();
+    let folder = dir.path().join("docs/plan/E02-payment");
+    let tasks = TASKS.replace(
+        "in_progress | issue: | branch:",
+        "verified | issue: | branch: feature/E02-T02-card-form",
+    );
+    fs::write(folder.join("tasks.md"), tasks).unwrap();
+    fs::write(dir.path().join("code.sh"), "echo a\n").unwrap();
+    dir.commit_all().unwrap();
+    let shown = || {
+        let output = dir.devflow(dir.path(), &["status"]).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let task = text.lines().find_map(|l| l.strip_prefix("  T02 card-form"));
+        task.unwrap().trim().to_owned()
+    };
+    assert_eq!(shown(), "in_progress (verified, but without a proof)");
+
+    // The proof names the code the way git does: the entries without the documents.
+    let list = "git ls-tree -r -z --full-tree HEAD code.sh | git hash-object --stdin";
+    let output = dir.command("sh", dir.path()).args(["-c", list]).output();
+    let code = String::from_utf8(output.unwrap().stdout).unwrap();
+    fs::create_dir(folder.join("proofs")).unwrap();
+    let proof = format!("# E02-T02\n\nFingerprint: {code}");
+    fs::write(folder.join("proofs/T02.md"), proof).unwrap();
+    assert_eq!(shown(), "in_progress (verified, but its branch is missing)");
+    dir.git(&["checkout", "--quiet", "-b", "feature/E02-T02-card-form"])
+        .unwrap();
+    assert_eq!(shown(), "verified");
+    dir.commit_all().unwrap();
+    assert_eq!(shown(), "verified");
+
+    fs::write(dir.path().join("code.sh"), "echo b\n").unwrap();
+    dir.commit_all().unwrap();
+    assert_eq!(shown(), "in_progress (verified before the code changed)");
+    let kept = fs::read_to_string(folder.join("tasks.md")).unwrap();
+    assert!(kept.contains("status: verified"));
+}

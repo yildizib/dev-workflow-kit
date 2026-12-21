@@ -13,13 +13,16 @@ mod secrets;
 mod setup;
 mod show;
 mod status;
+mod task;
 
 use std::ffi::OsString;
 use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::core::message::is_tag;
 use crate::core::secrets::review::Reading;
+use crate::core::tasks::read_id;
 use crate::formats::brainstorm::End;
 use documents::DocumentError;
 use secrets::SecretsError;
@@ -50,7 +53,28 @@ Commands:
   plan change [--approved <reason>]
                 Show what differs from the approved plan, or record that the developer
                 approved it
+  epic start <ID>
+                Open an epic: its branch and the files for its tasks
+  epic start --approved [AI-<vendor>-<model>]
+                Commit the plan of the epic, which the developer approved
   epic check    Look for mistakes in the documents of the open epic
+  epic update [--cancel <task ID>] [--approved <reason>]
+                Show what differs from the approved tasks, or record that the developer
+                approved it
+  task start <ID>
+                Open a task: its branch, with its criteria locked
+  task block <reason>
+                Write down what the task of this branch waits for
+  task unblock  Go on with it
+  task verify   Run the checks of the task and write the proof of its criteria
+  task review   Show what a review of the task has to read
+  task review clean
+  task review finding open|fixed|debt <what>
+                Write the review into the proof
+  task finish   Check the task once more and merge it into the branch of its epic
+  task clean    List and delete what the finished tasks left: their branches and the
+                temporary files
+  task next     Name the task that comes next
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -115,7 +139,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
     let seconds = match command.as_str() {
-        "setup" | "epic" => "check",
+        "setup" => "check",
+        "epic" => "start, check or update",
+        "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
@@ -148,7 +174,17 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan check"
             | "plan show"
             | "plan change"
+            | "epic start"
             | "epic check"
+            | "epic update"
+            | "task start"
+            | "task block"
+            | "task unblock"
+            | "task verify"
+            | "task review"
+            | "task finish"
+            | "task clean"
+            | "task next"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -162,9 +198,12 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let takes = match command.as_str() {
         // git names the file with the message.
-        "hook commit-msg" | "brainstorm new" => 1,
+        "hook commit-msg" | "brainstorm new" | "task start" => 1,
+        "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" => usize::MAX,
+        "brainstorm close" | "plan change" | "epic update" | "task block" | "task review" => {
+            usize::MAX
+        }
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -227,6 +266,122 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         }
         "epic check" => match epic::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
+        "epic update" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            // One line, also when the reason has more.
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let (cancel, words) = match &words[..] {
+                ["--cancel", id, rest @ ..] => match read_id(id) {
+                    Ok(id) => (Some(id), rest),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                words => (None, words),
+            };
+            let reason = match words {
+                [] => None,
+                ["--approved", reason @ ..]
+                    if reason
+                        .iter()
+                        .any(|word| word.contains(char::is_alphanumeric)) =>
+                {
+                    Some(reason.join(" "))
+                }
+                _ => {
+                    let message = "it is `devflow epic update`, with `--cancel <task ID>` to \
+                                   cancel a task, and after the approval with `--approved \
+                                   <reason>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match epic::update(&dir, cancel, reason.as_deref()) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "epic start" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let result = match words.iter().map(|word| &**word).collect::<Vec<_>>()[..] {
+                ["--approved"] => epic::approve(&dir, None),
+                ["--approved", tag] if is_tag(tag) => epic::approve(&dir, Some(tag)),
+                [id] if id != "--approved" => match id.parse() {
+                    Ok(id) => epic::start(&dir, id),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                _ => {
+                    let message = "it is `devflow epic start <ID>`, and after the approval \
+                                   `devflow epic start --approved [AI-<vendor>-<model>]`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "task start" | "task block" | "task unblock" | "task finish" | "task clean"
+        | "task next" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            // One line, also when the reason has more.
+            let words = words.join(" ");
+            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+            let result = match command.as_str() {
+                "task start" => match read_id(&words) {
+                    Ok((epic, task)) => task::start(&dir, epic, task),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                "task block" if !words.contains(|c: char| c.is_alphanumeric()) => {
+                    return wrong_use(err, "it is `devflow task block <reason>`");
+                }
+                "task block" => task::block(&dir, &words),
+                "task finish" => task::finish(&dir),
+                "task clean" => task::clean(&dir, out),
+                "task next" => task::next(&dir),
+                _ => task::unblock(&dir),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "task review" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let result = match &words[..] {
+                [] => task::show_review(&dir),
+                ["clean"] => task::record_review(&dir, task::Reading::Clean),
+                ["finding", state, what @ ..] if !what.is_empty() => match state.parse() {
+                    Ok(state) => {
+                        let what = what.join(" ");
+                        task::record_review(&dir, task::Reading::Finding(state, &what))
+                    }
+                    Err(message) => return wrong_use(err, &message),
+                },
+                _ => {
+                    let message = "it is `devflow task review`, then `devflow task review clean` \
+                                   or `devflow task review finding open|fixed|debt <what>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "task verify" => match task::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
             Err(error) => return failed(err, &error),
         },
         "setup check" => match setup::check(&std::env::current_dir()?, out) {

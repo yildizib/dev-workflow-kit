@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::Path;
+use std::time::SystemTime;
 
 use super::written_files::WrittenFiles;
 use crate::core::kit::{BRAINSTORMS, CONFIG, DECISIONS, EPICS, PLAN};
@@ -12,7 +13,7 @@ use crate::formats::brainstorm;
 use crate::formats::config::{self, Config};
 use crate::formats::decision;
 use crate::formats::plan::{self, Epic, Plan};
-use crate::formats::tasks::{self, Task};
+use crate::formats::tasks::{self, Task, TaskId};
 use crate::formats::terms::ReadError;
 
 #[derive(Debug)]
@@ -26,6 +27,10 @@ pub enum FileError {
         file: String,
         error: io::Error,
     },
+    NotDeleted {
+        file: String,
+        error: io::Error,
+    },
     Refused(ReadError),
 }
 
@@ -34,6 +39,7 @@ impl fmt::Display for FileError {
         match self {
             Self::Unreadable { file, error } => write!(f, "{file} could not be read: {error}"),
             Self::NotWritten { file, error } => write!(f, "{file} could not be written: {error}"),
+            Self::NotDeleted { file, error } => write!(f, "{file} could not be deleted: {error}"),
             Self::Refused(error) => error.fmt(f),
         }
     }
@@ -123,6 +129,20 @@ fn names(root: &Path, folder: &str) -> Result<Vec<String>, FileError> {
     Ok(names)
 }
 
+/// When a file was last written and how long it is, so that a new report is not mistaken for an
+/// old one. `None` when it does not exist.
+pub fn written(root: &Path, file: &str) -> Result<Option<(SystemTime, u64)>, FileError> {
+    let unreadable = |error| FileError::Unreadable {
+        file: file.to_owned(),
+        error,
+    };
+    match fs::metadata(root.join(file)) {
+        Ok(data) => Ok(Some((data.modified().map_err(unreadable)?, data.len()))),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(unreadable(error)),
+    }
+}
+
 /// `None` when the repository has no plan yet.
 pub fn plan(root: &Path) -> Result<Option<Plan>, FileError> {
     text(root, PLAN)?
@@ -141,6 +161,11 @@ pub fn tasks(root: &Path, epic: &Epic) -> Result<Option<Vec<Task>>, FileError> {
 /// From the root of the repository.
 pub fn tasks_file(epic: &Epic) -> String {
     format!("{}/tasks.md", epic_folder(epic))
+}
+
+/// From the root of the repository.
+pub fn proof_file(epic: &Epic, task: TaskId) -> String {
+    format!("{}/proofs/{task}.md", epic_folder(epic))
 }
 
 pub fn epic_folder(epic: &Epic) -> String {
@@ -178,6 +203,14 @@ pub fn change(root: &Path, file: &str, text: &str) -> Result<(), FileError> {
     let mut written = WrittenFiles::default();
     let result = written.change(root, file, text);
     result.map_err(|error| not_written(file, error))
+}
+
+/// Writes a file, whether it exists or not.
+pub fn put(root: &Path, file: &str, text: &str) -> Result<(), FileError> {
+    if create(root, file, text)? {
+        return Ok(());
+    }
+    change(root, file, text)
 }
 
 fn not_written(file: &str, error: io::Error) -> FileError {

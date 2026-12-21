@@ -16,7 +16,15 @@ pub struct Task {
     pub line: usize,
     pub name: String,
     pub status: Status,
+    /// Empty until the task starts.
+    pub branch: String,
     pub depends: Vec<TaskId>,
+    /// What a blocked task waits for.
+    pub blocked: Option<String>,
+    /// What the lines `Goal:`, `Out of scope:` and `Documents:` say.
+    pub goal: String,
+    pub scope: String,
+    pub documents: String,
     /// In the order of the file.
     pub criteria: Vec<Criterion>,
 }
@@ -75,6 +83,26 @@ pub fn read(file: &str, epic: EpicId, text: &str) -> Result<Vec<Task>, ReadError
     }
 }
 
+/// A new `tasks.md` without a task. It passes no check.
+pub fn frame(epic: EpicId, title: &str) -> String {
+    format!(
+        "# {title}: tasks
+
+<!-- One part like this for each task. A task takes about a day at most. A criterion that only a
+functional or screen test of the whole epic can prove is written {epic}-T01-C2 [epic]: ..., and one
+that no test can prove {epic}-T01-C3 [manual]: ...
+
+    ## T01 name
+    status: planned | issue: | branch: | pr: | depends: none
+    Goal: what is there when the task is done
+    - [ ] {epic}-T01-C1: what is true then
+    Out of scope: what is left out
+    Documents: what the task changes in them, or none
+-->
+"
+    )
+}
+
 /// Reads as much as possible and gives every mistake: broken lines, and parts that are missing.
 pub fn read_all(epic: EpicId, text: &str) -> (Vec<Task>, Vec<Mistake>) {
     let mut reading = Reader::read(epic, text);
@@ -113,6 +141,44 @@ const FIELDS: [(&str, &str); 3] = [
     ("Out of scope:", "limits"),
     ("Documents:", "documents"),
 ];
+
+/// The line of a blocked task that says why, under its status line.
+const BLOCKED: &str = "Blocked:";
+
+/// The text with the reason why the task whose heading is in line `heading` waits, or without
+/// one.
+pub fn with_reason(text: &str, heading: usize, reason: Option<&str>) -> String {
+    let mut lines: Vec<_> = text.split_inclusive('\n').map(str::to_owned).collect();
+    // Below the heading and the status line.
+    let below = (heading + 1).min(lines.len());
+    let length = lines[below..]
+        .iter()
+        .take_while(|line| !is_task_heading(line));
+    let end = below + length.count();
+    if let Some(old) = (below..end).find(|at| lines[*at].starts_with(BLOCKED)) {
+        lines.remove(old);
+    }
+    if let Some(reason) = reason {
+        let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        lines.insert(below, format!("{BLOCKED} {reason}{end}"));
+    }
+    lines.concat()
+}
+
+/// The text with the criterion in each of `lines` ticked or not.
+pub fn with_ticks(text: &str, lines: &[usize], ticked: bool) -> String {
+    let (before, after) = match ticked {
+        true => ("- [ ] ", "- [x] "),
+        false => ("- [x] ", "- [ ] "),
+    };
+    let numbered = (1..).zip(text.split_inclusive('\n'));
+    numbered
+        .map(|(number, line)| match line.strip_prefix(before) {
+            Some(rest) if lines.contains(&number) => format!("{after}{rest}"),
+            _ => line.to_owned(),
+        })
+        .collect()
+}
 
 impl Reader {
     fn read(epic: EpicId, text: &str) -> Self {
@@ -164,9 +230,9 @@ impl Reader {
             }
         };
         let has_status = status.is_ok();
-        let (status, depends) = status.unwrap_or_else(|mistake| {
+        let (status, branch, depends) = status.unwrap_or_else(|mistake| {
             self.broken.push(mistake);
-            (Status::Planned, Vec::new())
+            (Status::Planned, String::new(), Vec::new())
         });
         if let Some(id) = id {
             self.tasks.push(Task {
@@ -174,7 +240,12 @@ impl Reader {
                 line: number,
                 name,
                 status,
+                branch,
                 depends,
+                blocked: None,
+                goal: String::new(),
+                scope: String::new(),
+                documents: String::new(),
                 criteria: Vec::new(),
             });
         }
@@ -228,8 +299,23 @@ impl Reader {
                     Err(message) => self.broken.push((number, message)),
                 }
             }
+        } else if let Some(reason) = line.strip_prefix(BLOCKED) {
+            let task = self.tasks.last_mut();
+            if let Some(task) = task.filter(|task| Some(task.id) == open.id) {
+                task.blocked = Some(reason.trim().to_owned());
+            }
         } else if let Some((index, text)) = field(line) {
             open.has_field[index] |= !text.trim().is_empty();
+            let task = self.tasks.last_mut();
+            if let Some(task) = task.filter(|task| Some(task.id) == open.id) {
+                let place = [&mut task.goal, &mut task.scope, &mut task.documents];
+                // In the order of `FIELDS`.
+                for (at, place) in place.into_iter().enumerate() {
+                    if at == index {
+                        text.trim().clone_into(place);
+                    }
+                }
+            }
         } else if !line.trim().is_empty() && (open.has_status || !line.starts_with("status:")) {
             let message = format!("line not understood: '{line}'");
             self.broken.push((number, message));
@@ -266,7 +352,7 @@ fn task_heading(line: &str) -> Result<(TaskId, String), String> {
 }
 
 /// Reads `status: planned | issue: | branch: | pr: | depends: T01, T02`.
-fn status_line(line: &str) -> Result<(Status, Vec<TaskId>), String> {
+fn status_line(line: &str) -> Result<(Status, String, Vec<TaskId>), String> {
     let mut parts = line.split('|');
     let mut values = [""; 5];
     for (value, key) in values
@@ -282,7 +368,7 @@ fn status_line(line: &str) -> Result<(Status, Vec<TaskId>), String> {
     if parts.next().is_some() {
         return Err(not_a_status_line(line));
     }
-    let [status, _, _, _, depends] = values;
+    let [status, _, branch, _, depends] = values;
     let status = status.parse()?;
     if status == Status::Accepted {
         return Err("a task is never 'accepted'; only an epic is".to_owned());
@@ -294,7 +380,7 @@ fn status_line(line: &str) -> Result<(Status, Vec<TaskId>), String> {
             .map(|id| id.trim().parse())
             .collect::<Result<_, _>>()?,
     };
-    Ok((status, depends))
+    Ok((status, branch.to_owned(), depends))
 }
 
 fn not_a_status_line(line: &str) -> String {
@@ -386,6 +472,27 @@ status: planned | issue: | branch: | pr: | depends: T01, T02
         let text = TASKS.replacen(from, to, 1);
         assert_ne!(text, TASKS, "{from}");
         read("tasks.md", epic(), &text).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn e05_t05_c3_the_reason_of_a_blocked_task_is_written_and_removed() {
+        let epic = "E03".parse().unwrap();
+        for end in ["\n", "\r\n"] {
+            let task = |id| {
+                format!(
+                    "## {id} a\nstatus: blocked | issue: | branch: | pr: | depends: none\nGoal: b\n"
+                )
+            };
+            let text = (task("T01") + &task("T02")).replace('\n', end);
+            let with = with_reason(&text, 4, Some("the key"));
+            let tasks = read("tasks.md", epic, &with).unwrap();
+            let reasons: Vec<_> = tasks.iter().map(|task| task.blocked.as_deref()).collect();
+            assert_eq!(reasons, [None, Some("the key")]);
+            let other = with_reason(&with, 4, Some("the bank"));
+            assert_eq!(other, with.replace("the key", "the bank"));
+            assert_eq!(with_reason(&other, 1, None), other);
+            assert_eq!(with_reason(&other, 4, None), text);
+        }
     }
 
     #[test]

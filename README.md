@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check`, `devflow epic update`, `devflow task start`, `block`, `unblock`, `verify`, `review`, `finish`, `clean` and `next`, and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -74,7 +74,7 @@ A project that has devflow or a plan in `docs/plan/plan.md` already is refused. 
 
 The git hooks lie in `.git/hooks`, so they work on every branch and in every worktree. git brings no hooks with a clone: the first devflow command there, such as `devflow status`, switches them on, and until then nothing is checked. A hook that your project has already stays as it is, and so does a folder that `core.hooksPath` names. devflow tells you about them and shows the lines to add, with which your hook calls devflow first and then goes on. To give an install up, delete its branch and the hooks `pre-commit`, `commit-msg` and `pre-push` in `.git/hooks`.
 
-`devflow status` shows where the project stands: the branch, the releases with their epics, and the tasks of the open epic. It works from any folder of the repository and changes nothing. It reads the plan from `docs/plan/plan.md` and the tasks from `docs/plan/<epic>/tasks.md`; a line it does not understand is reported with file and line.
+`devflow status` shows where the project stands: the branch, the releases with their epics, and the tasks of the open epic. `Code` is the fingerprint of the last commit: it stays the same until the code changes, and changes under `docs/`, in `AGENTS.md` or in `CLAUDE.md` do not count. Changes of the code that are not committed yet are named below it. A task that is `verified` is shown as `in_progress` again when the code of its branch is no longer the code of its proof. The command works from any folder of the repository and changes nothing. It reads the plan from `docs/plan/plan.md` and the tasks from `docs/plan/<epic>/tasks.md`; a line it does not understand is reported with file and line.
 
 ```
 Repository: /home/me/shop
@@ -116,11 +116,39 @@ An approved plan changes only with a record. Change `docs/plan/plan.md` on a `do
 
 A document that is not written yet is no mistake; the command says so and goes on. When you have approved a plan without mistakes, the agent records it with `devflow plan check --approved`.
 
-`devflow epic check` does the same for the open epic, in its folder `docs/plan/<epic>/`:
+`devflow epic start E03` opens an epic. The plan on `develop` must be approved, every epic it depends on completed there, and no other epic open. It makes the branch `epic/E03-<name>` from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. When you have approved the tasks and their criteria, `devflow epic start --approved` records it in `epic.md` as `Status: accepted (<date>)` and makes the plan of the epic the first commit on its branch. It is refused while `devflow epic check` finds a mistake. The git hooks check this commit too: an agent adds the name of its model, `devflow epic start --approved AI-<vendor>-<model>`, and reads the changes with `devflow secrets review` when the hook asks for it.
+
+`devflow epic check` looks for mistakes in the open epic, in its folder `docs/plan/<epic>/`:
 
 - an `epic.md` without `Goal:`, `Out of scope:` or a point under `## Epic criteria`, and a heading or a folder with another name than the plan gives the epic
 - a task without `Goal:`, `Out of scope:`, `Documents:` (`none` when it changes none) or a criterion, and a criterion that belongs to another task
 - an ID that is used twice, a dependency on a task that is not in the epic, and tasks that wait for each other
+- a criterion of a started task that is not as you approved it: changed, removed, added, or with another mark (`[epic]`, `[manual]`)
+- a started task that you never approved, and a cancelled one without a reason
+
+`devflow epic update` is the way to change the tasks of an open epic. The agent changes `tasks.md`, and the command shows what differs from the tasks you approved, which proofs drop, and which tasks wait. When you approve it, `devflow epic update --approved <reason>` writes the date, the tasks and the reason under `## Change log` in `epic.md`. A changed criterion loses its tick and its row in the proof; the others keep theirs, and the task is verified again. `devflow epic update --cancel E03-T04 --approved <reason>` cancels a task, on the branch of the epic. A completed or cancelled task does not change any more.
+
+`devflow task start E03-T02` opens a task: its branch `feature/E03-T02-<name>` from the branch of the epic, and its status `in_progress`. The tasks of the epic must be approved, no other task open, and every task it depends on completed. From then on its criteria are locked. When it cannot go on, `devflow task block <reason>` sets it to `blocked` and writes the reason under its status; `devflow task unblock` takes both back. A blocked task still counts as the open one.
+
+`devflow task verify` checks the task of this branch when its code is committed. It runs the checks `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`, and writes the proof `docs/plan/<epic>/proofs/T02.md`: for each criterion the tests that carry its ID and their result, and the fingerprint of the code. Criteria marked `[epic]` or `[manual]` stay open there. Only when every check and every other criterion is green are the criteria ticked and the task `verified`; otherwise the command names what is red or empty and the task stays `in_progress`. When the code changes while it runs, nothing is written.
+
+A review of the task is optional. `devflow task review` shows the agent what to read and against what. `devflow task review clean` records that nothing was found, and `devflow task review finding open|fixed|debt <what>` records a finding. Both go as a note into the proof, with the fingerprint of the code that was read; when the code changes, the note says that it is outdated. A finding ends as `fixed` or as a `debt`, which is also written into `docs/plan/debts.md`. A project that wants a review for every task says so in `.devflow/config.yml`:
+
+```yaml
+values:
+  task_review: required
+```
+
+`devflow task finish` merges the task into the branch of its epic. It trusts neither the hooks nor the status and looks again: the proof is there, was written by devflow on this computer, and is for exactly this code; every criterion is green; the branch has the newest state of the epic; no secret came in; and every document that the task names under `Documents:` is changed, or says why not: `README (no change: the command stays)`. The `[manual]` criteria are asked in the terminal, and only you can answer them: a command of the agent is refused. Then the whole task becomes one commit on the branch of the epic, and a second commit writes the status and the merge down. When a step fails, both branches stay as they were. Pull requests are not opened yet; push the branch of the epic yourself.
+
+`devflow task clean` removes what the finished tasks of the open epic left: their branches, here and on the remote, and the temporary paths that `.devflow/config.yml` names. It lists them first and then deletes them. A branch with commits that are not merged is kept and named; so is a path that leads out of the project or holds files that are in git. No new task starts before this list is empty.
+
+```yaml
+temporary:
+  - tmp/
+```
+
+`devflow task next` names what comes next: the open task, the cleanup, the first task that waits for no other one, or that the epic is ready to close. `devflow status` ends with the same line.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 
@@ -141,6 +169,15 @@ not_applicable:
 ```
 
 `setup` is optional and runs first. The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage` and `dependency_scan`. The file takes plain values only; a command that needs quotes goes into a script.
+
+A test proves a criterion when it carries its ID in its name, for example `e03_t02_c1_refuses_an_invalid_card` or `E03-T02-C1: refuses an invalid card`. The criterion is green when all these tests passed, red when one failed, and empty when none ran; a skipped test counts as not run. The command `tests` either prints the output of `cargo test`, or writes a JUnit XML report to the path that `results` names:
+
+```yaml
+results:
+  tests: reports/junit.xml
+```
+
+A report that breaks off is refused, and so is one that the command did not write anew.
 
 `devflow hook <name>` is what the git hooks of a project call. They stop a commit in the wrong place:
 
@@ -165,12 +202,14 @@ Before a push the name of the branch on the remote decides:
 | Branch | What a push needs |
 |---|---|
 | `main`, `develop`, `gh-pages` | Refused, also a forced one and a deletion. Only the first push, which creates the branch on the remote, is accepted, without any check. |
-| `feature/`, `hotfix/` | The secret scan, and `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`. They see the pushed commit, not the files in your folder. They do not run again when only documents changed since the last push. |
+| `feature/`, `hotfix/` | The secret scan, and `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`. They see the pushed commit, not the files in your folder. They do not run again when only documents changed since the last push, nor when the commit holds a proof of its task that is green for exactly this code (see below). |
 | `docs/` | The secret scan, and `devflow plan check` on the files of the pushed commit. |
 | `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
 | Any other name | Refused, with the command that renames the branch. |
 
 The scan reads every new commit, not only the last one: a secret that a later commit took out is still in the history. A tag is scanned the same way, because it brings its commits along. The deletion of other branches and of tags passes.
+
+A push of a task branch does not repeat what is proven. When the pushed commit holds `proofs/T0X.md` of its task, and the task is `verified`, the checks are not run again and the output says so. The proof counts only when its fingerprint is that of the pushed code, devflow wrote it on this computer (the seal in `.git/devflow/proofs`), every check in it passed, and every criterion has its row: green for a test, open for `[epic]` and `[manual]`. A criterion that a later `devflow epic update` brought in has no row yet, so the checks run. Without such a proof, or with one for other code or changed by hand, they run as before.
 
 git runs no commit hook for `git revert`, `git cherry-pick`, a rebase and a merge that only moves the branch forward. The push still checks what they made.
 
