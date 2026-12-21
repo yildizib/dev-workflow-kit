@@ -14,16 +14,17 @@ import json, os, sys
 
 SETTINGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude", "settings.json")
 GRANTS = {
-    "issue-open": ("open issues", ["Bash(gh issue create:*)"]),
-    "pr-open": ("open pull requests into develop", ["Bash(gh pr create:*)"]),
+    "issue-open": ("open issues", ["Bash(gh issue create:*)", "Bash(glab issue create:*)"]),
+    "pr-open": ("open pull requests into develop", ["Bash(gh pr create:*)", "Bash(glab mr create:*)"]),
     "pr-merge": ("merge pull requests into develop", ["Bash(gh pr merge:*)"]),
     "issue-close": ("close issues whose PR is merged", ["Bash(gh issue close:*)"]),
     "push": ("push one feature branch to origin (no force, delete, tag or second ref)", ["Bash(git push:*)"]),
     "pr-close": ("close pull requests that this session opened", ["Bash(gh pr close:*)"]),
     "pr-edit": ("edit the title or text of, and comment on, pull requests that this session opened",
-                ["Bash(gh pr edit:*)", "Bash(gh pr comment:*)"]),
+                ["Bash(gh pr edit:*)", "Bash(gh pr comment:*)", "Bash(glab mr update:*)", "Bash(glab mr note:*)"]),
     "issue-edit": ("edit the title or text of, and comment on, issues that this session opened",
-                   ["Bash(gh issue edit:*)", "Bash(gh issue comment:*)"]),
+                   ["Bash(gh issue edit:*)", "Bash(gh issue comment:*)", "Bash(glab issue update:*)",
+                    "Bash(glab issue note:*)"]),
     "cleanup": ("delete what .devflow/scripts/cleanup.sh listed (merged branches, finished QA worktrees, TEMP_PATHS, "
                 "TEMP_DOCKER_IMAGES)",
                 ["Bash(.devflow/scripts/cleanup.sh --apply:*)", "Bash(./.devflow/scripts/cleanup.sh --apply:*)",
