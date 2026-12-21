@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title data-i="meta.title">devflow: done means proven</title>
+<meta name="description" content="devflow is a workflow tool for solo developers who build with an AI coding agent. Scripts and git hooks check every step from idea to release.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#14233a; --ink-soft:#44546b; --paper:#f3f6fa; --sheet:#ffffff; --line:#d5dde8;
+  --pass:#1f8a5b; --ask:#b97a06; --block:#c2412d; --cobalt:#2b5bd7;
+  --display:"Bricolage Grotesque",system-ui,sans-serif; --body:"Atkinson Hyperlegible",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 var(--body)}
+a{color:var(--cobalt)}
+a:focus-visible,button:focus-visible{outline:3px solid var(--ask);outline-offset:3px;border-radius:4px}
+h1,h2,h3{font-family:var(--display);line-height:1.08;margin:0;letter-spacing:-.015em}
+h1{font-size:clamp(2.5rem,6.4vw,4.75rem);font-weight:700}
+h2{font-size:clamp(1.75rem,3.4vw,2.5rem);font-weight:700}
+h3{font-size:1.25rem;font-weight:700}
+p{margin:0;max-width:62ch}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+
+.top{position:sticky;top:0;z-index:10;background:var(--ink);color:#fff;border-bottom:1px solid rgba(255,255,255,.14)}
+.top .wrap{display:flex;align-items:center;gap:28px;height:60px}
+.brand{font:700 1.3rem var(--display);color:#fff;text-decoration:none;letter-spacing:-.02em}
+.menu{display:flex;gap:22px;margin-right:auto;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.menu a,.out a{color:#c9d4e3;text-decoration:none;font-size:.98rem}
+.menu a:hover,.out a:hover{color:#fff}
+.out{display:flex;gap:18px;align-items:center}
+.lang{font:700 .9rem var(--body);color:#fff;background:transparent;border:1.5px solid rgba(255,255,255,.45);border-radius:999px;padding:5px 11px;cursor:pointer}
+.lang:hover{border-color:#fff}
+.out .gh{color:var(--ink);background:#fff;padding:7px 14px;border-radius:999px;font-weight:700}
+.out .gh:hover{color:var(--ink);background:#dfe7f2}
+
+.hero{background:var(--ink);color:#fff;padding:72px 0 0}
+.hero p{color:#c9d4e3;font-size:1.25rem;margin-top:22px;max-width:54ch}
+.cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:30px}
+.btn{display:inline-block;padding:12px 20px;border-radius:999px;font-weight:700;text-decoration:none}
+.btn.solid{background:var(--pass);color:#fff}
+.btn.solid:hover{background:#17724a}
+.btn.ghost{color:#fff;border:1.5px solid rgba(255,255,255,.45)}
+.btn.ghost:hover{border-color:#fff}
+.track{margin-top:44px;overflow-x:auto}
+.track svg{display:block;min-width:760px;width:100%;height:auto}
+.lane{stroke:rgba(255,255,255,.16);stroke-width:2;stroke-dasharray:3 7}
+.lane-name{fill:#8fa1ba;font:400 15px var(--body)}
+.route{fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;stroke-dasharray:1200;stroke-dashoffset:1200;animation:draw 3.2s .3s ease-in-out forwards}
+.commit{fill:var(--ink);stroke:#fff;stroke-width:3}
+.gate circle{fill:var(--ink);stroke:#8fa1ba;stroke-width:3;animation:pass .5s forwards}
+.gate path{fill:none;stroke:#fff;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;opacity:0;animation:show .4s forwards}
+.g1 circle,.g1 path{animation-delay:1.2s}.g2 circle,.g2 path{animation-delay:2.1s}.g3 circle,.g3 path{animation-delay:2.9s}
+.gate-name{fill:#fff;font:700 17px var(--display)}
+.gate-note{fill:#8fa1ba;font:400 14px var(--body)}
+.you rect{fill:var(--ask)}
+.you text{fill:#fff;font:700 13px var(--body)}
+.you line{stroke:var(--ask);stroke-width:2}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes pass{to{fill:var(--pass);stroke:var(--pass)}}
+@keyframes show{to{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  .token,.rail-done,.st circle{transition:none}
+  html{scroll-behavior:auto}
+  .route{animation:none;stroke-dashoffset:0}
+  .gate circle{animation:none;fill:var(--pass);stroke:var(--pass)}
+  .gate path{animation:none;opacity:1}
+}
+
+.band{padding:84px 0}
+.band + .band{border-top:1px solid var(--line)}
+.band.sheet{background:var(--sheet)}
+.band.status h2 + p{color:#c9d4e3}
+
+.player{margin-top:40px;background:var(--ink);color:#fff;border-radius:18px;padding:28px 28px 22px}
+.player svg{display:block;width:100%;height:auto;min-width:680px}
+.stage{overflow-x:auto}
+.rail{stroke:rgba(255,255,255,.2);stroke-width:4}
+.rail-done{stroke:var(--pass);stroke-width:4;transition:all .9s ease-in-out}
+.st circle{fill:var(--ink);stroke:#8fa1ba;stroke-width:3;transition:fill .4s,stroke .4s}
+.st text{fill:#8fa1ba;font:400 15px var(--body);transition:fill .4s}
+.st.done circle{fill:var(--pass);stroke:var(--pass)}
+.st.on circle{fill:#fff;stroke:#fff}
+.st.on text{fill:#fff;font-weight:700}
+.st .tick{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .4s}
+.st.done .tick{opacity:1}
+.pin{fill:var(--ask)}
+.token{fill:var(--ask);transition:transform .9s ease-in-out}
+.say{display:grid;grid-template-columns:1fr auto;gap:8px 24px;align-items:start;margin-top:8px;min-height:150px}
+.say h3{font-size:1.6rem}
+.say p{color:#c9d4e3;margin-top:8px}
+.who{font-size:.9rem;font-weight:700;padding:4px 12px;border-radius:999px;white-space:nowrap}
+.who.you{background:var(--ask);color:#fff}.who.agent{background:#fff;color:var(--ink)}
+.ctrl{display:flex;align-items:center;gap:12px;margin-top:14px}
+.ctrl button{font:700 1rem var(--body);cursor:pointer;border-radius:999px;border:1.5px solid rgba(255,255,255,.45);background:transparent;color:#fff;height:42px;min-width:42px;padding:0 12px}
+.ctrl button:hover{border-color:#fff}
+.ctrl .play{background:var(--pass);border-color:var(--pass);padding:0 20px}
+.prog{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:#fff}
+.count{color:#8fa1ba;font-size:.95rem;min-width:3.2em;text-align:right}
+.band h2 + p{margin-top:16px;color:var(--ink-soft);font-size:1.15rem}
+
+.roles{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:44px;border:1.5px solid var(--ink);border-radius:14px;overflow:hidden;background:var(--sheet)}
+.roles div{padding:26px 24px}
+.roles div + div{border-left:1.5px solid var(--ink)}
+.roles svg{width:56px;height:56px;display:block;margin-bottom:14px}
+.roles p{color:var(--ink-soft);margin-top:6px;font-size:1rem}
+
+.pairs{margin-top:40px;display:grid;gap:0}
+.pair{display:grid;grid-template-columns:1fr 44px 1fr;align-items:center;padding:18px 0;border-top:1px solid var(--line)}
+.pair:last-child{border-bottom:1px solid var(--line)}
+.pair .before{color:var(--ink-soft)}
+.pair .after{font-weight:700}
+.pair svg{width:28px;height:28px;justify-self:center}
+
+.steps{list-style:none;margin:44px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding:54px 18px 0 0}
+.steps li::before{content:counter(s);position:absolute;top:0;left:0;width:38px;height:38px;border-radius:50%;background:var(--ink);color:#fff;font:700 1.05rem/38px var(--display);text-align:center}
+.steps li::after{content:"";position:absolute;top:18px;left:38px;right:0;height:2px;background:var(--ink)}
+.steps li:last-child::after{display:none}
+.steps p{color:var(--ink-soft);font-size:.98rem;margin-top:6px}
+.steps .yours{display:inline-block;margin-top:10px;padding:2px 10px;border-radius:999px;background:#fbefd3;color:#7a5200;font-size:.88rem;font-weight:700}
+
+.levels{margin-top:44px;display:grid;gap:12px}
+.level{display:grid;grid-template-columns:150px 1fr;gap:20px;align-items:center}
+.level b{font-family:var(--display);font-size:1.15rem}
+.level small{display:block;color:var(--ink-soft);font-size:.92rem}
+.bar{height:54px;border-radius:10px;background:var(--ink);color:#fff;display:flex;align-items:center;padding:0 16px;font-size:.98rem;min-width:0}
+.l1 .bar{width:26%;background:#7d8ea6}.l2 .bar{width:50%;background:#4d6384}.l3 .bar{width:76%;background:#2c4468}.l4 .bar{width:100%}
+
+.signals{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:44px}
+.signal{padding-left:22px;border-left:6px solid var(--line)}
+.signal.go{border-color:var(--pass)}.signal.ask{border-color:var(--ask)}.signal.stop{border-color:var(--block)}
+.signal p{color:var(--ink-soft);margin-top:6px;font-size:1rem}
+
+.status{background:var(--ink);color:#fff}
+.status p{color:#c9d4e3}
+.status a{color:#fff}
+.status .cta{margin-top:26px}
+.sponsor{padding:48px 0}
+.sponsor h2{font-size:1.25rem}
+.sponsor .sp-name{display:block;margin-top:14px;font:700 1.9rem var(--display);color:var(--ink);text-decoration:none;letter-spacing:-.02em}
+.sponsor .sp-name:hover{color:var(--cobalt)}
+.sponsor p{color:var(--ink-soft)}
+footer{background:var(--ink);color:#8fa1ba;padding:26px 0 40px;font-size:.95rem;border-top:1px solid rgba(255,255,255,.14)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px}
+footer a{color:#c9d4e3}
+
+@media (max-width:860px){
+  .menu{display:none}
+  .top .wrap{justify-content:space-between}
+  .hero{padding-top:48px}
+  .band{padding:60px 0}
+  .roles,.signals{grid-template-columns:1fr}
+  .roles div + div{border-left:0;border-top:1.5px solid var(--ink)}
+  .steps{grid-template-columns:1fr;gap:26px}
+  .steps li{padding:0 0 0 56px}
+  .steps li::after{top:38px;bottom:-26px;left:18px;right:auto;width:2px;height:auto}
+  .pair{grid-template-columns:1fr;gap:6px}
+  .pair svg{display:none}
+  .player{padding:20px 16px}
+  .say{grid-template-columns:1fr;min-height:210px}
+  .who{justify-self:start}
+  .level{grid-template-columns:1fr;gap:6px}
+  .l1 .bar,.l2 .bar,.l3 .bar{width:100%}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#top">devflow</a>
+    <nav class="menu" aria-label="Sections">
+      <a href="#what" data-i="nav.what">What it is</a>
+      <a href="#why" data-i="nav.why">Why it exists</a>
+      <a href="#tour" data-i="nav.tour">The flow</a>
+      <a href="#how" data-i="nav.how">How it works</a>
+      <a href="#quality" data-i="nav.quality">Quality levels</a>
+      <a href="#rights" data-i="nav.rights">Rights</a>
+      <a href="#status" data-i="nav.status">Status</a>
+    </nav>
+    <div class="out">
+      <button class="lang" type="button" id="lang" aria-label="Türkçe">TR</button>
+      <a class="gh" href="https://github.com/yildizib/dev-workflow-kit">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="wrap">
+    <h1 data-i="hero.h">Done means proven,<br>not said.</h1>
+    <p data-i="hero.p">devflow takes a solo developer and an AI coding agent from an idea to a released product. Every step opens only when a script has the proof for the one before it.</p>
+    <div class="cta">
+      <a class="btn solid" href="https://github.com/yildizib/dev-workflow-kit/blob/develop/docs/devflow-product-plan.md" data-i="cta.design">Read the design</a>
+      <a class="btn ghost" href="#tour" data-i="cta.watch">Watch the flow</a>
+    </div>
+    <div class="track">
+      <svg viewBox="0 0 1000 360" role="img" aria-labelledby="trackTitle trackDesc">
+        <title id="trackTitle" data-i="tr.title">The path of a change</title>
+        <desc id="trackDesc" data-i="tr.desc">Commits on a task branch pass a light QA gate into the epic branch, the epic passes a medium QA gate into develop, and the release passes a full QA gate into main. The developer decides at three points: approving the tasks, accepting the demo and shipping.</desc>
+        <g class="lane"><line x1="120" y1="70" x2="970" y2="70"/><line x1="120" y1="150" x2="970" y2="150"/><line x1="120" y1="230" x2="970" y2="230"/><line x1="120" y1="310" x2="970" y2="310"/></g>
+        <g class="lane-name"><text x="20" y="75" data-i="tr.task">task</text><text x="20" y="155" data-i="tr.epic">epic</text><text x="20" y="235" data-i="tr.develop">develop</text><text x="20" y="315" data-i="tr.main">main</text></g>
+        <path class="route" d="M140 70 H330 C370 70 370 150 410 150 H600 C640 150 640 230 680 230 H800 C840 230 840 310 880 310 H950"/>
+        <g class="commit"><circle cx="170" cy="70" r="8"/><circle cx="225" cy="70" r="8"/><circle cx="280" cy="70" r="8"/></g>
+        <g class="you"><line x1="470" y1="150" x2="470" y2="120"/><rect x="390" y="94" width="160" height="26" rx="13"/><text x="470" y="112" text-anchor="middle" data-i="tr.y1">you approve tasks</text></g>
+        <g class="you"><line x1="540" y1="150" x2="540" y2="184"/><rect x="455" y="184" width="170" height="26" rx="13"/><text x="540" y="202" text-anchor="middle" data-i="tr.y2">you accept the demo</text></g>
+        <g class="you"><line x1="770" y1="230" x2="770" y2="200"/><rect x="715" y="174" width="110" height="26" rx="13"/><text x="770" y="192" text-anchor="middle" data-i="tr.y3">you ship</text></g>
+        <g class="gate g1"><circle cx="370" cy="110" r="20"/><path d="M361 110l6 7 12-14"/></g>
+        <g class="gate g2"><circle cx="640" cy="190" r="20"/><path d="M631 190l6 7 12-14"/></g>
+        <g class="gate g3"><circle cx="840" cy="270" r="20"/><path d="M831 270l6 7 12-14"/></g>
+        <text class="gate-name" x="300" y="40" text-anchor="middle" data-i="tr.g1">light QA</text><text class="gate-note" x="300" y="20" text-anchor="middle" data-i="tr.g1n">every task, minutes</text>
+        <text class="gate-name" x="700" y="150" data-i="tr.g2">medium QA</text><text class="gate-note" x="700" y="130" data-i="tr.g2n">once per epic</text>
+        <text class="gate-name" x="812" y="272" text-anchor="end" data-i="tr.g3">full QA</text><text class="gate-note" x="812" y="252" text-anchor="end" data-i="tr.g3n">once per release</text>
+        <g><circle cx="950" cy="310" r="9" fill="#fff"/><text x="950" y="344" text-anchor="middle" class="gate-note">v1.0</text></g>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section class="band sheet" id="what">
+  <div class="wrap">
+    <h2 data-i="what.h">What it is</h2>
+    <p data-i="what.p">A workflow tool that lives in your repository. The plan is Markdown, the rules are git hooks, and the checks are your own build, lint and test commands.</p>
+    <div class="roles">
+      <div>
+        <svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="20" r="10" fill="none" stroke="#14233a" stroke-width="3"/><path d="M8 50c2-12 10-17 20-17s18 5 20 17" fill="none" stroke="#14233a" stroke-width="3" stroke-linecap="round"/></svg>
+        <h3 data-i="r1.h">You decide</h3>
+        <p data-i="r1.p">The product, the plan, the tasks of an epic, the demo and the release. Nothing else needs you.</p>
+      </div>
+      <div>
+        <svg viewBox="0 0 56 56" aria-hidden="true"><rect x="8" y="14" width="40" height="30" rx="6" fill="none" stroke="#14233a" stroke-width="3"/><path d="M18 26l6 5-6 5M30 36h9" fill="none" stroke="#14233a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3 data-i="r2.h">The agent works</h3>
+        <p data-i="r2.p">It plans, codes, tests, reviews, opens and merges pull requests, and cleans up after itself.</p>
+      </div>
+      <div>
+        <svg viewBox="0 0 56 56" aria-hidden="true"><path d="M28 6l18 7v13c0 12-8 19-18 24-10-5-18-12-18-24V13z" fill="none" stroke="#1f8a5b" stroke-width="3" stroke-linejoin="round"/><path d="M19 28l7 7 12-14" fill="none" stroke="#1f8a5b" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h3 data-i="r3.h">Scripts prove</h3>
+        <p data-i="r3.p">Every acceptance criterion is linked to a test result. Only a script writes the proof.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="why">
+  <div class="wrap">
+    <h2 data-i="why.h">Why it exists</h2>
+    <p data-i="why.p">Working alone, you are the product owner, the architect, the reviewer and the release manager. The agent writes the code, and nobody else checks it.</p>
+    <div class="pairs">
+      <div class="pair"><span class="before" data-i="w1a">"Done" means the agent said so.</span><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h18M15 7l7 7-7 7" fill="none" stroke="#14233a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="after" data-i="w1b">Done means a test proved each criterion on this exact code.</span></div>
+      <div class="pair"><span class="before" data-i="w2a">Heavy tests on every change, or none at all.</span><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h18M15 7l7 7-7 7" fill="none" stroke="#14233a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="after" data-i="w2b">Light checks often, heavy checks rarely.</span></div>
+      <div class="pair"><span class="before" data-i="w3a">The plan drifts away from the code.</span><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h18M15 7l7 7-7 7" fill="none" stroke="#14233a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="after" data-i="w3b">Commands write the status, and it falls back when the proof no longer fits.</span></div>
+      <div class="pair"><span class="before" data-i="w4a">You are asked about every push and pull request.</span><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h18M15 7l7 7-7 7" fill="none" stroke="#14233a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="after" data-i="w4b">You grant a right once; the agent uses it only with proof.</span></div>
+      <div class="pair"><span class="before" data-i="w5a">A secret slips into a commit.</span><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h18M15 7l7 7-7 7" fill="none" stroke="#14233a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="after" data-i="w5b">Every commit is scanned, code and documents alike.</span></div>
+      <div class="pair"><span class="before" data-i="w6a">Each new session starts from zero.</span><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M4 14h18M15 7l7 7-7 7" fill="none" stroke="#14233a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="after" data-i="w6b">One file says what was done, what is left and the next step.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band sheet" id="tour">
+  <div class="wrap">
+    <h2 data-i="tour.h">The whole flow in a minute</h2>
+    <p data-i="tour.p">Press play and follow one idea from the first question to the released version.</p>
+    <div class="player" id="player">
+      <div class="stage">
+        <svg viewBox="0 0 1000 150" aria-hidden="true">
+          <line class="rail" x1="70" y1="70" x2="931" y2="70"/>
+          <line class="rail-done" id="done" x1="70" y1="70" x2="70" y2="70"/>
+          <g class="st" data-s="0"><path class="pin" d="M63 22h14l-7 12z"/><circle cx="70" cy="70" r="17"/><path class="tick" d="M62 70l5 6 11-12"/><text x="70" y="122" text-anchor="middle" data-i="s1.n">Idea</text></g>
+          <g class="st" data-s="1"><path class="pin" d="M186 22h14l-7 12z"/><circle cx="193" cy="70" r="17"/><path class="tick" d="M185 70l5 6 11-12"/><text x="193" y="122" text-anchor="middle" data-i="s2.n">Product</text></g>
+          <g class="st" data-s="2"><path class="pin" d="M309 22h14l-7 12z"/><circle cx="316" cy="70" r="17"/><path class="tick" d="M308 70l5 6 11-12"/><text x="316" y="122" text-anchor="middle" data-i="s3.n">Plan</text></g>
+          <g class="st" data-s="3"><path class="pin" d="M432 22h14l-7 12z"/><circle cx="439" cy="70" r="17"/><path class="tick" d="M431 70l5 6 11-12"/><text x="439" y="122" text-anchor="middle" data-i="s4.n">Epic</text></g>
+          <g class="st" data-s="4"><circle cx="562" cy="70" r="17"/><path class="tick" d="M554 70l5 6 11-12"/><text x="562" y="122" text-anchor="middle" data-i="s5.n">Tasks</text></g>
+          <g class="st" data-s="5"><path class="pin" d="M678 22h14l-7 12z"/><circle cx="685" cy="70" r="17"/><path class="tick" d="M677 70l5 6 11-12"/><text x="685" y="122" text-anchor="middle" data-i="s6.n">Epic close</text></g>
+          <g class="st" data-s="6"><path class="pin" d="M801 22h14l-7 12z"/><circle cx="808" cy="70" r="17"/><path class="tick" d="M800 70l5 6 11-12"/><text x="808" y="122" text-anchor="middle" data-i="s7.n">Release</text></g>
+          <g class="st" data-s="7"><circle cx="931" cy="70" r="17"/><path class="tick" d="M923 70l5 6 11-12"/><text x="931" y="122" text-anchor="middle" data-i="s8.n">After</text></g>
+          <circle class="token" id="token" cx="70" cy="70" r="8"/>
+        </svg>
+      </div>
+      <div class="say" aria-live="polite">
+        <div><h3 id="sayT" data-i="s1.t">You describe the idea</h3><p id="sayD" data-i="s1.d">The agent asks one question at a time: who uses it, what the first release must do, what is left out. It objects where the idea is too big for a first release.</p></div>
+        <span class="who you" id="sayW" data-i="who.you">You decide</span>
+      </div>
+      <div class="ctrl">
+        <button type="button" class="play" id="play" data-i="tour.play">Play</button>
+        <button type="button" id="prev" aria-label="Previous step">&#8249;</button>
+        <button type="button" id="next" aria-label="Next step">&#8250;</button>
+        <div class="prog"><i id="prog"></i></div>
+        <span class="count" id="count">1 / 8</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="how">
+  <div class="wrap">
+    <h2 data-i="how.h">How it works</h2>
+    <p data-i="how.p">Five stages, in order. You are needed where the yellow mark is; the rest runs on hooks and on the agent.</p>
+    <ol class="steps">
+      <li><h3 data-i="h1.h">Define</h3><p data-i="h1.p">The agent questions you about the idea and writes the product document.</p><span class="yours" data-i="y.approve">you approve</span></li>
+      <li><h3 data-i="h2.h">Plan</h3><p data-i="h2.p">Technical decisions, coding standards, then releases and epics.</p><span class="yours" data-i="y.approve">you approve</span></li>
+      <li><h3 data-i="h3.h">Build</h3><p data-i="h3.p">One epic at a time. Each task goes through commit, verify, push, pull request and cleanup.</p></li>
+      <li><h3 data-i="h4.h">Close the epic</h3><p data-i="h4.p">A review of the whole epic, then the medium QA in the background.</p><span class="yours" data-i="y.accept">you accept the demo</span></li>
+      <li><h3 data-i="h5.h">Release</h3><p data-i="h5.p">The full QA runs on the release branch before anything reaches main.</p><span class="yours" data-i="y.ship">you ship</span></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band sheet" id="quality">
+  <div class="wrap">
+    <h2 data-i="q.h">Quality levels</h2>
+    <p data-i="q.p">Checks grow with the size of the step, so quality does not cost you your day. A check that already has valid proof for the same code never runs twice.</p>
+    <div class="levels">
+      <div class="level l1"><div><b data-i="q1">Commit</b><small data-i="q1s">seconds</small></div><div class="bar" data-i="q1b">format, lint, secrets</div></div>
+      <div class="level l2"><div><b data-i="q2">Task</b><small data-i="q2s">light QA, minutes</small></div><div class="bar" data-i="q2b">build, affected tests, architecture rules</div></div>
+      <div class="level l3"><div><b data-i="q3">Epic</b><small data-i="q3s">medium QA, once</small></div><div class="bar" data-i="q3b">functional and screen tests, 80% coverage, dependency scan</div></div>
+      <div class="level l4"><div><b data-i="q4">Release</b><small data-i="q4s">full QA, once</small></div><div class="bar" data-i="q4b">every test of the whole product, before every merge into main</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="rights">
+  <div class="wrap">
+    <h2 data-i="rt.h">Rights</h2>
+    <p data-i="rt.p">What the agent may do without asking is decided by code, not by its judgment.</p>
+    <div class="signals">
+      <div class="signal go"><h3 data-i="rt1.h">Allowed</h3><p data-i="rt1.p">You granted the right and the proof is complete. The agent goes on without interrupting you.</p></div>
+      <div class="signal ask"><h3 data-i="rt2.h">Asked</h3><p data-i="rt2.p">The proof is complete, but you did not grant the right. A hook makes the agent ask first.</p></div>
+      <div class="signal stop"><h3 data-i="rt3.h">Blocked</h3><p data-i="rt3.p">The proof is missing, or the step is never allowed: a force push, a commit straight to main, a skipped hook.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band status" id="status">
+  <div class="wrap">
+    <h2 data-i="st.h">Status: design</h2>
+    <p data-i="st.p">devflow is being redesigned from scratch. The design is written down in full; nothing of it is built yet, so there is nothing to install today.</p>
+    <div class="cta">
+      <a class="btn solid" href="https://github.com/yildizib/dev-workflow-kit/blob/develop/docs/devflow-product-plan.md" data-i="cta.design">Read the design</a>
+      <a class="btn ghost" href="https://github.com/yildizib/dev-workflow-kit" data-i="cta.follow">Follow on GitHub</a>
+    </div>
+  </div>
+</section>
+<section class="band sheet sponsor" id="sponsor">
+  <div class="wrap">
+    <h2 data-i="sp.h">Sponsor</h2>
+    <p><a class="sp-name" href="https://ehost.com.tr" rel="sponsored noopener">eHost</a><span data-i="sp.p">Web hosting, WordPress hosting, VDS, domain registration and e-mail services from Türkiye.</span></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span data-i="ft">devflow, a workflow tool for solo developers.</span>
+    <a href="https://github.com/yildizib/dev-workflow-kit">GitHub</a>
+    <a href="https://yildizib.github.io" data-i="nav.blog">Blog</a>
+  </div>
+</footer>
+<script>
+(function(){
+  var TR={"sp.h":"Sponsor","sp.p":"Türkiye'den web hosting, WordPress hosting, VDS, alan adı tescili ve e-posta hizmetleri.","tr.title":"Bir değişikliğin yolu","tr.desc":"Görev branch'indeki commit'ler hafif QA kapısından geçip epic branch'ine girer, epic orta QA kapısından geçip develop'a girer, sürüm tam QA kapısından geçip main'e girer. Geliştirici üç noktada karar verir: görevleri onaylarken, demoyu kabul ederken ve yayınlarken.","meta.title":"devflow: bitti demek, kanıtlandı demek","nav.what":"Nedir","nav.why":"Neden var","nav.tour":"Akış","nav.how":"Nasıl çalışır","nav.quality":"Kalite seviyeleri","nav.rights":"Yetkiler","nav.status":"Durum","nav.blog":"Blog","hero.h":"Bitti demek,<br>kanıtlandı demek.","hero.p":"devflow, tek başına çalışan geliştiriciyi ve yapay zekâ kodlama ajanını fikirden yayınlanmış ürüne götürür. Her adım, ancak bir öncekinin kanıtı bir betiğin elindeyse açılır.","cta.design":"Tasarımı oku","cta.repo":"Depoya git","cta.watch":"Akışı izle","cta.follow":"GitHub'da takip et","tr.task":"görev","tr.epic":"epic","tr.develop":"develop","tr.main":"main","tr.y1":"görevleri onaylarsın","tr.y2":"demoyu kabul edersin","tr.y3":"yayınlarsın","tr.g1":"hafif QA","tr.g1n":"her görev, dakikalar","tr.g2":"orta QA","tr.g2n":"epic başına bir kez","tr.g3":"tam QA","tr.g3n":"sürüm başına bir kez","what.h":"Nedir","what.p":"Deponun içinde yaşayan bir iş akışı aracı. Plan Markdown dosyalarıdır, kurallar git hook'larıdır, kontroller ise senin kendi derleme, lint ve test komutlarındır.","r1.h":"Sen karar verirsin","r1.p":"Ürün, plan, epic'in görevleri, demo ve sürüm. Başka hiçbir şey seni beklemez.","r2.h":"Ajan çalışır","r2.p":"Planlar, kodlar, test eder, gözden geçirir, pull request açıp birleştirir ve arkasını temizler.","r3.h":"Betikler kanıtlar","r3.p":"Her kabul kriteri bir test sonucuna bağlanır. Kanıtı yalnızca betik yazar.","why.h":"Neden var","why.p":"Tek başına çalışırken ürün sahibi de, mimar da, gözden geçiren de, sürüm yöneticisi de sensin. Kodu ajan yazar ve onu başka kimse kontrol etmez.","w1a":"\"Bitti\", ajanın öyle demesidir.","w1b":"Bitti, her kriteri tam bu kod üzerinde bir testin kanıtlamasıdır.","w2a":"Her değişiklikte ağır testler ya da hiç test yok.","w2b":"Hafif kontroller sık, ağır kontroller seyrek.","w3a":"Plan koddan uzaklaşır.","w3b":"Durumu komutlar yazar; kanıt artık uymuyorsa durum geri düşer.","w4a":"Her push ve pull request için sana sorulur.","w4b":"Yetkiyi bir kez verirsin; ajan onu yalnızca kanıt varken kullanır.","w5a":"Bir şifre commit'e kaçar.","w5b":"Her commit taranır; kod da, doküman da.","w6a":"Her yeni oturum sıfırdan başlar.","w6b":"Tek bir dosya ne yapıldığını, ne kaldığını ve sıradaki adımı söyler.","tour.h":"Bütün akış bir dakikada","tour.p":"Oynat'a bas ve bir fikri ilk sorudan yayınlanan sürüme kadar izle.","tour.play":"Oynat","tour.pause":"Duraklat","tour.prev":"Önceki adım","tour.next":"Sonraki adım","tour.again":"Yeniden oynat","who.you":"Sen karar verirsin","who.agent":"Ajan çalışır","who.script":"Betikler kontrol eder","s1.n":"Fikir","s1.t":"Fikri anlatırsın","s1.d":"Ajan soruları tek tek sorar: kim kullanacak, ilk sürüm neyi yapmalı, ne dışarıda kalacak. Fikir ilk sürüm için fazla büyükse itiraz eder.","s2.n":"Ürün","s2.t":"Ürünün ne olduğu tek sayfada","s2.d":"Yanıtların ürün dokümanına dönüşür: kullanıcı, sorun, ilk sürüm, kapsam dışı. Sen onaylamadan hiçbir şey planlanmaz.","s3.n":"Plan","s3.t":"Kararlar, standartlar, epic'ler","s3.d":"Dil, framework ve mimari kararlaştırılır. Ajan bunlardan kodlama standartlarını, sonra sürümleri ve epic'leri yazar. Planı bir betik kontrol eder, sen onaylarsın.","s4.n":"Epic","s4.t":"Bir epic açılır","s4.d":"Aynı anda yalnızca bir epic açıktır. Ajan onu, her biri test edilebilir kriterler taşıyan yaklaşık bir günlük görevlere böler. Listeyi bir kez onaylarsın.","s5.n":"Görevler","s5.t":"Görev döngüsü sensiz döner","s5.d":"Commit, doğrula, push, pull request, temizlik, sıradaki. Hook'lar her commit'i saniyeler içinde kontrol eder ve gizli bilgi tarar. Hafif QA her görevi dakikalar içinde kanıtlar.","s6.n":"Epic kapanışı","s6.t":"Dilim bütün olarak kanıtlanır","s6.d":"Ajan epic'in değiştirdiği her şeyi gözden geçirir. Orta QA arka planda, dondurulmuş bir kopyada çalışır. Demoyu dener ve kabul edersin; epic develop'a girer.","s7.n":"Sürüm","s7.t":"Her şey bir kez çalışır","s7.d":"develop'tan bir sürüm branch'i kesilir. Tam QA bütün ürünün her testini çalıştırır. Ancak sonuç yeşilse main'e yayınlayıp sürümü etiketleyebilirsin.","s8.n":"Sonrası","s8.t":"Geri dönen her şey plana girer","s8.d":"Bir hata, görev ya da küçük bir epic olur ve kırmızı bir testle başlar. Acil olan hotfix yolundan gider, yine tam QA'nın ardından. Yeni fikir ilk adımdan yeniden başlar.","how.h":"Nasıl çalışır","how.p":"Sırayla beş aşama. Sarı işaretin olduğu yerde sen gereklisin; gerisini hook'lar ve ajan yürütür.","h1.h":"Tanımla","h1.p":"Ajan sana fikri sorar ve ürün dokümanını yazar.","h2.h":"Planla","h2.p":"Teknik kararlar, kodlama standartları, sonra sürümler ve epic'ler.","h3.h":"Geliştir","h3.p":"Aynı anda tek epic. Her görev commit, doğrulama, push, pull request ve temizlikten geçer.","h4.h":"Epic'i kapat","h4.p":"Bütün epic'in gözden geçirilmesi, ardından arka planda orta QA.","h5.h":"Yayınla","h5.p":"main'e bir şey girmeden önce tam QA sürüm branch'inde çalışır.","y.approve":"sen onaylarsın","y.accept":"demoyu kabul edersin","y.ship":"sen yayınlarsın","q.h":"Kalite seviyeleri","q.p":"Kontroller adımın büyüklüğüyle birlikte büyür; böylece kalite gününe mal olmaz. Aynı kod için geçerli kanıtı olan bir kontrol ikinci kez çalışmaz.","q1":"Commit","q1s":"saniyeler","q1b":"format, lint, gizli bilgi","q2":"Görev","q2s":"hafif QA, dakikalar","q2b":"derleme, etkilenen testler, mimari kuralları","q3":"Epic","q3s":"orta QA, bir kez","q3b":"fonksiyonel ve ekran testleri, %80 kapsama, bağımlılık taraması","q4":"Sürüm","q4s":"tam QA, bir kez","q4b":"bütün ürünün her testi, main'e her birleştirmeden önce","rt.h":"Yetkiler","rt.p":"Ajanın sormadan neyi yapabileceğine onun takdiri değil, kod karar verir.","rt1.h":"İzinli","rt1.p":"Yetkiyi verdin ve kanıt tamam. Ajan seni bölmeden devam eder.","rt2.h":"Sorulur","rt2.p":"Kanıt tamam ama yetkiyi vermedin. Bir hook, ajanın önce sana sormasını sağlar.","rt3.h":"Engelli","rt3.p":"Kanıt eksik ya da adım hiçbir zaman izinli değil: force push, doğrudan main'e commit, atlanan hook.","st.h":"Durum: tasarım","st.p":"devflow sıfırdan yeniden tasarlanıyor. Tasarımın tamamı yazıldı; henüz hiçbir parçası geliştirilmedi, bu yüzden bugün kurulacak bir şey yok.","ft":"devflow, tek başına çalışan geliştiriciler için bir iş akışı aracı."};
+  var EN={}, nodes=document.querySelectorAll('[data-i]'), lang='en';
+  nodes.forEach(function(n){ if(!(n.dataset.i in EN)) EN[n.dataset.i]=n.innerHTML; });
+  ["tour.h","tour.p","tour.play","tour.pause","tour.prev","tour.next","tour.again","who.you","who.agent","who.script","s1.t","s1.d","s2.t","s2.d","s3.t","s3.d","s4.t","s4.d","s5.t","s5.d","s6.t","s6.d","s7.t","s7.d","s8.t","s8.d"].forEach(function(k){ if(!(k in EN)) EN[k]=({"tour.h":"The whole flow in a minute","tour.p":"Press play and follow one idea from the first question to the released version.","tour.play":"Play","tour.pause":"Pause","tour.prev":"Previous step","tour.next":"Next step","tour.again":"Play again","who.you":"You decide","who.agent":"The agent works","who.script":"Scripts check","s1.t":"You describe the idea","s1.d":"The agent asks one question at a time: who uses it, what the first release must do, what is left out. It objects where the idea is too big for a first release.","s2.t":"One page says what the product is","s2.d":"Your answers become the product document: user, problem, first release, out of scope. Nothing is planned until you approve it.","s3.t":"Decisions, standards, epics","s3.d":"Language, framework and architecture are decided. The agent writes the coding standards from them, then the releases and epics. A script checks the plan and you approve it.","s4.t":"One epic opens","s4.d":"Only one epic is open at a time. The agent cuts it into tasks of about a day, each with testable criteria. You approve the list once.","s5.t":"The task loop runs without you","s5.d":"Commit, verify, push, pull request, cleanup, next. Hooks check every commit in seconds and scan it for secrets. The light QA proves each task in minutes.","s6.t":"The slice is proven as a whole","s6.d":"The agent reviews everything the epic changed. The medium QA runs in the background on a frozen copy. You try the demo and accept it; the epic merges into develop.","s7.t":"Everything runs once","s7.d":"A release branch is cut from develop. The full QA runs every test of the whole product. Only with a green result can you ship to main and tag the version.","s8.t":"What comes back enters the plan","s8.d":"A bug becomes a task or a small epic, and starts with a failing test. An urgent one takes the hotfix path, still behind the full QA. A new idea starts again at the first step."})[k]; });
+  function t(k){ return (lang==='tr'?TR:EN)[k]; }
+  var WHO=["you","you","you","you","agent","you","you","agent"], X=[70,193,316,439,562,685,808,931], N=WHO.length, DUR=7000;
+  var i=0, playing=false, started=0, raf=0;
+  var $=function(id){return document.getElementById(id)};
+  function show(){
+    document.querySelectorAll('.st').forEach(function(g){ var s=+g.dataset.s; g.classList.toggle('done',s<i); g.classList.toggle('on',s===i); });
+    $('token').style.transform='translateX('+(X[i]-X[0])+'px)';
+    $('done').setAttribute('x2',X[i]);
+    $('sayT').innerHTML=t('s'+(i+1)+'.t'); $('sayD').innerHTML=t('s'+(i+1)+'.d');
+    $('sayW').className='who '+WHO[i]; $('sayW').innerHTML=t('who.'+WHO[i]);
+    $('count').textContent=(i+1)+' / '+N;
+    $('play').innerHTML=playing?t('tour.pause'):(i===N-1?t('tour.again'):t('tour.play'));
+    $('prev').setAttribute('aria-label',t('tour.prev')); $('next').setAttribute('aria-label',t('tour.next'));
+  }
+  function tick(now){
+    if(!playing) return;
+    var p=(now-started)/DUR;
+    if(p>=1){ if(i<N-1){ i++; started=now; p=0; show(); } else { playing=false; $('prog').style.width='100%'; show(); return; } }
+    $('prog').style.width=((i+p)/N*100)+'%';
+    raf=requestAnimationFrame(tick);
+  }
+  function go(n){ i=Math.max(0,Math.min(N-1,n)); started=performance.now(); $('prog').style.width=(i/N*100)+'%'; show(); }
+  $('play').onclick=function(){
+    if(playing){ playing=false; cancelAnimationFrame(raf); show(); return; }
+    if(i===N-1) i=0;
+    playing=true; go(i); raf=requestAnimationFrame(tick);
+  };
+  $('prev').onclick=function(){ go(i-1); };
+  $('next').onclick=function(){ go(i+1); };
+  function setLang(l){
+    lang=l; document.documentElement.lang=l;
+    nodes.forEach(function(n){ var v=t(n.dataset.i); if(v!=null) n.innerHTML=v; });
+    document.title=t('meta.title');
+    $('lang').textContent=l==='tr'?'EN':'TR'; $('lang').setAttribute('aria-label',l==='tr'?'English':'Türkçe');
+    try{ localStorage.setItem('devflow-lang',l); }catch(e){}
+    show();
+  }
+  $('lang').onclick=function(){ setLang(lang==='tr'?'en':'tr'); };
+  var q=(location.search.match(/[?&]lang=(tr|en)/)||[])[1], saved=null;
+  try{ saved=localStorage.getItem('devflow-lang'); }catch(e){}
+  setLang(q||saved||'en');
+})();
+</script>
+</body>
+</html>
