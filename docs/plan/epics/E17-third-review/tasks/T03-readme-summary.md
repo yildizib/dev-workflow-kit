@@ -2,10 +2,10 @@
 id: T03
 epic: E17
 title: rewrite the README as a product summary
-status: in_progress
+status: completed
 issue: 70
 branch: feature/70/readme-summary
-pr:
+pr: 73
 ---
 ## Goal
 A reader understands from the README what the product is, which problems it solves and how to use it.
