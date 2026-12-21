@@ -11,6 +11,8 @@ pub mod epic;
 pub mod guide;
 pub mod plan;
 pub mod product;
+pub mod proof;
+pub mod status_line;
 pub mod tasks;
 pub mod terms;
 pub mod yaml;

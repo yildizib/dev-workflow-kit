@@ -6,8 +6,12 @@ use std::path::Path;
 use super::show::table;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
-use crate::core::epic;
 use crate::core::kit::{PLAN, PRODUCT};
+use crate::core::{cycle, epic};
+use crate::formats::plan::Epic;
+use crate::formats::proof;
+use crate::formats::tasks::Task;
+use crate::formats::terms::Status;
 
 /// How many uncommitted files are named.
 const SHOWN: usize = 5;
@@ -83,11 +87,12 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
         writeln!(out, "\nTasks of {} {}", epic.id, epic.name)?;
         match project_files::tasks(root, epic)? {
             Some(tasks) => {
-                let rows = tasks.iter().map(|task| {
+                let mut rows = Vec::new();
+                for task in &tasks {
                     let name = format!("{} {}", task.id, task.name);
-                    [name, task.status.to_string()]
-                });
-                out += &table(&rows.collect::<Vec<_>>());
+                    rows.push([name, standing(&repository, epic, task)?]);
+                }
+                out += &table(&rows);
             }
             None => writeln!(
                 out,
@@ -97,6 +102,27 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
         }
     }
     Ok(out)
+}
+
+/// The status of a task, which falls back when its proof is not for the code of its branch.
+fn standing(repository: &Repository, epic: &Epic, task: &Task) -> Result<String, StatusError> {
+    if task.status != Status::Verified {
+        return Ok(task.status.to_string());
+    }
+    let proof = project_files::text(&repository.root, &project_files::proof_file(epic, task.id))?;
+    let proven = proof.as_deref().and_then(proof::fingerprint);
+    let code = match repository.commit_of(&format!("refs/heads/{}", task.branch))? {
+        Some(commit) => Some(repository.fingerprint(&commit)?.to_string()),
+        None => None,
+    };
+    let status = cycle::holding(task.status, proven, code.as_deref());
+    let why = match (proven, status == task.status) {
+        (_, true) => "",
+        (None, _) => " (verified, but without a proof)",
+        _ if code.is_none() => " (verified, but its branch is missing)",
+        _ => " (verified before the code changed)",
+    };
+    Ok(format!("{status}{why}"))
 }
 
 /// Which code is committed, and what is not committed yet.
