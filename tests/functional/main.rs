@@ -3,6 +3,7 @@
 mod brainstorm;
 mod cli;
 mod epic;
+mod epic_start;
 mod fingerprint;
 mod hook_branches;
 mod hook_checks;

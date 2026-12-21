@@ -1,8 +1,34 @@
 //! The reader of `epic.md`. Only its frame is read; everything else in it is free text.
 
 use super::terms::Mistake;
+use super::{approval, document};
 
 const CRITERIA: &str = "## Epic criteria";
+
+/// A new `epic.md` with the goal and the limits that the plan gives the epic. It passes no check
+/// until the criteria are written.
+pub fn frame(title: &str, goal: &str, scope: &str) -> String {
+    format!(
+        "# {title}
+
+Status: draft
+
+Goal: {goal}
+
+Out of scope: {scope}
+
+{CRITERIA}
+
+<!-- What must be true when the epic closes? One line '- ...' for each. -->
+
+## Decisions
+
+<!-- What was decided for this epic, and why? One line '- ...' for each. -->
+
+## Change log
+"
+    )
+}
 
 /// Everything that is wrong in the text of the `epic.md` of the epic that `plan.md` calls
 /// `title`, for example `E03 payment`.
@@ -39,6 +65,10 @@ pub fn mistakes(title: &str, text: &str) -> Vec<Mistake> {
             format!("the epic has no criteria; expected '{CRITERIA}', and a line '- ...' for each");
         mistakes.push((line, message));
     }
+    // The epics from before `devflow epic start` have no status.
+    if document::status(text).is_some() {
+        mistakes.extend(approval::read(text).err());
+    }
     mistakes
 }
 
@@ -61,6 +91,18 @@ Out of scope: refunds
 
 - None.
 ";
+
+    #[test]
+    fn e05_t04_c2_a_new_file_has_everything_but_the_criteria() {
+        let text = frame("E03 payment", "The user can pay.", "refunds");
+        let found = mistakes("E03 payment", &text);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].1.starts_with("the epic has no criteria"));
+        assert_eq!(approval::read(&text), Ok(None));
+        let text = text.replace("Status: draft", "Status: yes");
+        let found = mistakes("E03 payment", &text);
+        assert_eq!((found.len(), found[1].0), (2, 3), "{found:?}");
+    }
 
     #[test]
     fn e04_t03_c3_a_missing_part_or_another_name_is_refused() {

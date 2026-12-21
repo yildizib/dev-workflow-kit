@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -116,7 +116,9 @@ An approved plan changes only with a record. Change `docs/plan/plan.md` on a `do
 
 A document that is not written yet is no mistake; the command says so and goes on. When you have approved a plan without mistakes, the agent records it with `devflow plan check --approved`.
 
-`devflow epic check` does the same for the open epic, in its folder `docs/plan/<epic>/`:
+`devflow epic start E03` opens an epic. The plan on `develop` must be approved, every epic it depends on completed there, and no other epic open. It makes the branch `epic/E03-<name>` from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. When you have approved the tasks and their criteria, `devflow epic start --approved` records it in `epic.md` as `Status: accepted (<date>)` and makes the plan of the epic the first commit on its branch. It is refused while `devflow epic check` finds a mistake. The git hooks check this commit too: an agent adds the name of its model, `devflow epic start --approved AI-<vendor>-<model>`, and reads the changes with `devflow secrets review` when the hook asks for it.
+
+`devflow epic check` looks for mistakes in the open epic, in its folder `docs/plan/<epic>/`:
 
 - an `epic.md` without `Goal:`, `Out of scope:` or a point under `## Epic criteria`, and a heading or a folder with another name than the plan gives the epic
 - a task without `Goal:`, `Out of scope:`, `Documents:` (`none` when it changes none) or a criterion, and a criterion that belongs to another task

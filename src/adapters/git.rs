@@ -359,6 +359,41 @@ impl Repository {
         Ok(!answer(&self.root, &args)?.is_empty())
     }
 
+    /// Whether `commit` is `later` or comes before it.
+    pub fn is_before(&self, commit: &str, later: &str) -> Result<bool, GitError> {
+        let args = ["merge-base", "--is-ancestor", commit, later];
+        let output = git(&self.root, &args)?;
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(GitError::Failed {
+                command: args.join(" "),
+                reason: reason(&output),
+            }),
+        }
+    }
+
+    /// The branches whose names start with `kind`, such as `epic/`, here and as the last fetch
+    /// saw them.
+    pub fn branches(&self, kind: &str) -> Result<Vec<String>, GitError> {
+        let here = format!("refs/heads/{kind}**");
+        let remote = format!("refs/remotes/*/{kind}**");
+        let args = ["for-each-ref", "--format=%(refname)", &here, &remote];
+        let found = answer(&self.root, &args)?;
+        let found = String::from_utf8_lossy(&found);
+        let names = found.lines().filter_map(|name| {
+            let name = name.strip_prefix("refs/")?.split_once('/')?;
+            match name {
+                ("heads", name) => Some(name),
+                (_, name) => Some(name.split_once('/')?.1),
+            }
+        });
+        let mut names: Vec<_> = names.map(ToOwned::to_owned).collect();
+        names.sort();
+        names.dedup();
+        Ok(names)
+    }
+
     /// The last commit that `commit` and `branch` have in common; `branch` counts here and as the
     /// last fetch saw it. `None` when there is no such branch.
     pub fn common_commit(&self, commit: &str, branch: &str) -> Result<Option<String>, GitError> {
