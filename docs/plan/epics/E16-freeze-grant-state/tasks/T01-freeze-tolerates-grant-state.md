@@ -2,10 +2,10 @@
 id: T01
 epic: E16
 title: freeze tolerates the grant-modified settings.json
-status: in_progress
+status: completed
 issue: 61
 branch: feature/61/freeze-grant-state
-pr:
+pr: 62
 ---
 ## Goal
 `--freeze` ignores an unstaged change of `.claude/settings.json` only.
