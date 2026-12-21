@@ -43,7 +43,7 @@ Out of scope: the issue (E06), refusing the edit itself (E07)
 Documents: README (task)
 
 ## T06 task-verify
-status: planned | issue: github#163 | branch: | pr: | depends: T01, T03, T05
+status: in_progress | issue: github#163 | branch: feature/E05-T06-task-verify | pr: | depends: T01, T03, T05
 Goal: `devflow task verify` checks a task and writes its proof.
 - [ ] E05-T06-C1: It runs the checks of the task level and writes `proofs/T0X.md` with one row per criterion: test, result and fingerprint; `[epic]` and `[manual]` criteria are listed as open.
 - [ ] E05-T06-C2: Only when every check and every other criterion is green are the proven criteria ticked and the task set to `verified`; otherwise the task stays `in_progress` and what is red or empty is named.

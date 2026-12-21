@@ -1,6 +1,59 @@
-//! The proof file of a task, `proofs/T01.md`.
+//! The proof file of a task, `proofs/T01.md`. Only commands write it.
 
 const FINGERPRINT: &str = "Fingerprint:";
+
+/// What `devflow task verify` found out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Proof {
+    /// For example `E03-T02 card`.
+    pub title: String,
+    pub date: String,
+    pub fingerprint: String,
+    pub criteria: Vec<Row>,
+    /// The name of each check and how it ended.
+    pub checks: Vec<(String, String)>,
+}
+
+/// One criterion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// With its mark: `E03-T02-C1` or `E03-T02-C2 [epic]`.
+    pub criterion: String,
+    pub shows: String,
+    pub tests: Vec<String>,
+    /// `green`, `red`, `empty` or `open`.
+    pub result: String,
+}
+
+pub fn write(proof: &Proof) -> String {
+    let mut text = format!(
+        "# {}: proof\n\nWritten by `devflow task verify` on {}. It is never edited by hand.\n\n\
+         {FINGERPRINT} {}\n\n## Criteria\n\n\
+         | Criterion | What it shows | Tests | Result |\n|---|---|---|---|\n",
+        proof.title, proof.date, proof.fingerprint
+    );
+    for row in &proof.criteria {
+        let tests: Vec<_> = row.tests.iter().map(|name| cell(name)).collect();
+        text += &format!(
+            "| {} | {} | {} | {} |\n",
+            row.criterion,
+            cell(&row.shows),
+            tests.join("<br>"),
+            row.result
+        );
+    }
+    text += "\n## Checks\n\n| Check | Result |\n|---|---|\n";
+    for (name, result) in &proof.checks {
+        text += &format!("| {name} | {} |\n", cell(result));
+    }
+    text
+}
+
+/// Text that stays in its cell of a table.
+fn cell(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    text.replace('\\', "\\\\").replace('|', "\\|")
+}
 
 /// The code the proof was made for.
 pub fn fingerprint(text: &str) -> Option<&str> {
@@ -14,6 +67,40 @@ pub fn fingerprint(text: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn e05_t06_c1_every_criterion_has_its_row() {
+        let row = |criterion: &str, tests: &[&str], result: &str| Row {
+            criterion: criterion.to_owned(),
+            shows: "a | b".to_owned(),
+            tests: tests.iter().map(ToString::to_string).collect(),
+            result: result.to_owned(),
+        };
+        let proof = Proof {
+            title: "E03-T02 card".to_owned(),
+            date: "2026-12-21".to_owned(),
+            fingerprint: "abc".to_owned(),
+            criteria: vec![
+                row(
+                    "E03-T02-C1",
+                    &["x::e03_t02_c1", "E03-T02-C1:\na|b"],
+                    "green",
+                ),
+                row("E03-T02-C2 [epic]", &[], "open"),
+            ],
+            checks: vec![("lint".to_owned(), "passed".to_owned())],
+        };
+        let text = write(&proof);
+        assert_eq!(fingerprint(&text), Some("abc"));
+        for line in [
+            "# E03-T02 card: proof",
+            "| E03-T02-C1 | a \\| b | x::e03_t02_c1<br>E03-T02-C1: a\\|b | green |",
+            "| E03-T02-C2 [epic] | a \\| b |  | open |",
+            "| lint | passed |",
+        ] {
+            assert!(text.lines().any(|other| other == line), "{line}\n{text}");
+        }
+    }
 
     #[test]
     fn the_fingerprint_is_read_from_its_line() {

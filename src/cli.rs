@@ -63,6 +63,7 @@ Commands:
   task block <reason>
                 Write down what the task of this branch waits for
   task unblock  Go on with it
+  task verify   Run the checks of the task and write the proof of its criteria
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -129,7 +130,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let seconds = match command.as_str() {
         "setup" => "check",
         "epic" => "start or check",
-        "task" => "start, block or unblock",
+        "task" => "start, block, unblock or verify",
         "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
@@ -167,6 +168,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "task start"
             | "task block"
             | "task unblock"
+            | "task verify"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -293,6 +295,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "task verify" => match task::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
         "setup check" => match setup::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),

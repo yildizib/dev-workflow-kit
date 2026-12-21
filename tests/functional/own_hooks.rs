@@ -21,7 +21,7 @@ check --all-targets
 
 const OF_A_PUSH: &str = "\
 build --release
-test --lib --bins
+test --lib --bins --test functional
 test --test architecture
 ";
 

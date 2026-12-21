@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check`, `devflow task start`, `block` and `unblock`, and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check`, `devflow task start`, `block`, `unblock` and `verify`, and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -127,6 +127,8 @@ A document that is not written yet is no mistake; the command says so and goes o
 
 `devflow task start E03-T02` opens a task: its branch `feature/E03-T02-<name>` from the branch of the epic, and its status `in_progress`. The tasks of the epic must be approved, no other task open, and every task it depends on completed. From then on its criteria are locked. When it cannot go on, `devflow task block <reason>` sets it to `blocked` and writes the reason under its status; `devflow task unblock` takes both back. A blocked task still counts as the open one.
 
+`devflow task verify` checks the task of this branch when its code is committed. It runs the checks `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`, and writes the proof `docs/plan/<epic>/proofs/T02.md`: for each criterion the tests that carry its ID and their result, and the fingerprint of the code. Criteria marked `[epic]` or `[manual]` stay open there. Only when every check and every other criterion is green are the criteria ticked and the task `verified`; otherwise the command names what is red or empty and the task stays `in_progress`. When the code changes while it runs, nothing is written.
+
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 
 - a file of devflow that is missing, with the command that restores it
@@ -154,7 +156,7 @@ results:
   tests: reports/junit.xml
 ```
 
-A report that breaks off is refused. `devflow task verify`, which writes the proof from it, does not work yet.
+A report that breaks off is refused, and so is one that the command did not write anew.
 
 `devflow hook <name>` is what the git hooks of a project call. They stop a commit in the wrong place:
 

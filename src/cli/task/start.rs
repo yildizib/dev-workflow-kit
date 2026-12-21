@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::Own;
 use crate::adapters::git::Repository;
 use crate::adapters::project_files::{self, FileError};
 use crate::cli::documents::Answer;
@@ -105,24 +106,11 @@ pub fn unblock(dir: &Path) -> Answer {
 
 fn move_own(dir: &Path, to: Status, reason: Option<&str>) -> Answer {
     let repository = Repository::find(dir)?;
-    let root = &repository.root;
-    let on = repository.branch.as_deref().unwrap_or_default();
-    let Some((epic_id, id)) = rules::of_branch(on) else {
-        return Ok(Err(
-            "this is not the branch of a task. `devflow status` shows which task is open."
-                .to_owned(),
-        ));
+    let own = match Own::find(&repository)? {
+        Ok(own) => own,
+        Err(refused) => return Ok(Err(refused)),
     };
-    let plan = project_files::plan(root)?;
-    let Some(epic) = plan.as_ref().and_then(|plan| epic::find(plan, epic_id)) else {
-        return Ok(Err(format!("epic {epic_id} is not in {PLAN}.")));
-    };
-    let file = project_files::tasks_file(epic);
-    let text = project_files::text(root, &file)?.unwrap_or_default();
-    let tasks = tasks::read(&file, epic_id, &text).map_err(FileError::Refused)?;
-    let Some(task) = tasks.iter().find(|task| task.id == id) else {
-        return Ok(Err(format!("task {id} is not in {file}.")));
-    };
+    let (epic_id, id, task) = (own.epic.id, own.task.id, &own.task);
     // Only `blocked` goes back this way; a verified task falls back by itself.
     if to == Status::InProgress && task.status != Status::Blocked {
         return Ok(Err(format!(
@@ -130,11 +118,11 @@ fn move_own(dir: &Path, to: Status, reason: Option<&str>) -> Answer {
             task.status
         )));
     }
-    let text = match cycle::move_task(&text, &tasks, id, to) {
+    let text = match cycle::move_task(&own.text, &own.tasks, id, to) {
         Ok(text) => tasks::with_reason(&text, task.line, reason),
         Err(refused) => return Ok(Err(refused)),
     };
-    project_files::change(root, &file, &text)?;
+    project_files::change(&repository.root, &own.file, &text)?;
     Ok(Ok(match reason {
         Some(reason) => format!(
             "Task {epic_id}-{id} is blocked: {reason}\n\nNext step: `devflow task unblock` when it \

@@ -161,6 +161,21 @@ pub fn with_reason(text: &str, heading: usize, reason: Option<&str>) -> String {
     lines.concat()
 }
 
+/// The text with the criterion in each of `lines` ticked or not.
+pub fn with_ticks(text: &str, lines: &[usize], ticked: bool) -> String {
+    let (before, after) = match ticked {
+        true => ("- [ ] ", "- [x] "),
+        false => ("- [x] ", "- [ ] "),
+    };
+    let numbered = (1..).zip(text.split_inclusive('\n'));
+    numbered
+        .map(|(number, line)| match line.strip_prefix(before) {
+            Some(rest) if lines.contains(&number) => format!("{after}{rest}"),
+            _ => line.to_owned(),
+        })
+        .collect()
+}
+
 impl Reader {
     fn read(epic: EpicId, text: &str) -> Self {
         let mut reader = Self {

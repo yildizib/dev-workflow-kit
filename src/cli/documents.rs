@@ -19,6 +19,11 @@ pub enum DocumentError {
     Git(GitError),
     File(FileError),
     Output(io::Error),
+    /// A check command that could not be started.
+    NotRun {
+        command: String,
+        error: io::Error,
+    },
 }
 
 impl fmt::Display for DocumentError {
@@ -26,6 +31,7 @@ impl fmt::Display for DocumentError {
         match self {
             Self::Git(error) => error.fmt(f),
             Self::File(error) => error.fmt(f),
+            Self::NotRun { command, error } => write!(f, "`{command}` could not be run: {error}"),
             Self::Output(error) => write!(f, "the result could not be written: {error}"),
         }
     }

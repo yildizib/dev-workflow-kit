@@ -7,7 +7,7 @@ checks:
   unused_imports: cargo clippy --all-targets -- -D unused_imports
   compile: cargo check --all-targets
   build: cargo build --release
-  tests: cargo test --lib --bins
+  tests: cargo test --lib --bins --test functional
   architecture: cargo test --test architecture
   functional: cargo test --test functional
   end_to_end: cargo test
