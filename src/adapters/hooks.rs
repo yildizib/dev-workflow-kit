@@ -63,21 +63,41 @@ impl Hooks {
         Ok(())
     }
 
-    /// The hooks through which git does not reach devflow.
-    pub fn missing(&self) -> io::Result<Vec<&'static str>> {
-        if !is_executable(&self.script)? {
-            return Ok(HOOKS.into());
-        }
-        let mut missing = Vec::new();
+    /// Whether the folder of the hooks is a link, through which nothing is written.
+    pub fn is_linked(&self) -> bool {
+        self.own.is_symlink()
+    }
+
+    /// The hooks through which git does not reach devflow, and why.
+    pub fn gaps(&self) -> io::Result<Vec<(&'static str, Gap)>> {
+        let script_is_there = is_executable(&self.script)?;
+        let mut gaps = Vec::new();
         for name in HOOKS {
             let path = self.used.join(name);
-            let calls = text(&path)?.is_some_and(|text| kit::calls_devflow(&text, name));
-            if !calls || !is_executable(&path)? {
-                missing.push(name);
-            }
+            let gap = match text(&path)? {
+                // A link that leads nowhere, or a folder, is not ours to replace.
+                None if path.is_symlink() || path.exists() => Some(Gap::Own),
+                None => Some(Gap::Absent),
+                Some(text) if !kit::calls_devflow(&text, name) => Some(Gap::Own),
+                Some(_) if !is_executable(&path)? => Some(Gap::NotExecutable),
+                Some(_) if !script_is_there => Some(Gap::Absent),
+                Some(_) => None,
+            };
+            gaps.extend(gap.map(|gap| (name, gap)));
         }
-        Ok(missing)
+        Ok(gaps)
     }
+}
+
+/// Why git does not reach devflow through a hook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gap {
+    /// Devflow has not written it yet, or its script is missing.
+    Absent,
+    /// The project has a hook of its own, or a link, that does not call devflow.
+    Own,
+    /// It calls devflow, but git skips a hook that is not executable.
+    NotExecutable,
 }
 
 fn put(path: &Path, text: &str) -> io::Result<()> {
@@ -114,4 +134,54 @@ fn is_missing(error: &io::Error) -> bool {
         error.kind(),
         ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::IsADirectory
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of hooks of its own, with the script of devflow in it.
+    fn hooks_in(name: &str) -> Hooks {
+        let folder =
+            std::env::temp_dir().join(format!("devflow-hooks-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        let hooks = Hooks {
+            script: folder.join("devflow/hook"),
+            own: folder.join("hooks"),
+            used: folder.join("hooks"),
+        };
+        fs::create_dir_all(&hooks.used).unwrap();
+        put(&hooks.script, HOOK).unwrap();
+        hooks
+    }
+
+    #[test]
+    fn e05_t12_c1_the_reasons_for_a_gap_are_told_apart() {
+        let hooks = hooks_in("gaps");
+        let all = |gap| HOOKS.map(|name| (name, gap)).to_vec();
+        assert_eq!(hooks.gaps().unwrap(), all(Gap::Absent));
+
+        hooks.switch_on().unwrap();
+        assert_eq!(hooks.gaps().unwrap(), []);
+
+        // One of the project's own, one that git skips, and one that is a folder.
+        put(&hooks.used.join("pre-commit"), "#!/bin/sh\nexit 0\n").unwrap();
+        let loose = hooks.used.join("commit-msg");
+        fs::set_permissions(&loose, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::remove_file(hooks.used.join("pre-push")).unwrap();
+        fs::create_dir(hooks.used.join("pre-push")).unwrap();
+        let expected = [
+            ("pre-commit", Gap::Own),
+            ("commit-msg", Gap::NotExecutable),
+            ("pre-push", Gap::Own),
+        ];
+        assert_eq!(hooks.gaps().unwrap(), expected);
+
+        // Without its script, a hook that calls it reaches nothing.
+        fs::remove_file(&hooks.script).unwrap();
+        assert_eq!(hooks.gaps().unwrap()[1], ("commit-msg", Gap::NotExecutable));
+        fs::set_permissions(&loose, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(hooks.gaps().unwrap()[1], ("commit-msg", Gap::Absent));
+        let _ = fs::remove_dir_all(hooks.own.parent().unwrap());
+    }
 }

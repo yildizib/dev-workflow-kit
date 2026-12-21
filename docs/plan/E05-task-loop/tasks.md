@@ -97,7 +97,7 @@ Out of scope: the proof of an epic (E08)
 Documents: README (hook)
 
 ## T12 hook-state
-status: planned | issue: github#169 | branch: | pr: | depends: none
+status: in_progress | issue: github#169 | branch: feature/E05-T12-hook-state | pr: | depends: none
 Goal: `devflow setup check` says why the hooks are off.
 - [ ] E05-T12-C1: Hooks that are missing and hooks that the project wrote itself are told apart, and each message names the right next step.
 Out of scope: changing the hooks of a project
