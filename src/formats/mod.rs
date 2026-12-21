@@ -15,4 +15,5 @@ pub mod proof;
 pub mod status_line;
 pub mod tasks;
 pub mod terms;
+pub mod test_results;
 pub mod yaml;
