@@ -282,6 +282,16 @@ impl Repository {
         Ok(Some(String::from_utf8_lossy(&text).into_owned()))
     }
 
+    /// The ID of the content of one file in a commit; `None` when the commit has no such file.
+    pub fn blob_in(&self, commit: &str, path: &str) -> Result<Option<String>, GitError> {
+        if !self.holds(commit, path)? {
+            return Ok(None);
+        }
+        let name = format!("{commit}:{path}");
+        let id = answer(&self.root, &["rev-parse", "--verify", &name])?;
+        Ok(Some(String::from_utf8_lossy(&id).trim().to_owned()))
+    }
+
     /// Stages one file, from the root of the repository.
     pub fn stage(&self, path: &str) -> Result<(), GitError> {
         answer(&self.root, &["add", "--", path]).map(drop)

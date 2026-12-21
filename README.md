@@ -202,12 +202,14 @@ Before a push the name of the branch on the remote decides:
 | Branch | What a push needs |
 |---|---|
 | `main`, `develop`, `gh-pages` | Refused, also a forced one and a deletion. Only the first push, which creates the branch on the remote, is accepted, without any check. |
-| `feature/`, `hotfix/` | The secret scan, and `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`. They see the pushed commit, not the files in your folder. They do not run again when only documents changed since the last push. |
+| `feature/`, `hotfix/` | The secret scan, and `format`, `lint`, `unused_imports`, `compile`, `build`, `tests` and `architecture`. They see the pushed commit, not the files in your folder. They do not run again when only documents changed since the last push, nor when the commit holds a proof of its task that is green for exactly this code (see below). |
 | `docs/` | The secret scan, and `devflow plan check` on the files of the pushed commit. |
 | `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
 | Any other name | Refused, with the command that renames the branch. |
 
 The scan reads every new commit, not only the last one: a secret that a later commit took out is still in the history. A tag is scanned the same way, because it brings its commits along. The deletion of other branches and of tags passes.
+
+A push of a task branch does not repeat what is proven. When the pushed commit holds `proofs/T0X.md` of its task, and the task is `verified`, the checks are not run again and the output says so. The proof counts only when its fingerprint is that of the pushed code, devflow wrote it on this computer (the seal in `.git/devflow/proofs`), every check in it passed, and every criterion has its row: green for a test, open for `[epic]` and `[manual]`. A criterion that a later `devflow epic update` brought in has no row yet, so the checks run. Without such a proof, or with one for other code or changed by hand, they run as before.
 
 git runs no commit hook for `git revert`, `git cherry-pick`, a rebase and a merge that only moves the branch forward. The push still checks what they made.
 

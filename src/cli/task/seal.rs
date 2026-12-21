@@ -21,14 +21,17 @@ pub fn set(repository: &Repository, task: &str, file: &str) -> Result<(), Docume
 
 /// Whether nobody changed the proof since.
 pub fn holds(repository: &Repository, task: &str, file: &str) -> Result<bool, DocumentError> {
-    let (folder, seal) = place(repository, task)?;
-    let Some(seal) = project_files::text(&folder, &seal)? else {
-        return Ok(false);
-    };
     if !project_files::exists(&repository.root, file)? {
         return Ok(false);
     }
-    Ok(git::hash_of(&repository.root, &repository.root.join(file))? == seal)
+    let hash = git::hash_of(&repository.root, &repository.root.join(file))?;
+    holds_for(repository, task, &hash)
+}
+
+/// Whether the proof with this content (the ID of a file in git) is the one devflow wrote.
+pub fn holds_for(repository: &Repository, task: &str, hash: &str) -> Result<bool, DocumentError> {
+    let (folder, seal) = place(repository, task)?;
+    Ok(project_files::text(&folder, &seal)?.is_some_and(|seal| seal == hash))
 }
 
 pub fn broken(file: &str) -> String {

@@ -50,3 +50,10 @@ Thumbs.db
 .vscode/
 *.swp
 # devflow:end
+
+# Tools of the agent (project-local state)
+.beads/
+.beads.gate.lock
+.serena/
+.rtk/
+.context-mode/
