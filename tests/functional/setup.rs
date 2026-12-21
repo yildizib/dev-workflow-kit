@@ -19,7 +19,17 @@ const CHECKS: [&str; 12] = [
     "dependency_scan",
 ];
 
-/// A repository in which every check passes, except for the lines given in `changed`:
+const KIT: [&str; 7] = [
+    ".devflow/version",
+    ".devflow/hooks/pre-commit",
+    ".devflow/hooks/commit-msg",
+    ".devflow/hooks/pre-push",
+    ".gitignore",
+    "AGENTS.md",
+    "CLAUDE.md",
+];
+
+/// A repository with every file of the kit, in which every check passes, except for the lines given in `changed`:
 /// the name of a check and its command, or `None` to leave the check out.
 fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Result<TempDir> {
     let mut config = String::from("checks:\n");
@@ -31,9 +41,18 @@ fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Resu
     }
     let dir = TempDir::new(name)?;
     dir.git(&["init", "--quiet"])?;
-    fs::create_dir(dir.path().join(".devflow"))?;
+    fs::create_dir_all(dir.path().join(".devflow/hooks"))?;
+    for file in KIT {
+        fs::write(dir.path().join(file), "")?;
+    }
     fs::write(dir.path().join(".devflow/config.yml"), config + rest)?;
     Ok(dir)
+}
+
+fn commit_all(dir: &TempDir) -> io::Result<()> {
+    dir.git(&["add", "--all", "--force"])?;
+    let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+    dir.git(&[&name[..], &["commit", "--quiet", "--message=all"]].concat())
 }
 
 fn setup_check(dir: &TempDir) -> io::Result<(Output, String)> {
@@ -139,4 +158,86 @@ fn a_broken_configuration_runs_nothing() {
     let message = String::from_utf8_lossy(&output.stderr);
     assert!(message.contains(".devflow/config.yml:14: "), "{message}");
     assert!(!dir.path().join("ran").exists());
+}
+
+#[test]
+fn e02_t03_c1_a_tracked_file_that_an_ignore_rule_names_is_refused() {
+    let dir = project("setup-ignored", &[], "").unwrap();
+    fs::write(dir.path().join(".gitignore"), "*.log\n!kept.log\n").unwrap();
+    for file in ["ğ a.log", "kept.log"] {
+        fs::write(dir.path().join(file), "").unwrap();
+    }
+    commit_all(&dir).unwrap();
+    // Ignored and not in git is what the rule is for.
+    fs::write(dir.path().join("other.log"), "").unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(result(&text, "ignored files"), Some("failed"));
+    assert!(text.contains("\n    \"ğ a.log\" is in git"), "{text}");
+    assert!(
+        !text.contains("kept.log") && !text.contains("other.log"),
+        "{text}"
+    );
+}
+
+#[test]
+fn e02_t03_c2_a_reference_of_the_guide_that_leads_nowhere_is_refused() {
+    let dir = project("setup-references", &[], "").unwrap();
+    let guide = "Read `docs/plan.md`.\nThen `docs/session.md`, `.devflow/` and `main`.\n";
+    fs::write(dir.path().join("AGENTS.md"), guide).unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let expected = "  references       failed\n    AGENTS.md:1: docs/plan.md does not exist\n  git";
+    assert!(text.contains(expected), "{text}");
+
+    fs::create_dir(dir.path().join("docs")).unwrap();
+    fs::write(dir.path().join("docs/plan.md"), "").unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(result(&text, "references"), Some("passed"));
+}
+
+#[test]
+fn e02_t03_c3_a_missing_file_of_the_kit_is_named_with_the_command_that_restores_it() {
+    let dir = project("setup-kit", &[], "").unwrap();
+    for committed in [false, true] {
+        if committed {
+            commit_all(&dir).unwrap();
+        }
+        for file in KIT {
+            fs::remove_file(dir.path().join(file)).unwrap();
+            let (output, text) = setup_check(&dir).unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            let command = if committed {
+                format!("git checkout HEAD -- {file}")
+            } else {
+                "devflow migrate kit".to_owned()
+            };
+            let expected = format!(
+                "  kit              failed\n    {file} is missing; `{command}` restores it\n  i"
+            );
+            assert!(text.contains(&expected), "{text}");
+            fs::write(dir.path().join(file), "").unwrap();
+        }
+    }
+    // The command that is named really restores the file.
+    fs::remove_file(dir.path().join("CLAUDE.md")).unwrap();
+    dir.git(&["checkout", "--quiet", "HEAD", "--", "CLAUDE.md"])
+        .unwrap();
+    let (output, _) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn e02_t03_c3_hooks_that_are_switched_off_are_named() {
+    let dir = project("setup-hooks", &[], "").unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let expected = "switched off: git looks in .git/hooks, not in .devflow/hooks";
+    assert_eq!(result(&text, "git hooks"), Some(expected));
+
+    dir.git(&["config", "core.hooksPath", ".devflow/hooks"])
+        .unwrap();
+    let (_, text) = setup_check(&dir).unwrap();
+    assert_eq!(result(&text, "git hooks"), Some("switched on"));
 }
