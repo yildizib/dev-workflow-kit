@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status` and `devflow setup check` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check` and `devflow secrets scan` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -122,6 +122,28 @@ And a commit whose code does not pass the quick checks: `format`, `lint`, `unuse
 
 - **They see what is staged.** When there are other changes or new files that are not staged, the staged files are checked in a copy, `.git/devflow/staged`, and your files stay as they are. The `setup` command prepares the copy when it is new, and once more when a check fails there. git lists the copy as a worktree.
 - **They get the names of the staged files** as `"$@"`, for example `lint: npx eslint "$@"`. There is no name when `devflow setup check` runs them, or when there are too many files; the command must check the whole project then.
+
+And on every branch a commit in which `devflow secrets scan` finds something.
+
+### Secrets
+
+`devflow secrets scan` reads the whole staged content of every file that is part of the commit, code and documents alike. It looks for:
+
+- tokens of known services (AWS, GitHub, Google, Slack, Stripe, Anthropic, OpenAI, npm and others), private keys, and files such as `.env` or `*.p12`
+- a password in an address, as in `postgres://user:...@host`
+- a value with a telling name, such as `password`, `api_key` or `token`, when it has at least 8 characters and a digit or a sign in it
+- text of 24 characters or more that looks random
+- card numbers, bank account numbers (IBAN) and private email addresses
+
+A finding names the file, the line, the kind and at most the first four characters. The secret itself is never shown:
+
+```
+docs/setup.md:12: GitHub token (ghp_...)
+```
+
+Take the secret out and stage the file again. One that was pushed or shared before must be replaced at its service. References such as `${DB_PASSWORD}` and examples such as `changeme` are no findings.
+
+The scan finds what looks like a secret. It misses a password made of plain words, a key of only small letters and digits without a telling name (it looks like a hash), and some random keys: about one of five with 24 characters, one of thirty with 40.
 
 Exit codes of every command: 0 passed, 1 something is not in order, 2 wrong use or an error of devflow itself.
 

@@ -5,3 +5,4 @@ pub mod commit;
 pub mod epic;
 pub mod kit;
 pub mod message;
+pub mod secrets;

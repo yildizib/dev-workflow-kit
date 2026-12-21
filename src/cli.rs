@@ -3,6 +3,7 @@
 mod handover;
 mod hook;
 mod init;
+mod secrets;
 mod setup;
 mod show;
 mod status;
@@ -18,12 +19,13 @@ devflow: a workflow tool for solo developers who build with an AI agent
 Usage: devflow <command>
 
 Commands:
-  help         Show this text
-  init         Set devflow up in this project
-  setup check  Check the files of devflow and run every check command once
-  status       Show the branch, the releases, the epics and the open tasks
-  hook <name>  Check a commit; the git hooks of the project call it
-  --version    Show the version
+  help          Show this text
+  init          Set devflow up in this project
+  setup check   Check the files of devflow and run every check command once
+  status        Show the branch, the releases, the epics and the open tasks
+  secrets scan  Search the staged content for passwords, tokens and private data
+  hook <name>   Check a commit; the git hooks of the project call it
+  --version     Show the version
 ";
 
 /// How a command ended, as the caller of the program sees it.
@@ -80,6 +82,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut rest = rest;
     let seconds = match command.as_str() {
         "setup" => "check",
+        "secrets" => "scan",
         "hook" => "pre-commit or commit-msg",
         _ => "",
     };
@@ -100,6 +103,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "init"
             | "setup check"
             | "status"
+            | "secrets scan"
             | "hook pre-commit"
             | "hook commit-msg"
     );
@@ -119,6 +123,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "setup check" => match setup::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
+        },
+        "secrets scan" => match secrets::scan(&std::env::current_dir()?) {
+            Ok(reasons) if reasons.is_empty() => "No secret found in what is staged.\n".to_owned(),
+            result => return hooked(result, err),
         },
         "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
         "hook commit-msg" => {
@@ -144,8 +152,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     Ok(Exit::Passed)
 }
 
-/// Shows why a git hook stops the step.
-fn hooked(result: Result<Vec<String>, hook::HookError>, err: &mut dyn Write) -> io::Result<Exit> {
+/// Shows why a gate stops the step.
+fn hooked<E: Display>(result: Result<Vec<String>, E>, err: &mut dyn Write) -> io::Result<Exit> {
     let reasons = match result {
         Ok(reasons) => reasons,
         Err(error) => return failed(err, &error),

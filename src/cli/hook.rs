@@ -7,6 +7,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use super::secrets;
 use crate::adapters::agent;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::FileError;
@@ -28,6 +29,7 @@ pub fn pre_commit(dir: &Path, out: &mut dyn Write) -> Result<Vec<String>, HookEr
         commit::list(&mut text, &ignored)?;
         reasons.push(text);
     }
+    reasons.extend(secrets::staged(&repository)?);
     // What is refused anyway needs no slow check.
     if reasons.is_empty() {
         reasons = commit_checks::run(&repository, &staged, out)?;
