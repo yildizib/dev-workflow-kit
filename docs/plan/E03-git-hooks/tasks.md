@@ -10,7 +10,7 @@ Out of scope: the checks of the code (T03)
 Documents: README (hook)
 
 ## T02 commit-message
-status: in_progress | issue: github#119 | branch: feature/E03-T02-commit-message | pr: | depends: none
+status: completed | issue: github#119 | branch: feature/E03-T02-commit-message | pr: #127 (9e5bc4c) | depends: none
 Goal: `devflow hook commit-msg` demands the ID that fits the branch.
 - [ ] E03-T02-C1: On a task branch the task ID is demanded, on an epic or fix branch the epic ID; `docs/`, `pages/`, `kit/` and release branches and merge commits need none.
 - [ ] E03-T02-C2: A commit of the agent without a well-formed tag `AI-<vendor>-<model>` on a line of its own is refused; a commit of the developer needs none.
