@@ -3,10 +3,10 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{ChildStdin, ChildStdout, Command, Output, Stdio};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
@@ -126,6 +126,59 @@ impl Repository {
             "--ignore-submodules=none",
         ];
         Ok(names(&answer(&self.root, &args)?))
+    }
+
+    /// Calls `each` with every staged file and its staged content. A deleted one has none, and
+    /// the content of a submodule lies in another repository.
+    pub fn each_staged(&self, mut each: impl FnMut(&Path, &[u8])) -> Result<(), GitError> {
+        let args = [
+            "diff",
+            "--cached",
+            "--raw",
+            "-z",
+            "--no-abbrev",
+            "--no-renames",
+            "--no-relative",
+            "--diff-filter=ACMT",
+            "--ignore-submodules=all",
+        ];
+        let staged = answer(&self.root, &args)?;
+        // `:<old mode> <new mode> <old id> <new id> <status>`, and then the name.
+        let mut fields = staged.split(|byte| *byte == 0);
+        let mut files = Vec::new();
+        while let (Some(entry), Some(name)) = (fields.next(), fields.next()) {
+            let entry = String::from_utf8_lossy(entry);
+            let id = entry.split(' ').nth(3).unwrap_or_default().to_owned();
+            files.push((PathBuf::from(OsString::from_vec(name.to_vec())), id));
+        }
+        if files.is_empty() {
+            return Ok(());
+        }
+
+        let args = ["cat-file", "--batch"];
+        let mut child = command(&self.root, &args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(GitError::NotStarted)?;
+        let mut result = Ok(());
+        if let (Some(mut ask), Some(answers)) = (child.stdin.take(), child.stdout.take()) {
+            let mut answers = BufReader::new(answers);
+            for (file, id) in &files {
+                match object(&mut ask, &mut answers, id) {
+                    Ok(content) => each(file, &content),
+                    Err(error) => {
+                        let file = file.clone();
+                        result = Err(GitError::Unreadable { file, error });
+                        break;
+                    }
+                }
+            }
+        }
+        // Its pipes are closed now, so it ends.
+        child.wait().map_err(GitError::NotStarted)?;
+        result
     }
 
     /// Whether the working copy is what is staged: no change and no new file beside it.
@@ -387,6 +440,31 @@ pub fn hash_of(dir: &Path, file: &Path) -> Result<String, GitError> {
     command.arg(file);
     let output = succeed(command, &["hash-object"])?;
     Ok(String::from_utf8_lossy(&without_line_end(output)).into_owned())
+}
+
+/// Asks a running `git cat-file --batch` for one object.
+fn object(
+    ask: &mut ChildStdin,
+    answers: &mut BufReader<ChildStdout>,
+    id: &str,
+) -> io::Result<Vec<u8>> {
+    writeln!(ask, "{id}")?;
+    // `<id> <type> <size>`, the content and a line end.
+    let mut head = String::new();
+    answers.read_line(&mut head)?;
+    let size = head.trim_end().rsplit(' ').next().map(str::parse::<u64>);
+    let Some(Ok(size)) = size else {
+        return Err(io::Error::other(format!(
+            "git answered '{}'",
+            head.trim_end()
+        )));
+    };
+    let mut content = Vec::new();
+    answers.take(size + 1).read_to_end(&mut content)?;
+    if content.pop() != Some(b'\n') || content.len() as u64 != size {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    Ok(content)
 }
 
 /// What a command that has to work writes to stdout.

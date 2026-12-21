@@ -4,6 +4,7 @@ mod cli;
 mod hook_branches;
 mod hook_checks;
 mod hook_message;
+mod hook_secrets;
 mod init;
 mod init_existing;
 mod own_kit;

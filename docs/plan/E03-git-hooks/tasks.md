@@ -27,7 +27,7 @@ Out of scope: tests before a push (T06)
 Documents: README (configuration)
 
 ## T04 secret-scan
-status: planned | issue: github#121 | branch: | pr: | depends: none
+status: in_progress | issue: github#121 | branch: feature/E03-T04-secret-scan | pr: | depends: none
 Goal: `devflow secrets scan` finds secrets in the staged content.
 - [ ] E03-T04-C1: Known patterns of passwords, tokens, keys, connection strings and private data, and strings of high entropy, are found in code and documents alike.
 - [ ] E03-T04-C2: A finding stops the commit with file and line, and the secret itself is never shown in full.
