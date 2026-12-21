@@ -49,7 +49,11 @@ run "targeted-tests" "${QUICK_TEST_CMD:-}"
 run "contract-test" "${CONTRACT_CMD:-}"
 if [ "$RAN" = 0 ]; then echo "NOT CONFIGURED: no quick-layer command in .devflow/qa.conf, nothing was checked." >&2; exit 2; fi
 if [ -n "$RECEIPT" ]; then
-  if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+  # E15: the local grant state of .claude/settings.json (grants.py rewrites the working copy) is not part of what is
+  # committed; tolerate it when that file is not staged. Any other unstaged change or untracked file still stops it.
+  EXCLUDE=()
+  git diff --cached --quiet -- .claude/settings.json && EXCLUDE=(':(exclude).claude/settings.json')
+  if ! git diff --quiet -- . ${EXCLUDE[@]+"${EXCLUDE[@]}"} || [ -n "$(git ls-files --others --exclude-standard)" ]; then
     echo "- receipt: not saved, there are unstaged changes or untracked files. Stage everything you commit (git add) and set the rest aside, then run this again."
   elif tree=$(git write-tree 2>/dev/null); then
     echo "$tree" > "$RECEIPT"; echo "- receipt: saved for the staged content ($tree)"
