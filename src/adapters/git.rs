@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fmt;
+use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,11 @@ pub struct Repository {
 #[derive(Debug)]
 pub enum GitError {
     NotStarted(io::Error),
+    /// A file of git itself.
+    Unreadable {
+        file: PathBuf,
+        error: io::Error,
+    },
     /// `dir` has no working copy that git can use; `reason` is what git says.
     NoRepository {
         dir: PathBuf,
@@ -36,6 +42,9 @@ impl fmt::Display for GitError {
         match self {
             Self::NotStarted(error) => {
                 write!(f, "git could not be started: {error}. Is it installed?")
+            }
+            Self::Unreadable { file, error } => {
+                write!(f, "{} could not be read: {error}", file.display())
             }
             Self::NoRepository { dir, reason } => write!(
                 f,
@@ -102,12 +111,42 @@ impl Repository {
             "--ignored",
             "--exclude-per-directory=.gitignore",
         ];
-        let output = answer(&self.root, &args)?;
-        let names = output.split(|byte| *byte == 0);
-        Ok(names
-            .filter(|name| !name.is_empty())
-            .map(|name| OsString::from_vec(name.to_vec()).into())
-            .collect())
+        Ok(names(&answer(&self.root, &args)?))
+    }
+
+    /// Every file that the next commit adds, changes or deletes. A renamed one counts twice.
+    pub fn staged(&self) -> Result<Vec<PathBuf>, GitError> {
+        let args = [
+            "diff",
+            "--cached",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-relative",
+            "--ignore-submodules=none",
+        ];
+        Ok(names(&answer(&self.root, &args)?))
+    }
+
+    /// The commits that are being merged; empty when no merge is going on.
+    pub fn merged(&self) -> Result<Vec<String>, GitError> {
+        let output = answer(&self.root, &["rev-parse", "--git-path", "MERGE_HEAD"])?;
+        let file = OsString::from_vec(without_line_end(output));
+        let file = self.root.join(file);
+        match fs::read_to_string(&file) {
+            Ok(text) => Ok(text.lines().map(ToOwned::to_owned).collect()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(GitError::Unreadable { file, error }),
+        }
+    }
+
+    /// Whether `branch` has the commit already, here or as the last fetch saw it on a remote.
+    pub fn is_in(&self, commit: &str, branch: &str) -> Result<bool, GitError> {
+        let contains = format!("--contains={commit}");
+        let here = format!("refs/heads/{branch}");
+        let remote = format!("refs/remotes/*/{branch}");
+        let args = ["for-each-ref", &contains, &here, &remote];
+        Ok(!answer(&self.root, &args)?.is_empty())
     }
 
     /// The folder in which git looks for hooks.
@@ -338,6 +377,15 @@ fn command(dir: &Path, args: &[&str]) -> Command {
     // Messages in one language, because `find_any` reads one.
     command.env("LC_ALL", "C").arg("-C").arg(dir).args(args);
     command
+}
+
+/// Reads names that end with a zero byte.
+fn names(output: &[u8]) -> Vec<PathBuf> {
+    output
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(|name| OsString::from_vec(name.to_vec()).into())
+        .collect()
 }
 
 fn reason(output: &Output) -> String {

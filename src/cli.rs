@@ -1,6 +1,7 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
 mod handover;
+mod hook;
 mod init;
 mod setup;
 mod status;
@@ -20,6 +21,7 @@ Commands:
   init         Set devflow up in this project
   setup check  Check the files of devflow and run every check command once
   status       Show the branch, the releases, the epics and the open tasks
+  hook <name>  Check a commit; the git hooks of the project call it
   --version    Show the version
 ";
 
@@ -75,25 +77,41 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     };
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
-    if command == "setup" {
+    let seconds = match command.as_str() {
+        "setup" => "check",
+        "hook" => "pre-commit or commit-msg",
+        _ => "",
+    };
+    if !seconds.is_empty() {
         let Some((step, after)) = rest.split_first() else {
-            return wrong_use(err, "'setup' needs a second word: check");
+            return wrong_use(err, &format!("'{command}' needs a second word: {seconds}"));
         };
         command = format!("{command} {}", step.to_string_lossy());
         rest = after;
     }
     let known = matches!(
         command.as_str(),
-        "help" | "--help" | "-h" | "--version" | "-V" | "init" | "setup check" | "status"
+        "help"
+            | "--help"
+            | "-h"
+            | "--version"
+            | "-V"
+            | "init"
+            | "setup check"
+            | "status"
+            | "hook pre-commit"
+            | "hook commit-msg"
     );
     if !known {
         return wrong_use(err, &format!("unknown command '{command}'"));
     }
-    if let Some(extra) = rest.first() {
+    // git names the file with the message.
+    let takes = usize::from(command == "hook commit-msg");
+    if let Some(extra) = rest.get(takes) {
         let extra = extra.to_string_lossy();
         return wrong_use(
             err,
-            &format!("'{command}' takes no argument, got '{extra}'"),
+            &format!("'{command}' takes no such argument: '{extra}'"),
         );
     }
     let text = match command.as_str() {
@@ -101,6 +119,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },
+        "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?), err),
+        "hook commit-msg" => return hooked(hook::commit_msg(&std::env::current_dir()?), err),
         "init" => match init::run(&std::env::current_dir()?) {
             Ok(text) => text,
             Err(error) => return failed(err, &error),
@@ -115,6 +135,21 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     out.write_all(text.as_bytes())?;
     out.flush()?;
     Ok(Exit::Passed)
+}
+
+/// Shows why a git hook stops the step.
+fn hooked(result: Result<Vec<String>, hook::HookError>, err: &mut dyn Write) -> io::Result<Exit> {
+    let reasons = match result {
+        Ok(reasons) => reasons,
+        Err(error) => return failed(err, &error),
+    };
+    for reason in &reasons {
+        writeln!(err, "devflow: {reason}")?;
+    }
+    Ok(match reasons.is_empty() {
+        true => Exit::Passed,
+        false => Exit::Refused,
+    })
 }
 
 fn failed(err: &mut dyn Write, error: &dyn Display) -> io::Result<Exit> {
@@ -172,7 +207,7 @@ mod tests {
             (&["setup", "now"], "unknown command 'setup now'"),
             (
                 &["setup", "check", "all"],
-                "'setup check' takes no argument",
+                "'setup check' takes no such argument",
             ),
         ] {
             let (exit, out, err) = run_with(args);

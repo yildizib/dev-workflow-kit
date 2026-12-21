@@ -1,5 +1,6 @@
 //! The rules of devflow. No files, no processes, no clock.
 
 pub mod checks;
+pub mod commit;
 pub mod epic;
 pub mod kit;
