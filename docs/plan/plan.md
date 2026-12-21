@@ -14,7 +14,7 @@ Must have:
 - a task and an epic close only with proof written by devflow
 
 ### E01 skeleton
-status: planned | depends: none
+status: completed | depends: none
 Goal: `devflow status` reads the plan and shows the releases and epics; the check commands of this project run.
 Out of scope: every other command
 Notes: Includes the spike: can the Claude Code hook mark the commands of the agent, and where does the model name for the AI tag come from?

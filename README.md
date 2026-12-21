@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: design.** There is no working version of this design yet, so nothing below can be installed. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow status` works yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -49,6 +49,32 @@ devflow follows git flow. Tasks merge into the epic branch, epics into `develop`
 - **Agents:** Claude Code first; Codex and OpenCode later. Rights are enforced only where devflow has an adapter for the agent. The quality checks in the git hooks apply everywhere.
 - **Trackers:** local files and GitHub first; GitLab and Jira later. The local files are always the source, and work continues offline or without a remote.
 - **Languages:** any, because each project configures its own build, test and lint commands.
+
+## Build from source
+
+You need a current stable Rust on macOS or Linux. There are no other dependencies.
+
+```
+cargo build --release
+./target/release/devflow --version
+```
+
+## Commands
+
+`devflow status` shows where the project stands: the branch, the releases with their epics, and the tasks of the open epic. It works from any folder of the repository and changes nothing. It reads the plan from `docs/plan/plan.md` and the tasks from `docs/plan/<epic>/tasks.md`; a line it does not understand is reported with file and line.
+
+```
+Repository: /home/me/shop
+Branch: feature/E02-T02-card-form
+
+Release 0.1.0: first sale
+  E01 skeleton  completed
+  E02 payment   in_progress
+
+Tasks of E02 payment
+  T01 card-storage  completed
+  T02 card-form     in_progress
+```
 
 ## Limits
 
