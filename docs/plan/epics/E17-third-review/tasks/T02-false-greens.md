@@ -2,10 +2,10 @@
 id: T02
 epic: E17
 title: close the false greens of the quick layer and the evidence
-status: in_progress
+status: completed
 issue: 69
 branch: feature/69/false-greens
-pr:
+pr: 72
 ---
 ## Goal
 A change cannot be green while the tests that check it did not run, and only a test's name links it to a criterion.
