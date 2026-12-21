@@ -36,7 +36,7 @@ Out of scope: the reading by the agent (T05)
 Documents: README (secrets)
 
 ## T05 secret-review
-status: in_progress | issue: github#122 | branch: feature/E03-T05-secret-review | pr: | depends: T01, T04
+status: completed | issue: github#122 | branch: feature/E03-T05-secret-review | pr: #130 (89cdf88) | depends: T01, T04
 Goal: The agent reads the staged diff too, and only the developer releases a false alarm.
 - [ ] E03-T05-C1: A commit of the agent without the record of `devflow secrets review` for exactly the staged content, or with a finding in it, is refused.
 - [ ] E03-T05-C2: `devflow secrets allow` releases one finding with a reason, and refuses a call by the agent.
