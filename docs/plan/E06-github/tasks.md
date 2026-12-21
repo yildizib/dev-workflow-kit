@@ -19,7 +19,7 @@ Out of scope: the epic issue (T03), closing the issue (T04)
 Documents: README (task)
 
 ## T03 epic-issue
-status: verified | issue: github#186 | branch: feature/E06-T03-epic-issue | pr: | depends: T01
+status: completed | issue: github#186 | branch: feature/E06-T03-epic-issue | pr: local (88af0d9) | depends: T01
 Goal: `devflow epic start` opens the issue of the epic.
 - [x] E06-T03-C1: Connected, it opens an issue with the goal and the criteria of the epic and writes `Issue: github#<number>` into `epic.md`.
 - [x] E06-T03-C2: Local only or offline, the epic starts and `epic.md` says `Issue: pending`.
