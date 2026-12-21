@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check`, `devflow task start`, `block`, `unblock`, `verify` and `review`, and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan`, `devflow epic start`, `devflow epic check`, `devflow task start`, `block`, `unblock`, `verify`, `review` and `finish`, and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -135,6 +135,8 @@ A review of the task is optional. `devflow task review` shows the agent what to 
 values:
   task_review: required
 ```
+
+`devflow task finish` merges the task into the branch of its epic. It trusts neither the hooks nor the status and looks again: the proof is there, was written by devflow on this computer, and is for exactly this code; every criterion is green; the branch has the newest state of the epic; no secret came in; and every document that the task names under `Documents:` is changed, or says why not: `README (no change: the command stays)`. The `[manual]` criteria are asked in the terminal, and only you can answer them: a command of the agent is refused. Then the whole task becomes one commit on the branch of the epic, and a second commit writes the status and the merge down. When a step fails, both branches stay as they were. Pull requests are not opened yet; push the branch of the epic yourself.
 
 `devflow setup check` shows whether everything devflow needs is in place. First it looks at the files:
 

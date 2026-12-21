@@ -61,7 +61,7 @@ Out of scope: the review of the epic (E08)
 Documents: README (task, configuration)
 
 ## T08 task-finish
-status: planned | issue: github#165 | branch: | pr: | depends: T07
+status: in_progress | issue: github#165 | branch: feature/E05-T08-task-finish | pr: | depends: T07
 Goal: `devflow task finish` checks a task again and merges it into the epic branch.
 - [ ] E05-T08-C1: It trusts neither the hooks nor the status: a missing proof, one for other code, one changed by hand, a red or empty criterion, or a branch without the current epic branch is refused, and nothing is changed.
 - [ ] E05-T08-C2: It asks the `[manual]` criteria in an interactive terminal, refuses without one, and refuses a command marked as run by an agent; the answer reaches the proof file.

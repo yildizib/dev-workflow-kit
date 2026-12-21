@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use super::Exit;
+use super::secrets::SecretsError;
 use super::show::{report, start};
 use crate::adapters::git::{self, GitError};
 use crate::adapters::project_files::{self, FileError};
@@ -18,6 +19,7 @@ pub type Answer = Result<Result<String, String>, DocumentError>;
 pub enum DocumentError {
     Git(GitError),
     File(FileError),
+    Secrets(SecretsError),
     Output(io::Error),
     /// A check command that could not be started.
     NotRun {
@@ -31,6 +33,7 @@ impl fmt::Display for DocumentError {
         match self {
             Self::Git(error) => error.fmt(f),
             Self::File(error) => error.fmt(f),
+            Self::Secrets(error) => error.fmt(f),
             Self::NotRun { command, error } => write!(f, "`{command}` could not be run: {error}"),
             Self::Output(error) => write!(f, "the result could not be written: {error}"),
         }
@@ -40,6 +43,12 @@ impl fmt::Display for DocumentError {
 impl From<GitError> for DocumentError {
     fn from(error: GitError) -> Self {
         Self::Git(error)
+    }
+}
+
+impl From<SecretsError> for DocumentError {
+    fn from(error: SecretsError) -> Self {
+        Self::Secrets(error)
     }
 }
 

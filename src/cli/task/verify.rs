@@ -71,10 +71,9 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let mut outcome = run(root, &config, needs_tests, out)?;
 
     writeln!(out)?;
-    let id = |c: &Criterion| criteria::id(own.epic.id, own.task.id, c.number);
     let mut rows = Vec::new();
     for criterion in &own.task.criteria {
-        let row = row(&id(criterion), criterion, &outcome.tests);
+        let row = row(&own, criterion, &outcome.tests);
         writeln!(out, "  {}  {}", row.criterion, row.result)?;
         for test in row.tests.iter().filter(|_| row.result == "red") {
             writeln!(out, "    failed: {test}")?;
@@ -239,18 +238,19 @@ fn results(place: &str, text: &str) -> Result<Vec<TestResult>, String> {
     read.map_err(|(line, message)| format!("{place}, line {line}: {message}"))
 }
 
-fn row(id: &str, criterion: &Criterion, tests: &[TestResult]) -> Row {
-    let (mark, tests, result) = match criterion.proof {
-        ProofKind::Epic => (" [epic]", Vec::new(), "open"),
-        ProofKind::Manual => (" [manual]", Vec::new(), "open"),
-        ProofKind::Task => match criteria::result(id, tests) {
-            Evidence::Green(tests) => ("", tests, "green"),
-            Evidence::Red(tests) => ("", tests, "red"),
-            Evidence::Empty => ("", Vec::new(), "empty"),
+fn row(own: &Own, criterion: &Criterion, tests: &[TestResult]) -> Row {
+    let id = criteria::id(own.epic.id, own.task.id, criterion.number);
+    let label = criteria::label(own.epic.id, own.task.id, criterion);
+    let (tests, result) = match criterion.proof {
+        ProofKind::Epic | ProofKind::Manual => (Vec::new(), "open"),
+        ProofKind::Task => match criteria::result(&id, tests) {
+            Evidence::Green(tests) => (tests, "green"),
+            Evidence::Red(tests) => (tests, "red"),
+            Evidence::Empty => (Vec::new(), "empty"),
         },
     };
     Row {
-        criterion: format!("{id}{mark}"),
+        criterion: label,
         shows: criterion.text.clone(),
         tests: tests.into_iter().map(ToOwned::to_owned).collect(),
         result: result.to_owned(),

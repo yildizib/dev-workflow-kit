@@ -68,6 +68,7 @@ Commands:
   task review clean
   task review finding open|fixed|debt <what>
                 Write the review into the proof
+  task finish   Check the task once more and merge it into the branch of its epic
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -134,7 +135,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let seconds = match command.as_str() {
         "setup" => "check",
         "epic" => "start or check",
-        "task" => "start, block, unblock, verify or review",
+        "task" => "start, block, unblock, verify, review or finish",
         "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
@@ -174,6 +175,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "task unblock"
             | "task verify"
             | "task review"
+            | "task finish"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -277,7 +279,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
-        "task start" | "task block" | "task unblock" => {
+        "task start" | "task block" | "task unblock" | "task finish" => {
             let dir = std::env::current_dir()?;
             let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
             // One line, also when the reason has more.
@@ -292,6 +294,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                     return wrong_use(err, "it is `devflow task block <reason>`");
                 }
                 "task block" => task::block(&dir, &words),
+                "task finish" => task::finish(&dir),
                 _ => task::unblock(&dir),
             };
             match result {

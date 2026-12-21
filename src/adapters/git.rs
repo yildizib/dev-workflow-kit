@@ -1,6 +1,7 @@
 //! Reads and changes a repository through the `git` command.
 
 mod fingerprint;
+mod merge;
 
 use std::ffi::OsString;
 use std::fmt;
@@ -169,6 +170,17 @@ impl Repository {
             Some(name) => format!("--remotes={name}"),
             None => "--remotes".to_owned(),
         };
+        let mut without = vec![&*remotes];
+        without.extend(known);
+        self.brought(commit, &without)
+    }
+
+    /// Every file that the commits after `from` up to `commit` bring, whatever a remote has.
+    pub fn blobs_since(&self, commit: &str, from: &str) -> Result<Vec<Blob>, GitError> {
+        self.brought(commit, &[from])
+    }
+
+    fn brought(&self, commit: &str, without: &[&str]) -> Result<Vec<Blob>, GitError> {
         let mut args = vec![
             "-c",
             "log.showRoot=true",
@@ -184,9 +196,8 @@ impl Repository {
             "--no-relative",
             commit,
             "--not",
-            &remotes,
         ];
-        args.extend(known);
+        args.extend(without);
         args.push("--");
         Ok(blobs(&answer(&self.root, &args)?))
     }
