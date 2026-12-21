@@ -5,7 +5,7 @@
 
 use std::iter::Peekable;
 
-use super::terms::{EpicId, ReadError, Status};
+use super::terms::{EpicId, Mistake, ReadError, Status};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
@@ -47,9 +47,6 @@ pub fn read(file: &str, text: &str) -> Result<Plan, ReadError> {
         }),
     }
 }
-
-/// A line, and what is wrong there.
-pub type Mistake = (usize, String);
 
 /// Reads as much as possible and gives every mistake: broken lines, and parts that are missing.
 pub fn read_all(text: &str) -> (Plan, Vec<Mistake>) {

@@ -41,6 +41,9 @@ pub const INSTALL: &str = "kit/devflow-install";
 /// The plan of a project.
 pub const PLAN: &str = "docs/plan/plan.md";
 
+/// Holds a folder for every epic that was started, for example `E03-payment`.
+pub const EPICS: &str = "docs/plan";
+
 /// The rules for the code of a project, written from its decision records.
 pub const STANDARDS: &str = "docs/coding-standards.md";
 

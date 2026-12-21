@@ -2,6 +2,7 @@
 
 pub mod checks;
 pub mod commit;
+mod entries;
 pub mod epic;
 pub mod kit;
 pub mod message;
@@ -9,3 +10,4 @@ pub mod plan;
 pub mod push;
 pub mod secrets;
 pub mod standards;
+pub mod tasks;

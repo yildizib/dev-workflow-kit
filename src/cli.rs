@@ -1,5 +1,7 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod documents;
+mod epic;
 mod handover;
 mod hook;
 mod hooks;
@@ -27,6 +29,7 @@ Commands:
   help          Show this text
   init          Set devflow up in this project
   plan check    Look for mistakes in the plan and its documents
+  epic check    Look for mistakes in the documents of the open epic
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -91,7 +94,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
     let seconds = match command.as_str() {
-        "setup" | "plan" => "check",
+        "setup" | "plan" | "epic" => "check",
         "secrets" => "scan, review or allow",
         "hook" => "pre-commit, commit-msg or pre-push",
         _ => "",
@@ -113,6 +116,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "init"
             | "setup check"
             | "plan check"
+            | "epic check"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -141,6 +145,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let text = match command.as_str() {
         "plan check" => match plan::check(&std::env::current_dir()?, out) {
+            Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
+        "epic check" => match epic::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
         },

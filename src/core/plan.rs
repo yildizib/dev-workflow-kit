@@ -1,93 +1,26 @@
 //! The rules of a plan that no single line shows.
 
-use crate::formats::plan::{self, Epic, Mistake, Plan};
-use crate::formats::terms::EpicId;
+use super::entries::{self, Entry};
+use crate::formats::plan;
+use crate::formats::terms::Mistake;
 
 /// Everything that is wrong in the text of a `plan.md`, in the order of its lines.
 pub fn mistakes(text: &str) -> Vec<Mistake> {
     let (plan, mut mistakes) = plan::read_all(text);
-    mistakes.extend(repeated(&plan));
-    mistakes.extend(unknown_dependencies(&plan));
-    mistakes.extend(cycles(&plan));
+    let releases = plan.releases.iter().filter(|r| !r.version.is_empty());
+    let releases = releases.map(|release| (release.line, format!("release {}", release.version)));
+    mistakes.extend(entries::repeated(releases, "the plan"));
+    let epics = plan.releases.iter().flat_map(|release| &release.epics);
+    let epics: Vec<_> = epics
+        .map(|epic| Entry {
+            id: epic.id,
+            line: epic.line,
+            depends: &epic.depends,
+        })
+        .collect();
+    mistakes.extend(entries::mistakes("epic", "the plan", &epics));
     mistakes.sort_by_key(|(line, _)| *line);
     mistakes
-}
-
-fn epics(plan: &Plan) -> impl Iterator<Item = &Epic> {
-    plan.releases.iter().flat_map(|release| &release.epics)
-}
-
-fn find(plan: &Plan, id: EpicId) -> Option<&Epic> {
-    epics(plan).find(|epic| epic.id == id)
-}
-
-/// Releases and epics whose version or ID is used before.
-fn repeated(plan: &Plan) -> Vec<Mistake> {
-    let releases = plan.releases.iter().filter(|r| !r.version.is_empty());
-    let named = releases
-        .map(|release| (release.line, format!("release {}", release.version)))
-        .chain(epics(plan).map(|epic| (epic.line, format!("epic {}", epic.id))));
-    let mut seen: Vec<Mistake> = Vec::new();
-    let mut mistakes = Vec::new();
-    for (line, name) in named {
-        if let Some((first, _)) = seen.iter().find(|(_, other)| *other == name) {
-            let message = format!("{name} is in the plan twice; the first is in line {first}");
-            mistakes.push((line, message));
-        } else {
-            seen.push((line, name));
-        }
-    }
-    mistakes
-}
-
-fn unknown_dependencies(plan: &Plan) -> Vec<Mistake> {
-    let mut mistakes = Vec::new();
-    for epic in epics(plan) {
-        for id in &epic.depends {
-            if find(plan, *id).is_none() {
-                let message = format!("epic {} depends on {id}, which is not in the plan", epic.id);
-                mistakes.push((epic.line + 1, message));
-            }
-        }
-    }
-    mistakes
-}
-
-/// At least one cycle of every group of epics that wait for each other.
-fn cycles(plan: &Plan) -> Vec<Mistake> {
-    let (mut done, mut found) = (Vec::new(), Vec::new());
-    for epic in epics(plan) {
-        follow(plan, epic, &mut Vec::new(), &mut done, &mut found);
-    }
-    found
-}
-
-/// Follows the dependencies of `epic`. `path` are the epics on the way to it.
-fn follow<'a>(
-    plan: &'a Plan,
-    epic: &'a Epic,
-    path: &mut Vec<&'a Epic>,
-    done: &mut Vec<EpicId>,
-    found: &mut Vec<Mistake>,
-) {
-    if let Some(start) = path.iter().position(|other| other.id == epic.id) {
-        let ids = path[start..].iter().chain([&epic]);
-        let circle: Vec<_> = ids.map(|epic| epic.id.to_string()).collect();
-        let message = format!("epics wait for each other: {}", circle.join(" -> "));
-        found.push((path[start].line + 1, message));
-        return;
-    }
-    if done.contains(&epic.id) {
-        return;
-    }
-    path.push(epic);
-    for id in &epic.depends {
-        if let Some(next) = find(plan, *id) {
-            follow(plan, next, path, done, found);
-        }
-    }
-    path.pop();
-    done.push(epic.id);
 }
 
 #[cfg(test)]

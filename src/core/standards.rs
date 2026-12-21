@@ -2,7 +2,7 @@
 
 use super::kit::DECISIONS;
 use crate::formats::decision;
-use crate::formats::plan::Mistake;
+use crate::formats::terms::Mistake;
 
 /// The file of a decision record.
 pub struct Record {
