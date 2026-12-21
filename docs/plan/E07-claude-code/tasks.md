@@ -10,7 +10,7 @@ Out of scope: deciding a step (T02)
 Documents: README (rights)
 
 ## T02 step-decision
-status: verified | issue: github#193 | branch: feature/E07-T02-step-decision | pr: | depends: T01
+status: completed | issue: github#193 | branch: feature/E07-T02-step-decision | pr: local (ac2c85c) | depends: T01
 Goal: One function says whether a step of the agent is allowed, asked or stopped.
 - [x] E07-T02-C1: A step with its right granted and a complete proof is allowed; with the right missing it is asked; with a missing proof it is stopped, whatever the right, and the missing check is named.
 - [x] E07-T02-C2: A right belongs to the kind of step and not to the tool: `gh issue create` and `devflow task start` need the same right, and an unknown writing command such as `gh api` is asked.
