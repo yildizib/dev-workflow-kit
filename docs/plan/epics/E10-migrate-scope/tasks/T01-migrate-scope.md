@@ -2,7 +2,7 @@
 id: T01
 epic: E10
 title: Scope option for migrate
-status: created
+status: in_progress
 issue: 36
 branch: feature/36/migrate-scope
 pr:
@@ -19,5 +19,6 @@ Let the user bring only the kit into a project that is already under way, withou
 - E10-C6: The skill and README describe `--scope`.
 
 ## Notes
-- Open decision: with `--scope kit`, an existing `.claude/settings.json` of the project is merged, never overwritten, so the project's own rules stay.
+- Not implemented: merging an existing `.claude/settings.json`. As with `--scope all`, an existing file is never overwritten and an ATTENTION line asks the user to merge by hand. A real JSON merge would be a separate task.
+- With `--scope kit` the skill is not written into the project (it is installed per user by `docs/install-skill.sh`), and `.gitattributes`, `AGENTS.md` and `CLAUDE.md` are not written either; an ATTENTION line says the rules are not loaded.
 - The user approved the plan on 2026-12-21. The epic number is E10 because E09 was not used for a plan.

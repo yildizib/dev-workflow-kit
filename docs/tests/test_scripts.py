@@ -1330,6 +1330,72 @@ class MigrateTest(Base):
         r = self.run_cmd(DEVFLOW, "init", "--project", self.path("fresh"))
         self.assertEqual(r.returncode, 0, r.stdout)  # already initialised: only missing files are added
 
+
+    def test_E10_C1_without_a_scope_migrate_is_the_same_as_scope_all(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        plain = self.migrate()
+        full = self.migrate("old", "--scope", "all")
+        self.assertEqual(full.returncode, 0, full.stdout)
+        self.assertEqual(full.stdout, plain.stdout)
+
+    def test_E10_C2_scope_kit_writes_only_the_kit_files(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        r = self.migrate("old", "--scope", "kit", "--apply")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        after = self.snapshot("old")
+        for rel in after:
+            if rel not in before:
+                self.assertTrue(rel.startswith((".devflow/", ".git/")) or rel == ".claude/settings.json", rel)
+        for rel, digest in before.items():
+            if not rel.startswith(".git/"):
+                self.assertEqual(after.get(rel), digest, rel)
+        self.assertTrue(os.path.exists(self.path("old", ".devflow", "version")))
+        self.assertTrue(os.path.exists(self.path("old", ".claude", "settings.json")))
+        for absent in ("CLAUDE.md", ".github", "docs/coding-standards.md", "docs/project-profile.md", ".gitignore"):
+            self.assertFalse(os.path.exists(self.path("old", absent)), absent)
+
+    def test_E10_C3_scope_kit_does_not_look_at_the_plan_or_the_issues(self):
+        self.old_project()
+        self.fake_gh(prs="", issues="1\n2\n")
+        out = self.migrate("old", "--scope", "kit").stdout
+        self.assertNotRegex(out, r"(?m)^PLAN ")
+        self.assertNotIn("plan files", out.lower().replace("your plan files were not touched", ""))
+        self.assertNotRegex(out, r"(?m)^(PLAN|ISSUE) ")
+        done = self.migrate("old", "--scope", "kit", "--apply").stdout
+        self.assertNotIn("convert them", done)
+
+    def test_E10_C4_an_invalid_scope_stops_and_writes_nothing(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        for args in (("--scope", "bogus"), ("--scope", "bogus", "--apply"), ("--scope",), ("--scope", "")):
+            with self.subTest(msg=" ".join(args)):
+                r = self.migrate("old", *args)
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertRegex(r.stdout, r"(?i)scope")
+                self.assertEqual(self.snapshot("old"), before)
+
+    def test_E10_C5_the_dry_run_lists_what_the_scope_would_write(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        kit = self.migrate("old", "--scope", "kit").stdout
+        full = self.migrate("old", "--scope", "all").stdout
+        self.assertEqual(self.snapshot("old"), before)
+        self.assertRegex(kit, r"(?m)^(ADD|SKIPPED) +\.devflow/scripts/")
+        self.assertRegex(kit, r"(?m)^ADD +\.claude/settings\.json")
+        for f in ("CLAUDE.md", "docs/coding-standards.md", ".gitignore"):
+            self.assertNotRegex(kit, r"(?m)^ADD +%s" % re.escape(f))
+            self.assertRegex(full, r"(?m)^ADD +%s" % re.escape(f))
+
+    def test_E10_C6_the_skill_and_the_readme_describe_the_scope(self):
+        skill = repo_text("docs", "skills", "devflow", "SKILL.md")
+        self.assertIn("--scope", skill.split("## `/devflow migrate`", 1)[1].split("\n## ", 1)[0])
+        self.assertIn("--scope kit", repo_text("README.md"))
+
     def apply(self, name="old"):
         return self.migrate(name, "--apply")
 
