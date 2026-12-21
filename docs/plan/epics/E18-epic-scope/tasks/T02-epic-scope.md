@@ -2,7 +2,7 @@
 id: T02
 epic: E18
 title: give the epic gate the scope of its epic
-status: created
+status: in_progress
 issue: 76
 branch: feature/76/epic-scope
 pr:

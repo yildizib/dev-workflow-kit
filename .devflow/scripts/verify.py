@@ -332,6 +332,24 @@ def epic_issues(root, epic):
     return {m.get("issue", "").lstrip("#") for m in metas} - {""}
 
 
+def epic_changes(root, epic):
+    """(the commits that name an issue of this epic, the files they changed): the scope of its gate.
+
+    Both are empty when nothing is found or the history is incomplete; then everything must be checked."""
+    own = epic_issues(root, epic)
+    if not own or git("rev-parse", "--is-shallow-repository", root=root)[1].strip() != "false":
+        return [], []
+    rc, out = git("-c", "core.quotepath=off", "log", "--no-merges", "--no-renames", "--name-only",
+                  "--format=%x1e%H%x1f%B%x1f", root=root)
+    commits, files = [], set()
+    for entry in out.split("\x1e") if rc == 0 else []:
+        parts = entry.split("\x1f")  # git() strips the output, separators included: the first and last may lack one
+        if len(parts) == 3 and own & set(re.findall(r"#(\d+)", parts[1])):
+            commits.append(parts[0])
+            files.update(n for n in parts[2].split("\n") if n)
+    return commits, sorted(files)
+
+
 def late_changes(root, epic, tag):
     """Code changes after the tag that may belong to this epic.
 
@@ -544,6 +562,12 @@ def cmd_audit(a):
     return 1 if (a.strict and b.has_error()) else 0
 
 
+def cmd_scope(a):
+    commits, files = epic_changes(ROOT, a.epic)
+    print("\n".join(commits if a.commits else files))
+    return 0
+
+
 def cmd_close(a):
     folder = epic_folder(ROOT, a.epic)
     if not folder:
@@ -582,9 +606,12 @@ def main():
     o.add_argument("--note", dest="note")
     d = s.add_parser("audit"); d.add_argument("--epic"); d.add_argument("--strict", action="store_true")
     d.add_argument("--remote", action="store_true", help="also compare the plan with the PRs and issues on GitHub (gh)")
+    sc = s.add_parser("scope", help="the files changed by the commits of an epic (used by full_qa.sh)"); sc.add_argument("epic")
+    sc.add_argument("--commits", action="store_true", help="the commits instead of the files")
     c = s.add_parser("close"); c.add_argument("epic")
     a = p.parse_args()
-    return {"evidence": cmd_evidence, "ask": cmd_ask, "approve": cmd_approve, "audit": cmd_audit, "close": cmd_close}[a.command](a)
+    return {"evidence": cmd_evidence, "ask": cmd_ask, "approve": cmd_approve, "audit": cmd_audit, "scope": cmd_scope,
+            "close": cmd_close}[a.command](a)
 
 
 if __name__ == "__main__":
