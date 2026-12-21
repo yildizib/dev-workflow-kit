@@ -2556,6 +2556,44 @@ class CommittedSettingsTest(Base):
         self.write("g/.claude/settings.json", '{"permissions": {"ask": []}}\n')  # a grant removed the rule
         self.assertIn("Bash(git push:*)", committed_text(".claude/settings.json", root=p))
 
+class QuickScopeTest(Base):
+    """E14-T01: quick.sh tells the qa.conf commands which files the staged change touches."""
+
+    def scope(self, p):
+        self.set_conf("p", QUICK_TEST_CMD=r"printf '%s|%s|%s' \"\$QUICK_ALL\" \"\$CHANGED_SH\" \"\$CHANGED_PY\" > scope.out")
+        r = self.run_cmd(".devflow/scripts/quick.sh", cwd=p)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        all_, sh_, py_ = self.read("p/scope.out").split("|")
+        return all_, set(sh_.split()), set(py_.split())
+
+    def test_E14_C1_staged_files_are_sorted_into_shell_and_python(self):
+        p = self.project("p")
+        self.write("p/a.py", "x = 1\n")
+        self.write("p/b.sh", "true\n")
+        self.write("p/.devflow/scripts/hooks/pre-commit", "true\n")
+        self.write("p/notes.md", "x\n")
+        self.git("add", "-A", cwd=p)
+        all_, sh_, py_ = self.scope(p)
+        self.assertEqual(all_, "0")
+        self.assertEqual(py_, {"a.py"})
+        self.assertEqual(sh_, {"b.sh", ".devflow/scripts/hooks/pre-commit"})
+
+    def test_E14_C1_nothing_usable_means_everything(self):
+        p = self.project("p")
+        self.assertEqual(self.scope(p), ("1", set(), set()))  # nothing staged
+        shutil.rmtree(os.path.join(p, ".git"))
+        self.assertEqual(self.scope(p), ("1", set(), set()))  # not a git repository
+
+    def test_E14_C1_a_deleted_file_is_not_listed(self):
+        p = self.project("p")
+        self.write("p/gone.py", "x = 1\n")
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-qm", "base", cwd=p)
+        self.git("rm", "-q", "gone.py", cwd=p)
+        self.write("p/kept.py", "x = 2\n")
+        self.git("add", "-A", cwd=p)
+        self.assertEqual(self.scope(p), ("0", set(), {"kept.py"}))
+
 
 if __name__ == "__main__":
     unittest.main()
