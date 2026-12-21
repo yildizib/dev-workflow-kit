@@ -2659,6 +2659,46 @@ class QuickSelectTest(Base):
                 self.assertLessEqual(naming, sel([path]))
         self.assertIn("GrantsTest", sel([".devflow/workflow/git-workflow.md"]))
 
+    SAMPLE = ("import os\n\n\ndef helper():\n    return 1\n\n\nclass Base:\n    x = 1\n\n\n"
+              "class GuardTest(Base):\n    def test_a(self):\n        pass\n\n\n"
+              "class QaTest(Base):\n    def test_b(self):\n        pass\n\n\n"
+              "class UserTest(Base):\n    borrowed = QaTest.__dict__['test_b']\n\n\nif __name__ == '__main__':\n    pass\n")
+
+    def test_E18_C1_a_change_inside_test_classes_selects_only_those(self):
+        mod, old = self.select(), self.SAMPLE
+        self.assertEqual(mod.changed_classes(old, old.replace("def test_a(self):", "def test_a2(self):")), {"GuardTest"})
+        self.assertEqual(mod.changed_classes(old, old.replace("def test_b(self):\n        pass", "def test_b(self):\n        return")),
+                         {"QaTest", "UserTest"})  # UserTest borrows from QaTest
+        new = old.replace("if __name__", "class NewTest(Base):\n    def test_n(self):\n        pass\n\n\nif __name__")
+        self.assertEqual(mod.changed_classes(old, new), {"NewTest"})
+        self.assertEqual(mod.changed_classes(old, old.replace("import os\n", "import os\n# a comment\n")), set())
+        self.assertEqual(mod.select(["docs/tests/test_scripts.py", ".devflow/scripts/cleanup.sh"], {"QaTest"}), {"QaTest", "CleanupTest"})
+        self.assertIsNone(mod.select(["docs/tests/test_scripts.py", ".devflow/qa.conf"], {"QaTest"}))
+
+    def test_E18_C2_a_change_outside_the_test_classes_runs_everything(self):
+        mod, old = self.select(), self.SAMPLE
+        for a, b in (("import os", "import re"), ("return 1", "return 2"), ("x = 1", "x = 2"), ("if __name__", "Y = 1\nif __name__"),
+                     ("class QaTest", "class OtherTest"), ("def helper", "def helper(")):
+            with self.subTest(b):
+                self.assertNotEqual(old.replace(a, b), old)
+                self.assertIsNone(mod.changed_classes(old, old.replace(a, b)))
+        self.assertIsNone(mod.changed_classes(None, old))
+        self.assertIsNone(mod.select(["docs/tests/test_scripts.py"], None))
+
+    def test_E18_C1_E18_C2_the_command_compares_the_staged_file_with_the_last_commit(self):
+        p = self.project("p")
+        os.makedirs(self.path("p", "docs", "tests"))
+        shutil.copy(os.path.join(REPO, "docs", "tests", "quick_select.py"), self.path("p", "docs", "tests"))
+        self.write("p/docs/tests/test_scripts.py", self.SAMPLE)
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-qm", "base", cwd=p)
+        self.env.update(QUICK_ALL="0", CHANGED_FILES="docs/tests/test_scripts.py")
+        for a, b, expected in (("def test_a", "def test_a2", "GuardTest"), ("return 1", "return 2", "")):
+            self.write("p/docs/tests/test_scripts.py", self.SAMPLE.replace(a, b))
+            self.git("add", "-A", cwd=p)
+            r = self.run_cmd(sys.executable, "docs/tests/quick_select.py", cwd=p, check=True)
+            self.assertEqual(r.stdout, expected)
+
     def test_E14_C2_every_class_in_the_map_exists(self):
         mod = self.select()
         classes = set(re.findall(r"(?m)^class (\w+)\(", repo_text("docs", "tests", "test_scripts.py")))

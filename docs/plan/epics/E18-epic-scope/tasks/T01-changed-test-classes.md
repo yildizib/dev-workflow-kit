@@ -2,7 +2,7 @@
 id: T01
 epic: E18
 title: select only the changed test classes
-status: created
+status: in_progress
 issue: 75
 branch: feature/75/changed-test-classes
 pr:
