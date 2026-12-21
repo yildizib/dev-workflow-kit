@@ -136,7 +136,9 @@ Before a push the name of the branch on the remote decides:
 | `docs/`, `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
 | Any other name | Refused, with the command that renames the branch. |
 
-The scan reads every new commit, not only the last one: a secret that a later commit took out is still in the history. Tags and the deletion of other branches pass.
+The scan reads every new commit, not only the last one: a secret that a later commit took out is still in the history. A tag is scanned the same way, because it brings its commits along. The deletion of other branches and of tags passes.
+
+git runs no commit hook for `git revert`, `git cherry-pick`, a rebase and a merge that only moves the branch forward. The push still checks what they made.
 
 ### Secrets
 

@@ -29,7 +29,11 @@ pub fn pre_push(
         };
         let known = known(&repository, update)?;
         let new = repository.new_blobs(commit, Some(remote), known)?;
-        reasons.extend(secrets::committed(&repository, commit, &new)?);
+        // A released false alarm cannot get into a commit that has its tag already.
+        let list = if update.is_branch() { commit } else { "HEAD" };
+        let found = secrets::committed(&repository, list, &new)?;
+        // A tag and its branch can be pushed together.
+        reasons.extend(found.filter(|found| !reasons.contains(found)));
         if need == Need::Checks && !is_checked(&repository, commit, known)? {
             to_check.push(commit);
         }

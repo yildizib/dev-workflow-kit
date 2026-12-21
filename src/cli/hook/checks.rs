@@ -44,7 +44,8 @@ pub fn of_a_push(
     out: &mut dyn Write,
 ) -> Result<Vec<String>, HookError> {
     let content = repository.content(commit)?;
-    let is_here = repository.staged_content()? == content && repository.is_as_staged()?;
+    // In this order: files with a conflict have no staged content, and are not as staged.
+    let is_here = repository.is_as_staged()? && repository.staged_content()? == content;
     let kind = Kind {
         checks: checks::of_a_task,
         then: "commit it and push again",

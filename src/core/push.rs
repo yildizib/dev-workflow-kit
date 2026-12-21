@@ -39,7 +39,7 @@ pub fn read(text: &str) -> Result<Vec<Update>, String> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Need {
-    /// A tag, a deleted branch, or a permanent branch that the remote does not have yet.
+    /// Something is deleted, or a permanent branch that the remote does not have yet.
     Nothing,
     Scan,
     /// The scan, and the checks and tests of a task.
@@ -66,9 +66,19 @@ impl fmt::Display for Refused {
     }
 }
 
+impl Update {
+    pub fn is_branch(&self) -> bool {
+        self.name.starts_with("refs/heads/")
+    }
+}
+
 pub fn need(update: &Update) -> Need {
     let Some(branch) = update.name.strip_prefix("refs/heads/") else {
-        return Need::Nothing;
+        // A tag brings its commits along, like a branch.
+        return match update.commit {
+            Some(_) => Need::Scan,
+            None => Need::Nothing,
+        };
     };
     if BRANCHES.contains(&branch) {
         return match update {
@@ -128,7 +138,7 @@ mod tests {
             ("refs/heads/kit/devflow-install", Need::Scan),
             ("refs/heads/epic/E03-git-hooks", Need::Scan),
             ("refs/heads/release/0.1.0", Need::Scan),
-            ("refs/tags/v0.1.0", Need::Nothing),
+            ("refs/tags/v0.1.0", Need::Scan),
         ] {
             assert_eq!(need_of(NEW, name, OLD), expected, "{name}");
             assert_eq!(need_of(NONE, name, OLD), Need::Nothing, "{name}");
