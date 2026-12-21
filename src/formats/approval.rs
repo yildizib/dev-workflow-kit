@@ -1,15 +1,13 @@
 //! The line that says whether the developer has approved a document: `Status: draft` or
 //! `Status: accepted (2026-12-21)`.
 
-use super::date;
 use super::terms::Mistake;
-
-const LABEL: &str = "Status:";
+use super::{date, document};
 
 /// When the developer approved the document. `Ok(None)` is a draft.
 pub fn read(text: &str) -> Result<Option<&str>, Mistake> {
-    let Some((line, status)) = find(text) else {
-        let message = format!("the document has no status; expected '{LABEL} draft'");
+    let Some((line, status)) = document::status(text) else {
+        let message = "the document has no status; expected 'Status: draft'".to_owned();
         return Err((1, message));
     };
     let date = status.strip_prefix("accepted (");
@@ -19,7 +17,7 @@ pub fn read(text: &str) -> Result<Option<&str>, Mistake> {
         None if status == "draft" => Ok(None),
         None => {
             let message = format!(
-                "unknown status '{status}'; expected '{LABEL} draft' or '{LABEL} accepted (<date>)'"
+                "unknown status '{status}'; expected 'Status: draft' or 'Status: accepted (<date>)'"
             );
             Err((line, message))
         }
@@ -28,25 +26,7 @@ pub fn read(text: &str) -> Result<Option<&str>, Mistake> {
 
 /// The text with the approval of this day. Without a status line nothing changes.
 pub fn accept(text: &str, date: &str) -> String {
-    let Some((at, _)) = find(text) else {
-        return text.to_owned();
-    };
-    let lines = (1..).zip(text.split_inclusive('\n'));
-    lines
-        .map(|(number, line)| {
-            if number != at {
-                return line.to_owned();
-            }
-            let end = &line[line.trim_end_matches(['\r', '\n']).len()..];
-            format!("{LABEL} accepted ({date}){end}")
-        })
-        .collect()
-}
-
-/// The first line that has a status, and what it says.
-fn find(text: &str) -> Option<(usize, &str)> {
-    let mut lines = (1..).zip(text.lines());
-    lines.find_map(|(number, line)| Some((number, line.strip_prefix(LABEL)?.trim())))
+    document::with_status(text, &format!("accepted ({date})"))
 }
 
 #[cfg(test)]

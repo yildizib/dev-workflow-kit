@@ -1,5 +1,6 @@
 //! Functional tests: they run the real program.
 
+mod brainstorm;
 mod cli;
 mod epic;
 mod hook_branches;

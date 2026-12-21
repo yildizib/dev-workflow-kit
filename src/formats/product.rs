@@ -1,7 +1,7 @@
 //! The reader and the frame of `product.md` (product document, 6.1).
 
-use super::approval;
 use super::terms::Mistake;
+use super::{approval, document};
 
 /// Every part, with the question it answers.
 const PARTS: [(&str, &str); 6] = [
@@ -19,55 +19,26 @@ const PARTS: [(&str, &str); 6] = [
     ),
 ];
 
-const OPEN: &str = "<!--";
-const CLOSE: &str = "-->";
-
 /// The file as `devflow product start` writes it.
 pub fn frame() -> String {
-    let mut text = "# Product\n\nStatus: draft\n".to_owned();
-    for (part, question) in PARTS {
-        text += &format!("\n## {part}\n\n{OPEN} {question} {CLOSE}\n");
-    }
-    text
+    document::frame("Product", "draft", &PARTS)
 }
 
 /// Everything that is missing in the text of a `product.md`, in the order of its lines.
 pub fn mistakes(text: &str) -> Vec<Mistake> {
     let mut mistakes: Vec<_> = approval::read(text).err().into_iter().collect();
-    let visible = without_comments(text);
+    let visible = document::visible(text);
     for (part, question) in PARTS {
-        let heading = format!("## {part}");
-        let mut lines = (1..).zip(visible.lines());
-        let Some((line, _)) = lines.find(|(_, line)| line.trim_end() == heading) else {
-            mistakes.push((1, format!("the part '{heading}' is missing: {question}")));
-            continue;
-        };
-        let mut content = lines
-            .map(|(_, line)| line)
-            .take_while(|line| !line.starts_with("# ") && !line.starts_with("## "));
-        // A smaller heading, a dash or a line of dots is no answer.
-        let is_answer =
-            |line: &str| !line.starts_with('#') && line.contains(|c: char| c.is_alphanumeric());
-        if !content.any(is_answer) {
-            mistakes.push((line, format!("'{part}' is empty: {question}")));
+        match document::part(&visible, part) {
+            None => mistakes.push((1, format!("the part '## {part}' is missing: {question}"))),
+            Some((line, content)) if content.is_empty() => {
+                mistakes.push((line, format!("'{part}' is empty: {question}")));
+            }
+            Some(_) => {}
         }
     }
     mistakes.sort_by_key(|(line, _)| *line);
     mistakes
-}
-
-/// The text a reader sees. The lines keep their numbers.
-fn without_comments(text: &str) -> String {
-    let mut visible = String::new();
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once(OPEN) {
-        visible += before;
-        // A comment without an end goes on to the end of the file.
-        let (comment, after) = after.split_once(CLOSE).unwrap_or((after, ""));
-        visible.extend(comment.chars().filter(|c| *c == '\n'));
-        rest = after;
-    }
-    visible + rest
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 
 use std::iter::Peekable;
 
-use super::terms::{EpicId, Mistake, ReadError, Status};
+use super::terms::{EpicId, Mistake, ReadError, Status, is_name};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
@@ -290,8 +290,7 @@ fn epic_heading(line: &str) -> Result<(EpicId, String), String> {
         .and_then(|rest| rest.split_once(' '))
         .ok_or_else(|| broken("the ID or the name is missing"))?;
     let id = id.parse().map_err(|why: String| broken(&why))?;
-    let is_name = |c: u8| c.is_ascii_alphanumeric() || c == b'-';
-    if name.is_empty() || !name.bytes().all(is_name) {
+    if !is_name(name) {
         return Err(broken(
             "a name has only ASCII letters, digits and '-', without spaces",
         ));

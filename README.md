@@ -2,7 +2,7 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow plan check`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+> **Status: early development.** Of what is described below, only `devflow init`, `devflow status`, `devflow setup check`, `devflow product`, `devflow brainstorm`, `devflow plan check`, `devflow epic check` and `devflow secrets` work yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 
@@ -92,6 +92,12 @@ Tasks of E02 payment
 `devflow product start` writes `docs/product.md` with a question for every part: user, problem, first release, out of scope, success measure and critical core. It never overwrites a file that exists. The agent asks you the questions and writes your answers below them.
 
 `devflow product check` names every part that is still empty. When you have approved a complete file, the agent records it with `devflow product check --approved`: `Status: draft` becomes `Status: accepted (<date>)`. devflow cannot see who said yes, so check that line in the pull request.
+
+`devflow brainstorm` keeps one file for every topic that has to be thought through before it is planned:
+
+- `devflow brainstorm new card-payment` writes `docs/brainstorm/<date>-card-payment.md` with its parts: question, what we know, options, open questions, direction and rough tasks.
+- `devflow brainstorm list` shows the open topics with the number of their open questions, and the closed ones with their end.
+- `devflow brainstorm close card-payment planned E04, E05` or `devflow brainstorm close card-payment dropped "the bank does not offer it"` writes the end into the file. The epics must be in the plan, and no question may be open: an answered one is marked with `- [x]` or leaves the list.
 
 `devflow plan check` looks for mistakes in the plan, `docs/plan/plan.md`, and in the documents it stands on. It names all of them with file and line in one run:
 
