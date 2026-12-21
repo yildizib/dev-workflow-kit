@@ -52,7 +52,7 @@ Out of scope: commands that change a repository
 Documents: none
 
 ## T07 status-command
-status: planned | issue: github#90 | branch: | pr: | depends: T05, T06
+status: in_progress | issue: github#90 | branch: feature/E01-T07-status-command | pr: | depends: T05, T06
 Goal: `devflow status` shows where the project stands.
 - [ ] E01-T07-C1 [epic]: In a real repository `devflow status` shows the branch, the releases, the epics with their status, and the tasks of the open epic.
 - [ ] E01-T07-C2: Without a plan it says so and names the next step.

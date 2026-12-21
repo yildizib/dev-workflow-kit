@@ -13,7 +13,7 @@ Usage: devflow <command>
 
 Commands:
   help         Show this text
-  status       Show the repository and the branch
+  status       Show the branch, the releases, the epics and the open tasks
   --version    Show the version
 ";
 
