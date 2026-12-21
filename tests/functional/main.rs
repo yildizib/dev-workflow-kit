@@ -21,6 +21,7 @@ mod program_copy;
 mod repository;
 mod setup;
 mod status;
+mod task_review;
 mod task_start;
 mod task_verify;
 mod trusted_copy;

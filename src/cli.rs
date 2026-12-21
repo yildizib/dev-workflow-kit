@@ -64,6 +64,10 @@ Commands:
                 Write down what the task of this branch waits for
   task unblock  Go on with it
   task verify   Run the checks of the task and write the proof of its criteria
+  task review   Show what a review of the task has to read
+  task review clean
+  task review finding open|fixed|debt <what>
+                Write the review into the proof
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -130,7 +134,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let seconds = match command.as_str() {
         "setup" => "check",
         "epic" => "start or check",
-        "task" => "start, block, unblock or verify",
+        "task" => "start, block, unblock, verify or review",
         "plan" => "new, check, show or change",
         "product" => "start or check",
         "brainstorm" => "new, list or close",
@@ -169,6 +173,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "task block"
             | "task unblock"
             | "task verify"
+            | "task review"
             | "status"
             | "secrets scan"
             | "secrets review"
@@ -185,7 +190,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "hook commit-msg" | "brainstorm new" | "task start" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" | "task block" => usize::MAX,
+        "brainstorm close" | "plan change" | "task block" | "task review" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -288,6 +293,33 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 }
                 "task block" => task::block(&dir, &words),
                 _ => task::unblock(&dir),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "task review" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let result = match &words[..] {
+                [] => task::show_review(&dir),
+                ["clean"] => task::record_review(&dir, task::Reading::Clean),
+                ["finding", state, what @ ..] if !what.is_empty() => match state.parse() {
+                    Ok(state) => {
+                        let what = what.join(" ");
+                        task::record_review(&dir, task::Reading::Finding(state, &what))
+                    }
+                    Err(message) => return wrong_use(err, &message),
+                },
+                _ => {
+                    let message = "it is `devflow task review`, then `devflow task review clean` \
+                                   or `devflow task review finding open|fixed|debt <what>`";
+                    return wrong_use(err, message);
+                }
             };
             match result {
                 Ok(Ok(text)) => text,

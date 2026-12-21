@@ -12,6 +12,7 @@ pub mod guide;
 pub mod plan;
 pub mod product;
 pub mod proof;
+pub mod review;
 pub mod status_line;
 pub mod tasks;
 pub mod terms;

@@ -50,6 +50,9 @@ pub const PLAN: &str = "docs/plan/plan.md";
 /// Holds a folder for every epic that was started, for example `E03-payment`.
 pub const EPICS: &str = "docs/plan";
 
+/// Known shortcuts, one line for each.
+pub const DEBTS: &str = "docs/plan/debts.md";
+
 /// The rules for the code of a project, written from its decision records.
 pub const STANDARDS: &str = "docs/coding-standards.md";
 
