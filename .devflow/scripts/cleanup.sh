@@ -19,7 +19,7 @@ APPLY=0; [ "${1:-}" = "--apply" ] && APPLY=1
 say() { echo "$@"; }
 run() { if [ "$APPLY" = 1 ]; then "$@"; fi; }
 
-cur=$(git rev-parse --abbrev-ref HEAD)
+cur=$(git symbolic-ref --short -q HEAD || echo HEAD)
 LIST="$(git rev-parse --absolute-git-dir)/cleanup-list"
 [ "$APPLY" = 1 ] || : > "$LIST"
 say "== Merged local branches (feature into develop; hotfix and release into main) =="

@@ -3,7 +3,7 @@
 # pre-commit. Fast-forwards (git pull) create no commit and are not affected; pre-push is the next layer.
 branch=$(git symbolic-ref --short -q HEAD)
 case "$branch" in
-  main|develop)
+  main|develop|gh-pages)
     git rev-parse -q --verify HEAD >/dev/null || exit 0   # the first commit of an empty repository
     echo "BLOCKED: no new commits on $branch (also no merge, revert or cherry-pick). Work on a feature/<issue-no>/<description> branch, merge via PR. To undo what was started: git merge|revert|cherry-pick --abort." >&2
     exit 1 ;;

@@ -4,7 +4,7 @@
 # Usage:
 #   devflow.sh init   [--project DIR]            copy the skeleton (never overwrites), install hooks
 #   devflow.sh update [--project DIR] [--apply]  compare with the installed kit; dry run unless --apply
-#   devflow.sh migrate [--project DIR] [--apply] survey a project under way (plan, branches, develop); with --apply
+#   devflow.sh migrate [--project DIR] [--apply] [--scope all|kit] survey a project under way (plan, branches, develop); with --apply
 #                                                also add the skeleton, the git hooks only if no branch breaks the rule
 #
 # The kit payload is <skill-dir>/kit when installed, or the repository root when run from a checkout.
@@ -38,14 +38,17 @@ die() { echo "Error: $*" >&2; exit 1; }
 sha() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
 
 CMD="${1:-}"; [ -n "$CMD" ] && shift || true
-PROJECT="$PWD"; APPLY=0
+PROJECT="$PWD"; APPLY=0; SCOPE=all
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) PROJECT="${2:?directory required}"; shift 2 ;;
     --apply) APPLY=1; shift ;;
+    --scope) [ $# -ge 2 ] || die "--scope needs a value: all or kit"; SCOPE="$2"; shift 2 ;;
     *) die "unknown option: $1" ;;
   esac
 done
+case "$SCOPE" in all|kit) ;; *) die "invalid --scope '$SCOPE': use all or kit" ;; esac
+[ "$SCOPE" = all ] || [ "$CMD" = migrate ] || die "--scope is only for migrate"
 [ -d "$PROJECT" ] || die "directory not found: $PROJECT"
 PROJECT="$(cd "$PROJECT" && pwd)"
 
@@ -54,7 +57,8 @@ PROJECT="$(cd "$PROJECT" && pwd)"
 kit_files() {
   (cd "$KIT" && { for i in $ITEMS; do [ -e "$i" ] && find "$i" -type f ! -name .DS_Store ! -name '*.new' ! -name '*.pyc'; done \
       | grep -Ev '^\.claude/(worktrees/|settings\.local\.json)|^\.devflow/(version|manifest\.tsv)|(^|/)README\.md$'
-     for k in $DOCS; do if [ -f "$k" ]; then echo "$k"; fi; done; } | LC_ALL=C sort -u)
+     for k in $DOCS; do if [ -f "$k" ]; then echo "$k"; fi; done; } | LC_ALL=C sort -u) \
+    | if [ "$SCOPE" = kit ]; then grep -E '^(\.devflow/|\.claude/settings\.json$)'; else cat; fi
 }
 # The kit repository has settings of its own; projects get the empty ones.
 source_of() { case "$1" in .devflow/qa.conf) echo "$KIT/.devflow/templates/qa.conf" ;; *) echo "$KIT/$1" ;; esac; }
@@ -178,6 +182,66 @@ bad_branches() {
 }
 
 # Survey of a project under way. Reads only; the obstacles come first because they decide what is possible.
+# E11: add the kit's permission rules and hooks to a settings.json the project has; nothing the project has is removed.
+# merge_settings check|list|apply: check stops on invalid JSON, list prints the additions, apply writes them.
+merge_settings() {
+  local s="$PROJECT/.claude/settings.json"
+  [ -f "$s" ] || return 0
+  command -v python3 >/dev/null 2>&1 || { [ "$1" != check ] || echo "Note: python3 not found; $s is not merged (merge $KIT/.claude/settings.json by hand)."; return 0; }
+  cat > "$WORK/merge.py" <<'PY'
+import json, sys
+mode, own_path, kit_path = sys.argv[1:4]
+def load(p):
+    with open(p, encoding='utf-8') as f:
+        return json.load(f)
+try:
+    own = load(own_path)
+except ValueError as e:
+    print('Error: %s is not valid JSON (%s); fix it first, nothing was changed.' % (own_path, e), file=sys.stderr)
+    sys.exit(2)
+if not isinstance(own, dict):
+    print('Error: %s is not a JSON object; nothing was changed.' % own_path, file=sys.stderr)
+    sys.exit(2)
+kit = load(kit_path)
+added = []
+perms = own.setdefault('permissions', {})
+if not isinstance(perms, dict):
+    print('Error: "permissions" in %s is not an object; nothing was changed.' % own_path, file=sys.stderr)
+    sys.exit(2)
+for kind in ('ask', 'deny'):
+    have = perms.setdefault(kind, [])
+    for rule in kit.get('permissions', {}).get(kind, []):
+        if rule not in have:
+            have.append(rule)
+            added.append('%s %s' % (kind, rule))
+    if not have:
+        del perms[kind]
+hooks = own.setdefault('hooks', {})
+for event, groups in kit.get('hooks', {}).items():
+    mine = hooks.setdefault(event, [])
+    known = {h.get('command') for g in mine for h in g.get('hooks', [])}
+    for g in groups:
+        missing = [h for h in g.get('hooks', []) if h.get('command') not in known]
+        if missing:
+            mine.append(dict(g, hooks=missing))
+            known.update(h.get('command') for h in missing)
+            added.extend('hook %s %s' % (event, h.get('command', '')[:90]) for h in missing)
+    if not mine:
+        del hooks[event]
+if not perms:
+    del own['permissions']
+if not hooks:
+    del own['hooks']
+if mode == 'list':
+    for a in added:
+        print('          + ' + a)
+elif mode == 'apply' and added:
+    with open(own_path, 'w', encoding='utf-8') as f:
+        json.dump(own, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+PY
+  python3 -I "$WORK/merge.py" "$1" "$s" "$KIT/.claude/settings.json" || exit 1
+}
 survey() {
   local b heads="" prstate=ok pr obstacles=0 dirty f
   echo "Survey of $PROJECT (devflow $KIT_VERSION)"
@@ -211,11 +275,17 @@ survey() {
   fi
   [ $obstacles != 0 ] || echo "No obstacles found."
   echo
-  f="$(find_plans)"
-  if [ -n "$f" ]; then while read -r b; do echo "PLAN      $b"; done <<< "$f"; else echo "No existing plan files found."; fi
-  echo
+  if [ "$SCOPE" = all ]; then
+    f="$(find_plans)"
+    if [ -n "$f" ]; then while read -r b; do echo "PLAN      $b"; done <<< "$f"; else echo "No existing plan files found."; fi
+    echo
+  else
+    echo "Scope kit: the plan and the issues are not looked at."; echo
+  fi
   while read -r f; do
-    if [ -e "$PROJECT/$f" ]; then echo "SKIPPED   $f  (exists; the skeleton never overwrites it)"; fi
+    if [ "$f" = .claude/settings.json ] && [ -f "$PROJECT/$f" ] && [ "$CMD" = migrate ]; then
+      echo "MERGE     $f  (kept; the kit rules and hooks it lacks are added)"; merge_settings list
+    elif [ -e "$PROJECT/$f" ]; then echo "SKIPPED   $f  (exists; the skeleton never overwrites it)"; else echo "ADD       $f"; fi
   done < <(kit_files)
   echo
   if [ "${1:-}" = apply ]; then echo "Adding the skeleton (the survey above is what it found):"; else echo "Survey only: nothing was changed."; fi
@@ -223,8 +293,11 @@ survey() {
 
 # Files init must not overwrite, but without which the rules stay inactive.
 check_active() {
-  grep -q '@AGENTS.md' "$PROJECT/CLAUDE.md" || echo "ATTENTION: CLAUDE.md does not contain @AGENTS.md; Claude Code will not load the rules."
-  grep -q '\.devflow/workflow/' "$PROJECT/AGENTS.md" || echo "ATTENTION: AGENTS.md is the project's own; merge the kit rules into it ($KIT/AGENTS.md)."
+  if [ "$SCOPE" = kit ]; then echo "ATTENTION: scope kit added no AGENTS.md or CLAUDE.md; the rules are not loaded until you add them (run migrate without --scope, or copy them from $KIT)."
+  else
+    grep -q '@AGENTS.md' "$PROJECT/CLAUDE.md" || echo "ATTENTION: CLAUDE.md does not contain @AGENTS.md; Claude Code will not load the rules."
+    grep -q '\.devflow/workflow/' "$PROJECT/AGENTS.md" || echo "ATTENTION: AGENTS.md is the project's own; merge the kit rules into it ($KIT/AGENTS.md)."
+  fi
   for h in claude-guard.py single-agent-guard.py; do
     grep -q "/$h" "$PROJECT/.claude/settings.json" || echo "ATTENTION: .claude/settings.json does not run $h; this guard is off (merge $KIT/.claude/settings.json)."
   done
@@ -244,7 +317,8 @@ install_skeleton() {
     # told from kit changes. An existing entry is the baseline and stays; pre-existing project files
     # that differ from the kit are not claimed.
     base="$(manifest_hash "$f")"
-    if [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
+    if [ "$f" = .claude/settings.json ] && [ -f "$PROJECT/$f" ] && [ "$CMD" = migrate ]; then echo "MERGED: $f"; merge_settings apply
+    elif [ -e "$PROJECT/$f" ]; then echo "SKIPPED (exists): $f"; else
       mkdir -p "$(dirname "$PROJECT/$f")"; cp -p "$(source_of "$f")" "$PROJECT/$f"; echo "copied: $f"; base=""
     fi
     is_project_owned "$f" && continue
@@ -256,13 +330,17 @@ install_skeleton() {
     while IFS=$'\t' read -r h f; do grep -qxF "$f" "$MANIFEST.kit" || printf '%s\t%s\n' "$h" "$f" >> "$MANIFEST.tmp"; done < "$MANIFEST"
     rm -f "$MANIFEST.kit"
   else
-    echo "$KIT_VERSION" > "$PROJECT/.devflow/version"; mark_generated
+    echo "$KIT_VERSION" > "$PROJECT/.devflow/version"; [ "$SCOPE" = kit ] || mark_generated
   fi
   mv "$MANIFEST.tmp" "$MANIFEST"
   if [ -n "${SKIP_HOOKS:-}" ]; then echo "Hooks NOT installed: $SKIP_HOOKS Run .devflow/scripts/install-hooks.sh once they are fixed."
   elif git -C "$PROJECT" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ "$(cd "$PROJECT" && cd "$(git rev-parse --show-toplevel)" && pwd -P)" = "$(cd "$PROJECT" && pwd -P)" ] && [ -x "$PROJECT/.devflow/scripts/install-hooks.sh" ]; then (cd "$PROJECT" && .devflow/scripts/install-hooks.sh) || echo "Warning: hook installation failed"; else echo "Not a git repository or no install-hooks.sh: hooks not installed."; fi
   check_active
-  echo "Done (devflow $KIT_VERSION). Next: fill .devflow/qa.conf, docs/project-profile.md and docs/coding-standards.md."
+  if [ "$SCOPE" = kit ]; then
+    echo "Done (devflow $KIT_VERSION, scope kit). Next: fill .devflow/qa.conf."
+  else
+    echo "Done (devflow $KIT_VERSION). Next: fill .devflow/qa.conf, docs/project-profile.md and docs/coding-standards.md."
+  fi
 }
 
 case "$CMD" in
@@ -334,13 +412,15 @@ case "$CMD" in
     ;;
   migrate)
     [ ! -f "$MANIFEST" ] || die "this project has the kit already (devflow $INSTALLED); use update to bring it up to date: devflow.sh update --project $PROJECT"
+    merge_settings check
     if [ $APPLY = 1 ]; then survey apply; else survey; fi
     if [ $APPLY = 1 ]; then
       FIRST=1; blocked="$(bad_branches | paste -sd' ' -)"
       [ -z "$blocked" ] || SKIP_HOOKS="the branches $blocked break the naming rule and the hooks would block commits there."
       install_skeleton
-      echo "Your plan files were not touched. To convert them to the kit's format, run /devflow migrate in the assistant."
+      if [ "$SCOPE" = kit ]; then echo "Scope kit: only the kit files were added; the plan and the issues were not looked at."
+      else echo "Your plan files were not touched. To convert them to the kit's format, run /devflow migrate in the assistant."; fi
     fi
     ;;
-  *) die "usage: devflow.sh init|update|migrate [--project DIR] [--apply]" ;;
+  *) die "usage: devflow.sh init|update|migrate [--project DIR] [--apply] [--scope all|kit]" ;;
 esac

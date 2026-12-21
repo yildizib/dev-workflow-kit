@@ -3,9 +3,31 @@
 Run from the repository root:  python3 -m unittest discover -s docs/tests
 Every test works in a temporary directory; nothing outside it is touched.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
+import atexit, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def _without_active_grants(repo):
+    """Grants (grants.py) rewrite the working copy of .claude/settings.json, and the guard and the kit scripts read it.
+    When it differs from the index, the tests run on a copy of the tree that has the indexed settings (E14-C3)."""
+    if subprocess.run(["git", "-C", repo, "diff", "--quiet", "--", ".claude/settings.json"],
+                      stderr=subprocess.DEVNULL).returncode != 1:
+        return repo
+    shown = subprocess.run(["git", "-C", repo, "show", ":.claude/settings.json"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, text=True)
+    if shown.returncode != 0:
+        return repo
+    holder = tempfile.mkdtemp(prefix="devflow-kit-")
+    atexit.register(shutil.rmtree, holder, ignore_errors=True)
+    copy = os.path.join(holder, "kit")
+    shutil.copytree(repo, copy, ignore=shutil.ignore_patterns(".git", "worktrees", "__pycache__", ".pytest_cache", "tmp"))
+    with open(os.path.join(copy, ".claude", "settings.json"), "w", encoding="utf-8") as f:
+        f.write(shown.stdout)
+    return copy
+
+
+REPO = _without_active_grants(REPO)
 GUARD = os.path.join(REPO, ".devflow", "scripts", "hooks", "claude-guard.py")
 DEVFLOW = os.path.join(REPO, "docs", "skills", "devflow", "scripts", "devflow.sh")
 INSTALLER = os.path.join(REPO, "docs", "install-skill.sh")
@@ -19,6 +41,20 @@ def repo_text(*parts):
 def read_file(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
+
+
+def committed_text(rel, root=None):
+    """A file as git has it in the index, so the grants that are active in the working tree (they rewrite
+    .claude/settings.json) do not change what a test sees. Falls back to the file outside a git checkout."""
+    root = root or REPO
+    r = subprocess.run(["git", "-C", root, "show", ":" + rel], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    if r.returncode == 0:
+        return r.stdout
+    return read_file(os.path.join(root, rel))
+
+
+def kit_settings_json():
+    return json.loads(committed_text(".claude/settings.json"))
 
 
 def markdown_files():
@@ -119,6 +155,19 @@ class GuardTest(Base):
         self.assertBlocked("cd %s && git commit -m x" % self.main, self.feature)
         self.assertBlocked("git -C %s commit -m x" % self.main, self.feature)
 
+    def test_E12_C2_a_cd_in_a_subshell_does_not_leak_out(self):
+        self.assertAllowed("(cd %s); git commit -m x" % self.main, self.feature)
+        self.assertAllowed("(cd %s && ls) && git commit -m x" % self.main, self.feature)
+        self.assertBlocked("(cd %s); git commit -m x" % self.feature, self.main)
+        self.assertBlocked("(cd %s; git commit -m x)" % self.main, self.feature)
+        self.assertAllowed("x=$(cd %s && pwd); git commit -m x" % self.main, self.feature)
+
+    def test_E12_C5_backticks_are_data_in_single_quotes_and_heredocs_but_run_in_double_quotes(self):
+        self.assertAllowed("echo 'a `git commit -m x` b'", self.main)
+        self.assertAllowed("cat <<'EOF'\nuse `git commit -m x`\nEOF", self.main)
+        self.assertAllowed("echo \"it's \\`git commit -m x\\`\"", self.main)
+        self.assertBlocked("echo \"run `git commit -m x`\"", self.main)
+
     def test_branch_switch_earlier_in_the_same_command_counts(self):
         self.assertAllowed("git switch -c feature/2/b && git commit -m x", self.main)
         self.assertBlocked("git switch main && git commit -m x", self.feature)
@@ -144,6 +193,25 @@ class GuardTest(Base):
                   "git push origin feature/1/main"):
             with self.subTest(c):
                 self.assertIn('"ask"', self.assertAllowed(c))
+
+    def test_E08_C9_main_develop_and_gh_pages_are_never_deleted_or_pushed_to(self):
+        for b in ("main", "develop", "gh-pages"):
+            for c in ("git push origin %s", "git push origin HEAD:%s", "git push origin HEAD:refs/heads/%s",
+                      "git push origin --delete %s", "git push --delete origin %s", "git push origin :%s",
+                      "git branch -d %s", "git branch -D %s", "git branch --delete --force %s",
+                      "git branch -m %s other", "git branch -M %s other", "git update-ref -d refs/heads/%s",
+                      "gh api -X DELETE repos/o/r/git/refs/heads/%s", "gh api --method DELETE repos/o/r/git/refs/heads/%s"):
+                with self.subTest(c % b):
+                    self.assertBlocked(c % b)
+        self.assertAllowed("git branch -d feature/1/old")
+        self.assertIn('"ask"', self.assertAllowed("git push origin --delete feature/1/old"))
+
+    def test_E08_C9_no_direct_commit_on_gh_pages(self):
+        pages = self.path("pages")
+        self.git("worktree", "add", "-q", "-b", "gh-pages", pages, cwd=self.main)
+        for c in ("git commit -m x", "git merge feature/1/a", "git cherry-pick HEAD"):
+            with self.subTest(c):
+                self.assertBlocked(c, pages)
 
     def test_skipping_hooks_is_blocked(self):
         for c in ("git commit --no-verify -m x", "git commit -n -m x", "git commit -anm x",
@@ -187,8 +255,7 @@ class GuardTest(Base):
         self.assertEqual(self.assertAllowed("gh api -X GET repos/o/r").strip(), "")
 
     def test_E02_C16_settings_ask_for_gh_and_glab_commands_that_write(self):
-        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
-            ask = json.load(f)["permissions"]["ask"]
+        ask = kit_settings_json()["permissions"]["ask"]
         for c in ("gh pr edit", "gh pr comment", "gh issue comment", "gh issue reopen", "glab mr update", "glab mr note",
                   "glab issue note", "glab issue reopen"):
             with self.subTest(c):
@@ -295,8 +362,7 @@ class GuardTest(Base):
 class SingleAgentTest(Base):
     def hook_for(self, tool):
         """Commands .claude/settings.json runs before the given tool."""
-        with open(os.path.join(REPO, ".claude", "settings.json"), encoding="utf-8") as f:
-            groups = json.load(f)["hooks"]["PreToolUse"]
+        groups = kit_settings_json()["hooks"]["PreToolUse"]
         return [h["command"] for g in groups if tool in g["matcher"].split("|") for h in g["hooks"]]
 
     def test_tools_that_start_agents_are_denied_with_a_warning(self):
@@ -353,6 +419,64 @@ class HooksTest(Base):
                 r = self.run_cmd(".devflow/scripts/hooks/pre-push", "origin", "url", cwd=p, stdin="refs/heads/x a %s b\n" % ref)
                 self.assertEqual(r.returncode, rc)
 
+
+    def unborn(self, name, branch):
+        """A repository without any commit, on the given branch."""
+        p = self.path(name)
+        os.makedirs(p)
+        self.git("init", "-q", "-b", branch, ".", cwd=p)
+        return p
+
+    def test_E12_C1_the_branch_name_rule_applies_before_the_first_commit(self):
+        hook = os.path.join(REPO, ".devflow", "scripts", "hooks", "pre-commit")
+        p = self.unborn("u-bad", "wip/3/x")
+        r = self.run_cmd(hook, cwd=p)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("branch name violates", r.stdout)
+
+    def test_E12_C1_commit_msg_needs_the_issue_number_before_the_first_commit(self):
+        hook = os.path.join(REPO, ".devflow", "scripts", "hooks", "commit-msg")
+        p = self.unborn("u-feature", "feature/7/x")
+        msg = self.write("u-feature-msg", "no number\n")
+        self.assertEqual(self.run_cmd(hook, msg, cwd=p).returncode, 1)
+        self.write("u-feature-msg", "#7 ok\n")
+        self.assertEqual(self.run_cmd(hook, msg, cwd=p).returncode, 0)
+
+    def test_E12_C3_an_empty_receipt_never_matches_an_unwritable_tree(self):
+        p = self.project("p")
+        self.set_conf("p", QUICK_TEST_CMD="true")
+        self.git("switch", "-q", "-c", "feature/7/x", cwd=p)
+        blob = self.git("hash-object", "-w", "--stdin", cwd=p) if False else self.run_cmd("git", "hash-object", "-w", "--stdin", cwd=p, stdin="x\n").stdout.strip()
+        self.run_cmd("git", "update-index", "--index-info", cwd=p, check=True, stdin="100644 %s 1\tconflict.py\n100644 %s 2\tconflict.py\n" % (blob, blob))
+        self.assertEqual(self.run_cmd("git", "write-tree", cwd=p).returncode != 0, True)
+        open(os.path.join(p, ".git", "devflow-quick-receipt"), "w").close()
+        r = self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p)
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_E12_C4_the_staged_scan_wins_over_the_history_scan(self):
+        p = self.project("p")
+        self.git("switch", "-q", "-c", "feature/7/x", cwd=p)
+        for conf, rc in ((dict(SECRETS_CMD="false", SECRETS_STAGED_CMD="true"), 0),
+                         (dict(SECRETS_CMD="true", SECRETS_STAGED_CMD="false"), 1),
+                         (dict(SECRETS_CMD="false"), 1)):
+            with self.subTest(conf):
+                self.set_conf("p", **conf)
+                self.assertEqual(self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p).returncode, rc)
+                self.git("checkout", "--", ".devflow/qa.conf", cwd=p)
+
+    def test_E08_C9_hooks_protect_gh_pages_and_refuse_deletions(self):
+        p = self.project("p")
+        zero = "0" * 40
+        for ref in ("refs/heads/main", "refs/heads/develop", "refs/heads/gh-pages"):
+            for local in ("a" * 40, zero):  # an update and a deletion
+                with self.subTest(ref=ref, deletion=local == zero):
+                    r = self.run_cmd(".devflow/scripts/hooks/pre-push", "origin", "url", cwd=p,
+                                     stdin="refs/heads/x %s %s %s\n" % (local, ref, "b" * 40))
+                    self.assertEqual(r.returncode, 1)
+        self.git("switch", "-q", "-C", "gh-pages", cwd=p)
+        r = self.run_cmd(".devflow/scripts/hooks/pre-commit", cwd=p)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("BLOCKED", r.stdout)
 
     def test_E02_C19_merge_commit_needs_no_issue_number(self):
         p = self.project("p")
@@ -1297,6 +1421,72 @@ class MigrateTest(Base):
         r = self.run_cmd(DEVFLOW, "init", "--project", self.path("fresh"))
         self.assertEqual(r.returncode, 0, r.stdout)  # already initialised: only missing files are added
 
+
+    def test_E10_C1_without_a_scope_migrate_is_the_same_as_scope_all(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        plain = self.migrate()
+        full = self.migrate("old", "--scope", "all")
+        self.assertEqual(full.returncode, 0, full.stdout)
+        self.assertEqual(full.stdout, plain.stdout)
+
+    def test_E10_C2_scope_kit_writes_only_the_kit_files(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        r = self.migrate("old", "--scope", "kit", "--apply")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        after = self.snapshot("old")
+        for rel in after:
+            if rel not in before:
+                self.assertTrue(rel.startswith((".devflow/", ".git/")) or rel == ".claude/settings.json", rel)
+        for rel, digest in before.items():
+            if not rel.startswith(".git/"):
+                self.assertEqual(after.get(rel), digest, rel)
+        self.assertTrue(os.path.exists(self.path("old", ".devflow", "version")))
+        self.assertTrue(os.path.exists(self.path("old", ".claude", "settings.json")))
+        for absent in ("CLAUDE.md", ".github", "docs/coding-standards.md", "docs/project-profile.md", ".gitignore"):
+            self.assertFalse(os.path.exists(self.path("old", absent)), absent)
+
+    def test_E10_C3_scope_kit_does_not_look_at_the_plan_or_the_issues(self):
+        self.old_project()
+        self.fake_gh(prs="", issues="1\n2\n")
+        out = self.migrate("old", "--scope", "kit").stdout
+        self.assertNotRegex(out, r"(?m)^PLAN ")
+        self.assertNotIn("plan files", out.lower().replace("your plan files were not touched", ""))
+        self.assertNotRegex(out, r"(?m)^(PLAN|ISSUE) ")
+        done = self.migrate("old", "--scope", "kit", "--apply").stdout
+        self.assertNotIn("convert them", done)
+
+    def test_E10_C4_an_invalid_scope_stops_and_writes_nothing(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        for args in (("--scope", "bogus"), ("--scope", "bogus", "--apply"), ("--scope",), ("--scope", "")):
+            with self.subTest(msg=" ".join(args)):
+                r = self.migrate("old", *args)
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertRegex(r.stdout, r"(?i)scope")
+                self.assertEqual(self.snapshot("old"), before)
+
+    def test_E10_C5_the_dry_run_lists_what_the_scope_would_write(self):
+        self.old_project()
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        kit = self.migrate("old", "--scope", "kit").stdout
+        full = self.migrate("old", "--scope", "all").stdout
+        self.assertEqual(self.snapshot("old"), before)
+        self.assertRegex(kit, r"(?m)^(ADD|SKIPPED) +\.devflow/scripts/")
+        self.assertRegex(kit, r"(?m)^ADD +\.claude/settings\.json")
+        for f in ("CLAUDE.md", "docs/coding-standards.md", ".gitignore"):
+            self.assertNotRegex(kit, r"(?m)^ADD +%s" % re.escape(f))
+            self.assertRegex(full, r"(?m)^ADD +%s" % re.escape(f))
+
+    def test_E10_C6_the_skill_and_the_readme_describe_the_scope(self):
+        skill = repo_text("docs", "skills", "devflow", "SKILL.md")
+        self.assertIn("--scope", skill.split("## `/devflow migrate`", 1)[1].split("\n## ", 1)[0])
+        self.assertIn("--scope kit", repo_text("README.md"))
+
     def apply(self, name="old"):
         return self.migrate(name, "--apply")
 
@@ -1368,6 +1558,90 @@ class MigrateTest(Base):
             self.assertRegex(r.stdout, r"update", r.stdout)
             self.assertEqual(self.snapshot("kit"), before)
 
+    # --- E11: migrate merges an existing .claude/settings.json ---
+
+    def own_settings(self, text=None):
+        own = {
+            "env": {"MY_FLAG": "1"},
+            "permissions": {"allow": ["Bash(ls:*)"], "ask": ["Bash(rm:*)", "Bash(git tag:*)"], "deny": ["Bash(curl:*)"]},
+            "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}]},
+        }
+        self.write("old/.claude/settings.json", text if text is not None else json.dumps(own, indent=2) + "\n")
+        self.git("add", "-A", cwd=self.path("old"))
+        self.git("commit", "-q", "-m", "settings", cwd=self.path("old"))
+        return own
+
+    def kit_settings(self):
+        return kit_settings_json()
+
+    def commands(self, settings):
+        return [h["command"] for ev in settings.get("hooks", {}).values() for g in ev for h in g["hooks"]]
+
+    def test_E11_C1_C2_apply_merges_without_loss_or_duplicates(self):
+        self.old_project()
+        own = self.own_settings()
+        self.fake_gh(prs="")
+        r = self.migrate("old", "--apply")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        got = json.loads(self.read("old/.claude/settings.json"))
+        kit = self.kit_settings()
+        ask = got["permissions"]["ask"]
+        for rule in kit["permissions"]["ask"]:
+            self.assertEqual(ask.count(rule), 1, rule)
+        for rule in own["permissions"]["ask"]:
+            self.assertEqual(ask.count(rule), 1, rule)
+        self.assertEqual(got["permissions"]["allow"], ["Bash(ls:*)"])
+        self.assertEqual(got["permissions"]["deny"], ["Bash(curl:*)"] + [x for x in kit["permissions"].get("deny", []) if x != "Bash(curl:*)"])
+        self.assertEqual(got["env"], {"MY_FLAG": "1"})
+        cmds = self.commands(got)
+        self.assertIn("echo mine", cmds)
+        for c in self.commands(kit):
+            self.assertEqual(cmds.count(c), 1, c)
+
+    def test_E11_C3_invalid_json_stops_and_writes_nothing(self):
+        self.old_project()
+        self.own_settings("{ not json\n")
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        for args in (("--apply",), ()):
+            with self.subTest(msg=" ".join(args)):
+                r = self.migrate("old", *args)
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertRegex(r.stdout, r"settings\.json")
+                self.assertEqual(self.snapshot("old"), before)
+
+    def test_E11_C4_dry_run_lists_additions_and_apply_writes_them(self):
+        self.old_project()
+        self.own_settings()
+        self.fake_gh(prs="")
+        before = self.snapshot("old")
+        out = self.migrate("old").stdout
+        self.assertEqual(self.snapshot("old"), before)
+        self.assertRegex(out, r"(?m)^MERGE +\.claude/settings\.json")
+        self.assertIn("Bash(gh release:*)", out)  # a rule that is never grantable
+        self.assertNotRegex(out, r"(?m)^ADD .*Bash\(git tag")  # a rule the project has is not an addition
+        self.assertNotRegex(out, r"(?m)^SKIPPED +\.claude/settings\.json")
+
+    def test_E11_C6_skill_and_readme_describe_the_merge(self):
+        for rel, pattern in (("docs/skills/devflow/SKILL.md", r"(?s)settings\.json` is kept.{0,400}`MERGE`"), ("README.md", r"existing settings\.json is merged")):
+            with open(os.path.join(REPO, rel), encoding="utf-8") as f:
+                self.assertRegex(f.read(), pattern, rel)
+
+    def test_E11_C5_both_scopes_merge_the_same_and_no_manual_merge_line(self):
+        results = {}
+        for scope in ("all", "kit"):
+            with self.subTest(scope=scope):
+                shutil.rmtree(self.path("old"), ignore_errors=True)
+                self.old_project()
+                self.own_settings()
+                self.fake_gh(prs="")
+                r = self.migrate("old", "--scope", scope, "--apply")
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertNotIn("merge $KIT", r.stdout)
+                self.assertNotRegex(r.stdout, r"settings\.json does not run")
+                self.assertNotIn("merge " + REPO, r.stdout)
+                results[scope] = json.loads(self.read("old/.claude/settings.json"))
+        self.assertEqual(results["all"], results["kit"])
 
 class MigrateSkillTest(Base):
     """E07 T03: the skill tells the assistant how to convert an existing plan, and when to ask."""
@@ -1476,7 +1750,7 @@ class MigrateDocsTest(Base):
     def test_E07_C20_the_version_is_bumped_for_the_new_command(self):
         version = tuple(int(n) for n in repo_text("VERSION").strip().split("."))
         self.assertGreater(version, (0, 7, 0))
-        self.assertEqual(version[:2], (0, 8))
+        self.assertGreaterEqual(version[:2], (0, 8))
 
 
 class GrantsTest(Base):
@@ -1486,7 +1760,7 @@ class GrantsTest(Base):
         super().setUp()
         self.p = self.project("p")
         os.makedirs(self.path("p/.claude"))
-        shutil.copy(os.path.join(REPO, ".claude", "settings.json"), self.path("p/.claude/settings.json"))
+        self.write("p/.claude/settings.json", committed_text(".claude/settings.json"))
         self.git("add", "-A", cwd=self.p)
         self.git("commit", "-q", "-m", "settings", cwd=self.p)
         self.git("init", "-q", "--bare", self.path("r.git"))
@@ -1496,6 +1770,10 @@ class GrantsTest(Base):
         self.head = self.git("rev-parse", "HEAD", cwd=self.p)
         self.env["PATH"] = self.path("bin") + os.pathsep + self.env["PATH"]
         self.gh({})
+
+    def guard_path(self):
+        """The guard of the test project: it reads the settings that sit next to it."""
+        return self.path("p/.devflow/scripts/hooks/claude-guard.py")
 
     def settings(self):
         return json.loads(self.read("p/.claude/settings.json"))
@@ -1520,7 +1798,7 @@ class GrantsTest(Base):
         self.write("p/.git/devflow-quick-receipt", self.git("rev-parse", "HEAD^{tree}", cwd=self.p) + "\n")
 
     def guard(self, command):
-        return self.run_cmd(sys.executable, GUARD, stdin=json.dumps({"cwd": self.p, "tool_input": {"command": command}}))
+        return self.run_cmd(sys.executable, self.guard_path(), stdin=json.dumps({"cwd": self.p, "tool_input": {"command": command}}))
 
     def assertAsks(self, command):
         r = self.guard(command)
@@ -1545,7 +1823,8 @@ class GrantsTest(Base):
         self.assertRegex(self.grants().stdout, r"(?m)^pr-merge\s+granted")
         self.grants("grant", "all")
         self.assertNotRegex(self.grants().stdout, "not granted")
-        self.assertIn("Bash(git push:*)", self.settings()["permissions"]["ask"])
+        self.assertNotIn("Bash(git push:*)", self.settings()["permissions"]["ask"])  # E08: push is a grant now
+        self.assertIn("Bash(git tag:*)", self.settings()["permissions"]["ask"])  # tags and releases never are
         self.grants("revoke", "all")
         self.assertEqual(set(self.settings()["permissions"]["ask"]), set(before["permissions"]["ask"]))
         self.assertNotEqual(self.grants("grant", "git-push").returncode, 0)
@@ -1641,6 +1920,203 @@ class GrantsTest(Base):
         self.assertAsks("gh issue close 70")
         self.gh([])
         self.assertAsks("gh issue close 7")
+
+    def in_session(self, command, session):
+        payload = {"cwd": self.p, "session_id": session, "tool_input": {"command": command}}
+        return self.run_cmd(sys.executable, self.guard_path(), stdin=json.dumps(payload))
+
+    def opened(self, session, command, output):
+        """The PostToolUse hook sees the output of gh pr create or gh issue create."""
+        payload = {"hook_event_name": "PostToolUse", "session_id": session, "cwd": self.p,
+                   "tool_input": {"command": command}, "tool_response": {"stdout": output}}
+        r = self.run_cmd(sys.executable, self.guard_path(), stdin=json.dumps(payload))
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def assertAsksIn(self, command, session):
+        r = self.in_session(command, session)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('"ask"', r.stdout, "%s (session %s)" % (command, session))
+
+    def assertSilentIn(self, command, session):
+        r = self.in_session(command, session)
+        self.assertEqual((r.returncode, r.stdout), (0, ""), "%s (session %s)" % (command, session))
+
+    def test_E08_C1_E08_C2_the_new_grants_change_only_their_rules(self):
+        expected = {"push": {"Bash(git push:*)"}, "pr-close": {"Bash(gh pr close:*)"},
+                    "pr-edit": {"Bash(gh pr edit:*)", "Bash(gh pr comment:*)", "Bash(glab mr update:*)", "Bash(glab mr note:*)"},
+                    "issue-edit": {"Bash(gh issue edit:*)", "Bash(gh issue comment:*)", "Bash(glab issue update:*)",
+                                   "Bash(glab issue note:*)"}}
+        self.assertNotRegex(self.grants(tty=False).stdout, r"(?m)^commit")  # no ask rule, so nothing to grant
+        for name, rules in expected.items():
+            with self.subTest(name):
+                self.assertRegex(self.grants(tty=False).stdout, r"(?m)^%s\s+not granted" % name)
+                before = set(self.settings()["permissions"]["ask"])
+                self.assertEqual(self.grants("grant", name).returncode, 0)
+                self.assertEqual(before - set(self.settings()["permissions"]["ask"]), rules)
+                self.assertRegex(self.grants().stdout, r"(?m)^%s\s+granted" % name)
+                self.grants("revoke", name)
+                self.assertEqual(set(self.settings()["permissions"]["ask"]), before)
+
+    def test_E08_C3_E08_C4_E08_C6_a_granted_push_covers_one_feature_branch_to_origin(self):
+        one = ("git push -u origin feature/7/x", "git push origin HEAD", "git -c a=b push origin feature/7/x",
+               "bash -c 'git push origin feature/7/x'", "git push origin")
+        more = ("git push", "git push upstream feature/7/x", "git push origin feature/7/x feature/7/y", "git push --tags",
+                "git push origin --tags", "git push origin --delete feature/7/x", "git push origin :feature/7/x",
+                "git push origin foo", "git push --follow-tags origin feature/7/x", "git push origin refs/tags/v1")
+        for c in one + more:
+            with self.subTest(msg="not granted" + " " + c):
+                self.assertAsks(c)
+        self.grants("grant", "push")
+        for c in one:
+            with self.subTest(msg="granted" + " " + c):
+                self.assertSilent(c)
+        for c in more:
+            with self.subTest(msg="still asked" + " " + c):
+                self.assertAsks(c)
+        for c in ("git push origin main", "git push -f origin feature/7/x", "git push origin HEAD:develop",
+                  "git push origin HEAD:gh-pages"):
+            with self.subTest(msg="blocked" + " " + c):
+                self.assertEqual(self.guard(c).returncode, 2, c)
+
+    def test_E08_C3_E08_C4_edits_need_something_this_session_opened(self):
+        mine = ("gh pr edit 12 --title new", "gh pr edit 12 --body-file b.md", "gh pr comment 12 --body hi",
+                "gh issue edit 40 --title t", "gh issue comment 40 --body hi", "git push origin HEAD && gh pr edit 12 --title t")
+        other = ("gh pr edit 13 --title x", "gh pr edit 12 --base main", "gh pr edit 12 --add-label x", "gh pr edit --title x",
+                 "gh issue edit 41 --title x", "gh -R o/r pr edit 12 --title x", "gh issue edit 40 --add-assignee me")
+        self.opened("A", "gh pr create --base develop --title t --body b", "https://github.com/o/r/pull/12\n")
+        self.opened("A", "gh issue create --title t --body-file b.md", "https://github.com/o/r/issues/40\n")
+        for c in mine[:-1] + other:
+            with self.subTest(msg="not granted" + " " + c):
+                self.assertAsksIn(c, "A")
+        self.grants("grant", "pr-edit", "issue-edit")
+        for c in mine[:-1]:
+            with self.subTest(msg="granted, opened here" + " " + c):
+                self.assertSilentIn(c, "A")
+                self.assertAsksIn(c, "B")  # another session opened nothing
+        for c in other:
+            with self.subTest(msg="granted, not covered" + " " + c):
+                self.assertAsksIn(c, "A")
+
+    def test_E08_C3_E08_C4_closing_needs_an_open_unmerged_pr_into_develop_that_this_session_opened(self):
+        self.grants("grant", "pr-close")
+        self.opened("A", "gh pr create --base develop --title t --body b", "https://github.com/o/r/pull/12\n")
+        pr = {"state": "OPEN", "baseRefName": "develop", "mergedAt": None}
+        self.gh(pr)
+        self.assertSilentIn("gh pr close 12", "A")
+        self.assertSilentIn("gh pr close 12 --comment superseded", "A")
+        self.assertAsksIn("gh pr close 12", "B")
+        self.assertAsksIn("gh pr close 13", "A")
+        self.assertAsksIn("gh pr close 12 --delete-branch", "A")
+        for change in ({"state": "MERGED"}, {"state": "CLOSED"}, {"baseRefName": "main"}, {"mergedAt": "2026-12-20T10:00:00Z"}):
+            with self.subTest(change):
+                self.gh(dict(pr, **change))
+                self.assertAsksIn("gh pr close 12", "A")
+
+    def test_E08_C5_settings_guard_and_docs_name_the_same_grants_and_protected_branches(self):
+        spec = importlib.util.spec_from_file_location("grants_mod", os.path.join(REPO, ".devflow", "scripts", "grants.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        ask = kit_settings_json()["permissions"]["ask"]
+        docs = open(os.path.join(REPO, ".devflow", "workflow", "git-workflow.md"), encoding="utf-8").read()
+        for name, (_, rules) in mod.GRANTS.items():
+            with self.subTest(msg=name):
+                for rule in rules:
+                    self.assertIn(rule, ask, "a grant rule that settings.json does not ask for")
+                self.assertIn("| `%s` |" % name, docs, "a grant that the proof table does not list")
+        guard = open(GUARD, encoding="utf-8").read()
+        protected = re.search(r"^PROTECTED = \(([^)]*)\)", guard, re.M).group(1)
+        names = sorted(n.strip().strip('"') for n in protected.split(","))
+        for hook in ("pre-commit", "pre-push", "prepare-commit-msg"):
+            with self.subTest(msg=hook):
+                text = open(os.path.join(REPO, ".devflow", "scripts", "hooks", hook), encoding="utf-8").read()
+                found = re.search(r"(main[|a-z/.-]*gh-pages[|a-z/.-]*)\)", text)
+                self.assertTrue(found, "no protected list in " + hook)
+                self.assertEqual(sorted(n.replace("refs/heads/", "") for n in found.group(1).split("|")), names)
+
+    def test_E08_C7_glab_steps_are_asked_with_every_grant_and_mr_close_has_an_ask_rule(self):
+        self.assertIn("Bash(glab mr close:*)", self.settings()["permissions"]["ask"])
+        self.grants("grant", "all")
+        for c in ("glab mr close 5", "glab mr create --target-branch develop", "glab mr merge 3", "glab issue close 7",
+                  "glab issue create --title t", "glab mr note 3 -m hi", "glab issue update 7 --title t",
+                  "bash -c 'glab mr close 5'", "git push origin feature/7/x && glab mr close 5"):
+            with self.subTest(msg=c):
+                self.assertAsksIn(c, "A")
+
+    def glab_session(self):
+        self.opened("A", "glab mr create --target-branch develop --title t --description d", "https://gitlab.com/o/r/-/merge_requests/5\n")
+        self.opened("A", "glab issue create --title t --description d", "https://gitlab.com/o/r/-/issues/7\n")
+
+    def test_E13_C1_E13_C2_a_granted_glab_edit_is_silent_for_what_this_session_opened(self):
+        self.glab_session()
+        mine = ("glab mr note 5 -m hi", "glab mr update 5 --title new", "glab issue note 7 -m hi",
+                "glab issue update 7 --description d")
+        self.grants("grant", "pr-edit", "issue-edit")
+        for c in mine:
+            with self.subTest(msg="granted, opened here " + c):
+                self.assertSilentIn(c, "A")
+                self.assertAsksIn(c, "B")  # another session opened nothing
+
+    def test_E13_C2_a_granted_glab_create_needs_its_proof(self):
+        self.grants("grant", "issue-open", "pr-open")
+        issue = "glab issue create --title t --description '## Acceptance criteria'"
+        self.assertSilent(issue)
+        self.assertAsks("glab issue create --title t --description 'something'")
+        self.assertAsks("glab issue create --title t")
+        self.assertAsks("glab issue create -R other/repo --title t --description 'acceptance criteria'")
+        self.git("add", "-A", cwd=self.p)
+        self.git("commit", "-q", "-m", "#7 grants", cwd=self.p)
+        self.git("push", "-q", "origin", "feature/7/x", cwd=self.p)
+        mr = "glab mr create --target-branch develop --title t --description d"
+        self.assertAsks(mr)  # no receipt yet
+        self.receipt()
+        self.assertSilent(mr)
+        self.assertSilent("glab mr create -b develop --title t")
+        self.write("p/new", "1")
+        self.assertAsks(mr)  # uncommitted changes
+
+    def test_E13_C3_without_the_grant_or_the_proof_glab_is_asked(self):
+        self.glab_session()
+        for c in ("glab mr note 5 -m hi", "glab issue update 7 --title t"):
+            self.assertAsksIn(c, "A")  # no grant
+        self.grants("grant", "pr-edit", "issue-edit")
+        for c in ("glab mr note 6 -m hi", "glab issue update 8 --title t", "glab mr update 5 --assignee me",
+                  "glab -R o/r mr note 5 -m hi", "glab mr update 5 --target-branch main"):
+            with self.subTest(msg=c):
+                self.assertAsksIn(c, "A")
+        self.grants("grant", "all")
+        for c in ("glab mr merge 5", "glab mr close 5", "glab issue close 7", "glab release create v1"):
+            with self.subTest(msg=c):
+                self.assertAsksIn(c, "A")
+
+    def test_E13_C4_glab_never_opens_the_protected_branches(self):
+        self.grants("grant", "all")
+        self.receipt()
+        for c in ("glab mr create --target-branch main --title t", "glab mr create --target-branch gh-pages --title t",
+                  "glab mr create --title t", "glab mr create -b develop --source-branch other --title t"):
+            with self.subTest(msg=c):
+                self.assertAsks(c)
+        for branch in ("main", "develop", "gh-pages"):
+            with self.subTest(msg=branch):
+                self.assertEqual(self.guard("glab api -X DELETE projects/1/repository/branches/" + branch).returncode, 2)
+        self.assertEqual(self.guard("glab api --method=DELETE projects/o%2Fr/repository/branches/main").returncode, 2)
+
+    def test_E13_C5_settings_grants_and_docs_name_the_same_glab_rules(self):
+        grants = repo_text(".devflow", "scripts", "grants.py")
+        ask = self.settings()["permissions"]["ask"]
+        docs = repo_text(".devflow", "workflow", "git-workflow.md")
+        for rule in ("glab issue create", "glab mr create", "glab mr update", "glab mr note", "glab issue update", "glab issue note"):
+            with self.subTest(msg=rule):
+                self.assertIn("Bash(%s:*)" % rule, grants)
+                self.assertIn("Bash(%s:*)" % rule, ask)
+                self.assertIn(rule, docs)
+        self.assertNotIn("always asked, with every grant", docs)
+
+    def test_E08_C9_a_grant_never_opens_the_protected_branches(self):
+        self.grants("grant", "all")
+        for c in ("git push origin main", "git push origin --delete gh-pages", "git branch -D develop",
+                  "git push -f origin feature/7/x"):
+            with self.subTest(c):
+                self.assertEqual(self.guard(c).returncode, 2, c)
 
     def test_E03_C6_cleanup_apply_is_in_the_ask_list(self):
         self.assertIn("Bash(.devflow/scripts/cleanup.sh --apply:*)", self.settings()["permissions"]["ask"])
@@ -2068,6 +2544,187 @@ class EvidenceTest(Base):
         self.verify("approve", "E01-C2", "yes")
         self.assertEqual(self.verify("close", "E01").returncode, 0)
         self.assertEqual(self.read("p/docs/plan/epics/E01-x/epic.md"), "---\nid: E01\nstatus: completed\nissue: 3\n---\n")
+
+class CommittedSettingsTest(Base):
+    """E14-C3: the kit's tests see the committed settings.json, not the grants of whoever runs them."""
+
+    def test_E14_C3_a_grant_in_the_working_tree_does_not_change_what_tests_read(self):
+        p = self.project("g")
+        self.write("g/.claude/settings.json", '{"permissions": {"ask": ["Bash(git push:*)"]}}\n')
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-q", "-m", "settings", cwd=p)
+        self.write("g/.claude/settings.json", '{"permissions": {"ask": []}}\n')  # a grant removed the rule
+        self.assertIn("Bash(git push:*)", committed_text(".claude/settings.json", root=p))
+
+class QuickScopeTest(Base):
+    """E14-T01: quick.sh tells the qa.conf commands which files the staged change touches."""
+
+    def scope(self, p):
+        self.set_conf("p", QUICK_TEST_CMD=r"printf '%s|%s|%s' \"\$QUICK_ALL\" \"\$CHANGED_SH\" \"\$CHANGED_PY\" > scope.out")
+        r = self.run_cmd(".devflow/scripts/quick.sh", cwd=p)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        all_, sh_, py_ = self.read("p/scope.out").split("|")
+        return all_, set(sh_.split()), set(py_.split())
+
+    def test_E14_C1_staged_files_are_sorted_into_shell_and_python(self):
+        p = self.project("p")
+        self.write("p/a.py", "x = 1\n")
+        self.write("p/b.sh", "true\n")
+        self.write("p/.devflow/scripts/hooks/pre-commit", "true\n")
+        self.write("p/notes.md", "x\n")
+        self.git("add", "-A", cwd=p)
+        all_, sh_, py_ = self.scope(p)
+        self.assertEqual(all_, "0")
+        self.assertEqual(py_, {"a.py"})
+        self.assertEqual(sh_, {"b.sh", ".devflow/scripts/hooks/pre-commit"})
+
+    def test_E14_C1_nothing_usable_means_everything(self):
+        p = self.project("p")
+        self.assertEqual(self.scope(p), ("1", set(), set()))  # nothing staged
+        shutil.rmtree(os.path.join(p, ".git"))
+        self.assertEqual(self.scope(p), ("1", set(), set()))  # not a git repository
+
+    def test_E14_C1_a_deleted_file_is_not_listed(self):
+        p = self.project("p")
+        self.write("p/gone.py", "x = 1\n")
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-qm", "base", cwd=p)
+        self.git("rm", "-q", "gone.py", cwd=p)
+        self.write("p/kept.py", "x = 2\n")
+        self.git("add", "-A", cwd=p)
+        self.assertEqual(self.scope(p), ("0", set(), {"kept.py"}))
+
+class QuickSelectTest(Base):
+    """E14-T02: the quick layer picks the tests of what changed and falls back to the full suite."""
+
+    def select(self):
+        spec = importlib.util.spec_from_file_location("quick_select", os.path.join(REPO, "docs", "tests", "quick_select.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_E14_C2_a_mapped_change_runs_only_its_tests(self):
+        got = self.select().select(["docs/skills/devflow/scripts/devflow.sh"])
+        self.assertIn("DevflowTest", got)
+        self.assertIn("MigrateTest", got)
+        self.assertNotIn("GuardTest", got)
+
+    def test_E14_C2_anything_unmapped_or_shared_runs_everything(self):
+        sel = self.select().select
+        for files in (["foo.xyz"], [".devflow/qa.conf"], [".devflow/scripts/quick.sh"], ["docs/tests/test_scripts.py"],
+                      ["docs/tests/quick_select.py"], ["docs/skills/devflow/scripts/devflow.sh", "foo.xyz"], []):
+            with self.subTest(files=files):
+                self.assertIsNone(sel(files))
+
+    def test_E14_C2_every_class_in_the_map_exists(self):
+        mod = self.select()
+        classes = set(re.findall(r"(?m)^class (\w+)\(", repo_text("docs", "tests", "test_scripts.py")))
+        for names in mod.MAP.values():
+            self.assertLessEqual(set(names), classes)
+
+    def test_E14_C2_the_command_prints_a_filter_or_nothing(self):
+        script = os.path.join(REPO, "docs", "tests", "quick_select.py")
+        env = dict(self.env, QUICK_ALL="0", CHANGED_FILES=".devflow/scripts/cleanup.sh")
+        out = subprocess.run([sys.executable, script], env=env, stdout=subprocess.PIPE, text=True).stdout.strip()
+        self.assertEqual(out, "CleanupTest")
+        for env in (dict(self.env, QUICK_ALL="1", CHANGED_FILES=""), dict(self.env, QUICK_ALL="0", CHANGED_FILES="foo.xyz")):
+            out = subprocess.run([sys.executable, script], env=env, stdout=subprocess.PIPE, text=True).stdout.strip()
+            self.assertEqual(out, "")
+
+    def test_E14_C2_qa_conf_uses_the_selection(self):
+        self.assertIn("quick_select.py", read_file(os.path.join(REPO, ".devflow", "qa.conf")))
+
+    def test_E14_C4_the_epic_gate_stays_full(self):
+        # full QA starts without the variables quick.sh sets, so the selection prints nothing
+        self.assertIn("QUICK_ALL", repo_text("docs", "tests", "quick_select.py"))
+        env = {k: v for k, v in self.env.items() if k not in ("QUICK_ALL", "CHANGED_FILES")}
+        out = subprocess.run([sys.executable, os.path.join(REPO, "docs", "tests", "quick_select.py")], env=env,
+                             stdout=subprocess.PIPE, text=True).stdout.strip()
+        self.assertEqual(out, "")
+
+class ReceiptGrantStateTest(Base):
+    """E15: the local grant state of .claude/settings.json does not stop the receipt."""
+
+    ready, stage, quick, receipt, commit = (ReceiptTest.__dict__[k] for k in ("ready", "stage", "quick", "receipt", "commit"))
+
+    def setUp(self):
+        super().setUp()
+        self.marker = self.path("marker")
+        self.p = self.ready("echo run >> %s" % self.marker)
+
+    def settings(self, text):
+        os.makedirs(os.path.join(self.p, ".claude"), exist_ok=True)
+        with open(os.path.join(self.p, ".claude", "settings.json"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_E15_C1_an_unstaged_settings_json_does_not_stop_the_receipt(self):
+        self.settings("{}\n")
+        self.git("add", ".claude/settings.json", cwd=self.p)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "#1 s", cwd=self.p)
+        self.settings('{"permissions": {}}\n')
+        self.stage()
+        self.assertEqual(self.quick().returncode, 0)
+        self.assertEqual(self.receipt(), self.git("write-tree", cwd=self.p))
+        self.assertEqual(self.commit().returncode, 0)
+
+    def test_E15_C2_other_unstaged_changes_still_stop_the_receipt(self):
+        self.settings("{}\n")
+        self.git("add", ".claude/settings.json", cwd=self.p)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "#1 s", cwd=self.p)
+        self.stage()
+        self.stage("b.py", "y = 1\n")
+        self.stage("c.py", "z = 1\n")
+        with open(os.path.join(self.p, "c.py"), "a", encoding="utf-8") as f:
+            f.write("w = 2\n")
+        self.assertEqual(self.quick().returncode, 0)
+        self.assertIsNone(self.receipt())
+
+    def test_E15_C2_untracked_files_and_a_staged_settings_json_with_edits_still_stop_it(self):
+        self.settings("{}\n")
+        self.git("add", ".claude/settings.json", cwd=self.p)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "#1 s", cwd=self.p)
+        self.stage()
+        with open(os.path.join(self.p, "new.txt"), "w", encoding="utf-8") as f:
+            f.write("u\n")
+        self.quick()
+        self.assertIsNone(self.receipt())
+        os.remove(os.path.join(self.p, "new.txt"))
+        self.settings('{"a": 1}\n')
+        self.git("add", ".claude/settings.json", cwd=self.p)
+        self.settings('{"a": 2}\n')
+        self.quick()
+        self.assertIsNone(self.receipt())
+
+class FreezeGrantStateTest(Base):
+    """E16: --freeze ignores the local grant state of .claude/settings.json and nothing else."""
+
+    def frozen(self):
+        p = self.project("p")
+        self.set_conf("p", QUICK_TEST_CMD="true")
+        self.write("p/.claude/settings.json", "{}\n")
+        self.git("add", "-A", cwd=p)
+        self.git("commit", "-q", "-m", "conf", cwd=p)
+        return p
+
+    def freeze(self, p):
+        return self.run_cmd(".devflow/scripts/full_qa.sh", "--freeze", "E01", cwd=p)
+
+    def test_E16_C1_an_unstaged_settings_json_does_not_stop_the_freeze(self):
+        p = self.frozen()
+        self.write("p/.claude/settings.json", '{"permissions": {}}\n')
+        r = self.freeze(p)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("epic-E01-rc", self.git("tag", cwd=p))
+
+    def test_E16_C2_other_changes_still_stop_the_freeze(self):
+        p = self.frozen()
+        self.write("p/other.txt", "x\n")
+        self.assertNotEqual(self.freeze(p).returncode, 0)
+        os.remove(os.path.join(p, "other.txt"))
+        self.write("p/.claude/settings.json", '{"a": 1}\n')
+        self.git("add", ".claude/settings.json", cwd=p)
+        self.assertNotEqual(self.freeze(p).returncode, 0)
+        self.assertEqual(self.git("tag", cwd=p), "")
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ if [ "${1:-}" = "--freeze" ]; then
   TAG="epic-$EPIC-rc"; N=1
   # If the same epic runs again (after a red report), avoid a tag clash: -rc2, -rc3 ...
   while git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG" >/dev/null; do N=$((N + 1)); TAG="epic-$EPIC-rc$N"; done
-  if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
+  # E16: the local grant state of .claude/settings.json (unstaged only) is not part of the tag, so it does not count.
+  if [ -n "$(git -C "$ROOT" status --porcelain | grep -v '^ M \.claude/settings\.json$')" ]; then
     echo "There are uncommitted changes. Commit first." >&2; exit 1
   fi
   git -C "$ROOT" tag "$TAG" || exit 1

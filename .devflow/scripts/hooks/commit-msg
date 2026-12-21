@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # On feature and hotfix branches the commit message carries the issue number; an agent's commit names its AI model everywhere.
-branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
+branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || echo HEAD)  # also right before the first commit
 # A merge, rebase, cherry-pick or revert writes its own message (pre-commit treats them the same way).
 for state in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
   [ -e "$(git rev-parse --git-path "$state")" ] && exit 0

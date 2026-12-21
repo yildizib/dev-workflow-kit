@@ -1,0 +1,35 @@
+{
+  "epic": "E15",
+  "tag": "epic-E15-rc",
+  "commit": "6cc1386",
+  "date": "2026-12-21 06:55",
+  "criteria": {
+    "E15-C1": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "An unstaged `.claude/settings.json` that is not staged does not stop the receipt.",
+      "result": "GREEN",
+      "date": "2026-12-21 06:55",
+      "tests": [
+        "docs.tests.test_scripts.ReceiptGrantStateTest.test_E15_C1_an_unstaged_settings_json_does_not_stop_the_receipt"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    },
+    "E15-C2": {
+      "kind": "automatic",
+      "subtask": "T01",
+      "text": "Any other unstaged change, an untracked file, or a staged settings.json with further unstaged edits still stops the receipt.",
+      "result": "GREEN",
+      "date": "2026-12-21 06:55",
+      "tests": [
+        "docs.tests.test_scripts.ReceiptGrantStateTest.test_E15_C2_other_unstaged_changes_still_stop_the_receipt",
+        "docs.tests.test_scripts.ReceiptGrantStateTest.test_E15_C2_untracked_files_and_a_staged_settings_json_with_edits_still_stop_it"
+      ],
+      "test_file": [
+        "docs/tests/test_scripts.py"
+      ]
+    }
+  }
+}

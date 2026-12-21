@@ -14,6 +14,25 @@ if git rev-parse --git-dir >/dev/null 2>&1; then
   rm -f "$RECEIPT"
 fi
 
+# E14: which files the staged change touches, so a command in qa.conf can limit itself to them.
+# QUICK_ALL=1 when there is no usable list (not a git repository, nothing staged): check everything.
+# CHANGED_SH and CHANGED_PY are space-separated; a name with a space is not supported.
+QUICK_ALL=1; CHANGED_FILES=""; CHANGED_SH=""; CHANGED_PY=""
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  CHANGED_FILES="$(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR)"
+  if [ -n "$CHANGED_FILES" ]; then
+    QUICK_ALL=0
+    while IFS= read -r f; do
+      case "$f" in
+        *.py) CHANGED_PY="$CHANGED_PY $f" ;;
+        *.sh|.devflow/scripts/hooks/*) CHANGED_SH="$CHANGED_SH $f" ;;
+      esac
+    done <<< "$CHANGED_FILES"
+    CHANGED_PY="${CHANGED_PY# }"; CHANGED_SH="${CHANGED_SH# }"
+  fi
+fi
+export QUICK_ALL CHANGED_FILES CHANGED_SH CHANGED_PY
+
 RAN=0
 run() {
   local name=$1 cmd=$2
@@ -30,7 +49,11 @@ run "targeted-tests" "${QUICK_TEST_CMD:-}"
 run "contract-test" "${CONTRACT_CMD:-}"
 if [ "$RAN" = 0 ]; then echo "NOT CONFIGURED: no quick-layer command in .devflow/qa.conf, nothing was checked." >&2; exit 2; fi
 if [ -n "$RECEIPT" ]; then
-  if ! git diff --quiet || [ -n "$(git ls-files --others --exclude-standard)" ]; then
+  # E15: the local grant state of .claude/settings.json (grants.py rewrites the working copy) is not part of what is
+  # committed; tolerate it when that file is not staged. Any other unstaged change or untracked file still stops it.
+  EXCLUDE=()
+  git diff --cached --quiet -- .claude/settings.json && EXCLUDE=(':(exclude).claude/settings.json')
+  if ! git diff --quiet -- . ${EXCLUDE[@]+"${EXCLUDE[@]}"} || [ -n "$(git ls-files --others --exclude-standard)" ]; then
     echo "- receipt: not saved, there are unstaged changes or untracked files. Stage everything you commit (git add) and set the rest aside, then run this again."
   elif tree=$(git write-tree 2>/dev/null); then
     echo "$tree" > "$RECEIPT"; echo "- receipt: saved for the staged content ($tree)"
