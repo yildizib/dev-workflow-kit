@@ -19,10 +19,10 @@ Goal: A release can be checked for readiness and cut from `develop`.
 Out of scope: the notes, the QA, the tag
 Documents: docs/commands.md (`release`)
 ## T02 release-notes
-status: planned | issue: | branch: | pr: | depends: T01
+status: verified | issue: github#265 | branch: feature/E09-T02-release-notes | pr: | depends: T01
 Goal: The release notes are made from the closed epics and committed on the release branch.
-- [ ] E09-T02-C1: `devflow release start` writes the notes of the release from the goal and the criteria of each closed epic, and commits them on the release branch with a message that names the version.
-- [ ] E09-T02-C2: The release branch accepts no other direct commit than the one that devflow writes; a hook refuses any other.
+- [x] E09-T02-C1: `devflow release start` writes the notes of the release from the goal and the criteria of each closed epic, and commits them on the release branch with a message that names the version.
+- [x] E09-T02-C2: The release branch accepts no other direct commit than the one that devflow writes; a hook refuses any other.
 Out of scope: the version file of the project (it belongs to the project)
 Documents: docs/commands.md (`release`)
 ## T03 release-verify

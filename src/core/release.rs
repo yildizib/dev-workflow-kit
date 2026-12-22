@@ -45,6 +45,35 @@ pub fn next<'a>(plan: &'a Plan, tags: &[String]) -> Option<&'a Release> {
     plan.releases.iter().find(|release| !released(release))
 }
 
+/// Where the notes of a release are kept.
+pub fn notes_file(version: &str) -> String {
+    format!("docs/releases/{version}.md")
+}
+
+/// What one closed epic brings to the notes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    /// As the plan names it: `E12 debts`.
+    pub title: String,
+    pub goal: String,
+    pub criteria: Vec<String>,
+}
+
+/// The notes of a release: for each epic that was completed, its goal and its criteria.
+pub fn notes(release: &Release, parts: &[Part]) -> String {
+    let mut text = format!("# Release {}: {}\n", release.version, release.title);
+    for part in parts {
+        text += &format!("\n## {}\n\n{}\n", part.title, part.goal);
+        if !part.criteria.is_empty() {
+            text.push('\n');
+            for criterion in &part.criteria {
+                text += &format!("- {criterion}\n");
+            }
+        }
+    }
+    text
+}
+
 /// What stands between a release and its start.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Readiness<'a> {
@@ -147,6 +176,29 @@ mod tests {
             );
         }
         assert_eq!(refuse_version("0.0.1", &[]), None);
+    }
+
+    #[test]
+    fn e09_t02_c1_the_notes_name_the_release_and_each_epic_with_its_goal_and_criteria() {
+        let plan = plan();
+        let release = find(&plan, "0.2.0").unwrap();
+        let parts = [
+            Part {
+                title: "E02 more".to_owned(),
+                goal: "It does more.".to_owned(),
+                criteria: vec!["One.".to_owned(), "Two.".to_owned()],
+            },
+            Part {
+                title: "E03 bare".to_owned(),
+                goal: "Nothing to list.".to_owned(),
+                criteria: Vec::new(),
+            },
+        ];
+        assert_eq!(
+            notes(release, &parts),
+            "# Release 0.2.0: second\n\n## E02 more\n\nIt does more.\n\n- One.\n- Two.\n\n## E03 bare\n\nNothing to list.\n"
+        );
+        assert_eq!(notes_file("0.2.0"), "docs/releases/0.2.0.md");
     }
 
     #[test]
