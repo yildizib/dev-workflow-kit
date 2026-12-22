@@ -26,7 +26,7 @@ Goal: The release notes are made from the closed epics and committed on the rele
 Out of scope: the version file of the project (it belongs to the project)
 Documents: docs/commands.md (`release`)
 ## T03 release-verify
-status: verified | issue: github#267 | branch: feature/E09-T03-release-verify | pr: | depends: T02
+status: completed | issue: github#267 | branch: feature/E09-T03-release-verify | pr: #268 (45ebe95) | depends: T02
 Goal: The full QA runs on the release branch and leaves a proof for its fingerprint.
 - [x] E09-T03-C1: `devflow release verify` runs every check of the project, narrowed to nothing, on the release branch, and writes a proof for the fingerprint of that code.
 - [x] E09-T03-C2: The secret scan of the same run covers the whole history of the release branch, not only the changes.
