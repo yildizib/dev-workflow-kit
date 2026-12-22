@@ -59,7 +59,7 @@ Goal: `setup`, `setup check` and `status` know the agents only through the regis
 - [x] E16-T05-C3: `devflow status` says for every registered adapter whether its hooks are in place and, when none is, that the rights are enforced in no tool.
 - [x] E16-T05-C4: `init` and `migrate kit` take the set of adapters to set up from the registry and keep their present result for a project that uses Claude Code.
 Out of scope: choosing the agent in `init` (E17-T03)
-Documents: docs/commands.md (`setup`, `status`), `devflow help`
+Documents: docs/commands.md (`setup`, `status`)
 
 ## T06 contract-tests
 status: planned | issue: | branch: | pr: | depends: T05
