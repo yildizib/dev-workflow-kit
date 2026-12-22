@@ -8,7 +8,7 @@ use crate::adapters::{agent, github, project_files};
 use crate::cli::documents::{Answer, DocumentError};
 use crate::cli::task::OnEpic;
 use crate::core::message;
-use crate::core::sync::{issue_number, pending};
+use crate::core::sync::{Issue, issue_number, pending};
 use crate::formats::config::Tracker;
 use crate::formats::epic as epic_file;
 use crate::formats::status_line::with_value;
@@ -204,7 +204,11 @@ fn carry(
     let epic_issue = epic_file::issue_value(&work.epic).to_owned();
     let tasks_now = read(on, &work.tasks)?;
     let found = pending(&epic_issue, &tasks_now, &[]);
-    if found.is_empty() && wanted.is_empty() {
+    // A completed task with an issue number can have an issue that is still open on GitHub.
+    let has_done_issue = tasks_now
+        .iter()
+        .any(|task| task.status == Status::Completed && issue_number(&task.issue).is_some());
+    if found.is_empty() && wanted.is_empty() && !has_done_issue {
         return Ok(None);
     }
 
@@ -262,29 +266,49 @@ fn carry(
         work.done.push(format!("branch {name} is pushed"));
     }
 
-    // A task that was merged here is done: its issue closes, and its merge needs no pull request.
+    // A task that the plan says is completed is done, whatever way it was merged: its issue closes
+    // when GitHub still has it open. A merge that waited needs no pull request any more.
     for task in read(on, &work.tasks)? {
-        let Some(commit) = merged_here(&task) else {
+        if task.status != Status::Completed {
             continue;
-        };
+        }
         let Some(number) = issue_number(&task.issue) else {
             continue;
         };
-        let comment = format!("Done: merged into {} ({commit}).", on.branch);
-        if let Err(reason) = github::close_issue(root, number, &comment) {
-            let what = format!(
-                "the issue github#{number} of task {} could not be closed ({reason})",
-                task.id
-            );
-            return Ok(Some(what));
+        match github::issue_state(root, number) {
+            Ok(Issue::Closed) => {}
+            Ok(Issue::Open) => {
+                let comment = match done_commit(&task.pr) {
+                    Some(commit) => format!("Done: merged into {} ({commit}).", on.branch),
+                    None => format!("Done: merged into {}.", on.branch),
+                };
+                if let Err(reason) = github::close_issue(root, number, &comment) {
+                    let what = format!(
+                        "the issue github#{number} of task {} could not be closed ({reason})",
+                        task.id
+                    );
+                    return Ok(Some(what));
+                }
+                work.done.push(format!(
+                    "task {}: the issue github#{number} is closed",
+                    task.id
+                ));
+            }
+            Err(reason) => {
+                let what = format!(
+                    "the issue github#{number} of task {} could not be read ({reason})",
+                    task.id
+                );
+                return Ok(Some(what));
+            }
         }
-        let place = format!("local ({commit})");
-        let text = with_value(&work.tasks, task.line + 1, "pr", &place);
-        work.tasks = text.unwrap_or_else(|| work.tasks.clone());
-        work.done.push(format!(
-            "task {}: the issue github#{number} is closed",
-            task.id
-        ));
+        if let Some(commit) = merged_here(&task) {
+            let place = format!("local ({commit})");
+            let text = with_value(&work.tasks, task.line + 1, "pr", &place);
+            work.tasks = text.unwrap_or_else(|| work.tasks.clone());
+            work.done
+                .push(format!("task {}: its merge is recorded", task.id));
+        }
     }
     Ok(None)
 }
@@ -303,6 +327,14 @@ fn merged_here(task: &Task) -> Option<String> {
     Some(inner.trim().to_owned())
 }
 
+/// The short commit that a merged task names in its `pr:`: `local (a1b2c3d)`, `#12 (a1b2c3d)` or
+/// `pending (local a1b2c3d)`.
+fn done_commit(pr: &str) -> Option<String> {
+    let inner = pr.rsplit_once('(')?.1.strip_suffix(')')?;
+    let inner = inner.strip_prefix("local ").unwrap_or(inner).trim();
+    (!inner.is_empty()).then(|| inner.to_owned())
+}
+
 /// What the issue says: the epic it belongs to, the goal and the criteria.
 fn issue_body(on: &OnEpic, epic_number: Option<u64>, task: &Task) -> String {
     let mut body = String::new();
@@ -319,4 +351,23 @@ fn issue_body(on: &OnEpic, epic_number: Option<u64>, task: &Task) -> String {
         "Out of scope: {}\nDocuments: {}\n",
         task.scope, task.documents
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::done_commit;
+
+    #[test]
+    fn e12_t01_c1_the_commit_of_each_form_of_pr_is_found() {
+        for (pr, commit) in [
+            ("pending (local abc1234)", Some("abc1234")),
+            ("local (def5678)", Some("def5678")),
+            ("#209 (8c56ae8)", Some("8c56ae8")),
+            ("#209", None),
+            ("", None),
+            ("local ()", None),
+        ] {
+            assert_eq!(done_commit(pr).as_deref(), commit, "{pr:?}");
+        }
+    }
 }

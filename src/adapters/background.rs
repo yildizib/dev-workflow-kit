@@ -41,6 +41,8 @@ pub enum Standing {
     },
     Done {
         exit: String,
+        /// What the run was told about itself when it ended, such as the code it ran on.
+        note: String,
         summary: String,
     },
 }
@@ -100,9 +102,11 @@ impl Slot {
     fn finished(&self) -> io::Result<Standing> {
         match fs::read_to_string(&self.result) {
             Ok(text) => {
-                let (exit, summary) = text.split_once('\n').unwrap_or((&text, ""));
+                let (first, summary) = text.split_once('\n').unwrap_or((&text, ""));
+                let (exit, note) = first.split_once(' ').unwrap_or((first, ""));
                 Ok(Standing::Done {
                     exit: exit.to_owned(),
+                    note: note.trim().to_owned(),
                     summary: summary.trim_end().to_owned(),
                 })
             }
@@ -180,9 +184,10 @@ impl Slot {
         Ok(Held { _lock: file })
     }
 
-    /// Called by the run, last: leaves the result and gives the slot back.
-    pub fn end(&self, held: Held, exit: &str, summary: &str) -> io::Result<()> {
-        fs::write(&self.result, format!("{exit}\n{summary}\n"))?;
+    /// Called by the run, last: leaves the result, with a `note` about the run, and gives the slot
+    /// back. The exit is one word and the note has no line end.
+    pub fn end(&self, held: Held, exit: &str, note: &str, summary: &str) -> io::Result<()> {
+        fs::write(&self.result, format!("{exit} {note}\n{summary}\n"))?;
         remove(&self.lock)?;
         drop(held);
         Ok(())

@@ -25,7 +25,8 @@ case "$1 $2" in
     if [ "$a" = "$GH_FAIL_AT" ]; then echo "boom: no issue" >&2; exit 1; fi
     n=$(( $(cat "$S/issues" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/issues"
     echo "https://github.com/me/shop/issues/$n" ;;
-  "issue view") echo OPEN ;;
+  "issue close") touch "$S/closed-$3" ;;
+  "issue view") if [ -e "$S/closed-$3" ]; then echo CLOSED; else echo OPEN; fi ;;
 esac
 "#;
 
@@ -352,4 +353,121 @@ fn e06_t06_c4_a_whole_task_that_was_made_offline_is_caught_up_by_one_push() {
     );
     let (_, status) = devflow(&dir, "up", "", &["sync", "status"]).unwrap();
     assert!(status.contains("Nothing waits."), "{status}");
+}
+
+/// `gh` that remembers which issues were closed: `issue view` answers from that, `issue close`
+/// writes it. A pull request is merged always.
+const GH_CLOSING: &str = r#"#!/bin/sh
+printf '%s|' "$@" >> "$GH_LOG"; echo >> "$GH_LOG"
+S="$GH_STATE"; mkdir -p "$S"
+case "$1 $2" in
+  "repo view") echo me/shop ;;
+  "issue view") if [ -e "$S/closed-$3" ]; then echo CLOSED; else echo OPEN; fi ;;
+  "issue close") touch "$S/closed-$3" ;;
+  "pr view") echo MERGED ;;
+esac
+"#;
+
+/// Four completed tasks, each merged another way, and one that is under way; all have issues.
+const MERGED: &str = "\
+# E02 payment: tasks
+
+## T01 card
+status: completed | issue: github#11 | branch: feature/E02-T01-card | pr: pending (local abc1234) | depends: none
+Goal: A card is saved.
+- [x] E02-T01-C1: A wrong card is refused.
+Out of scope: deleting it
+Documents: none
+
+## T02 bank
+status: completed | issue: github#12 | branch: feature/E02-T02-bank | pr: local (def5678) | depends: none
+Goal: The bank is asked.
+- [x] E02-T02-C1: A payment is made.
+Out of scope: refunds
+Documents: none
+
+## T03 receipt
+status: completed | issue: github#13 | branch: feature/E02-T03-receipt | pr: #9 (aaa1111) | depends: none
+Goal: A receipt is sent.
+- [x] E02-T03-C1: A receipt is sent.
+Out of scope: printing
+Documents: none
+
+## T04 refund
+status: completed | issue: github#14 | branch: feature/E02-T04-refund | pr: local (bbb2222) | depends: none
+Goal: A payment is refunded.
+- [x] E02-T04-C1: A refund is made.
+Out of scope: partial refunds
+Documents: none
+
+## T05 report
+status: in_progress | issue: github#15 | branch: feature/E02-T05-report | pr: | depends: none
+Goal: A report is made.
+- [ ] E02-T05-C1: A report is shown.
+Out of scope: charts
+Documents: none
+";
+
+/// The epic with its issue and the five tasks above, GitHub that remembers, and the issue of
+/// the fourth task closed there already.
+fn merged(name: &str) -> io::Result<TempDir> {
+    let epic = EPIC.replace("Goal: It pays.", "Issue: github#10\n\nGoal: It pays.");
+    let dir = project_with(name, &epic, MERGED)?;
+    setup(&dir, true)?;
+    dir.script("bin/gh", GH_CLOSING)?;
+    dir.git(&["branch", "feature/E02-T05-report"])?;
+    fs::create_dir_all(dir.path().join(".git/gh-state"))?;
+    fs::write(dir.path().join(".git/gh-state/closed-14"), "")?;
+    Ok(dir)
+}
+
+#[test]
+fn e12_t01_c1_the_issue_of_a_completed_task_is_closed_whatever_its_pr_says() {
+    let dir = merged("push-close-done").unwrap();
+    let (code, text) = push(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    for closed in [
+        "issue|close|11|--comment|Done: merged into epic/E02-payment (abc1234).|",
+        "issue|close|12|--comment|Done: merged into epic/E02-payment (def5678).|",
+        "issue|close|13|--comment|Done: merged into epic/E02-payment (aaa1111).|",
+    ] {
+        assert!(log.contains(closed), "{closed} missing in:\n{log}\n{text}");
+    }
+    // A merge that waited is recorded as made here; the other forms stay as they are.
+    let tasks = tasks(&dir).unwrap();
+    assert!(tasks.contains("pr: local (abc1234)"), "{tasks}");
+    assert!(tasks.contains("pr: #9 (aaa1111)"), "{tasks}");
+}
+
+#[test]
+fn e12_t01_c2_a_closed_issue_and_a_task_under_way_are_left_alone() {
+    let dir = merged("push-close-left").unwrap();
+    let (code, text) = push(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert!(!log.contains("issue|close|14|"), "{log}");
+    assert!(!log.contains("issue|close|15|"), "{log}");
+    assert!(
+        !log.contains("issue|view|15|"),
+        "a task under way is not asked about: {log}"
+    );
+}
+
+#[test]
+fn e12_t01_c3_after_the_push_the_plan_and_github_agree() {
+    let dir = merged("push-close-agree").unwrap();
+    let (_, before) = devflow(&dir, "up", "", &["sync", "status"]).unwrap();
+    assert!(
+        before.contains("task E02-T02, issue github#12: the plan says the task is completed"),
+        "{before}"
+    );
+    let (code, text) = push(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (code, after) = devflow(&dir, "up", "", &["sync", "status"]).unwrap();
+    assert_eq!(code, Some(0), "{after}");
+    assert!(after.contains("The plan and GitHub agree."), "{after}");
+    // The same push once more has nothing left to close.
+    let (_, again) = push(&dir).unwrap();
+    assert!(again.contains("Nothing waited."), "{again}");
 }

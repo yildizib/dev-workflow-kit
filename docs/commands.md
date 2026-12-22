@@ -100,7 +100,7 @@ The medium QA. Runs every configured check, the slow ones too, on a frozen copy 
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
-**It runs in the background.** The command looks at the epic, starts a copy of devflow apart from the terminal and returns at once; closing the terminal does not end the run. What the run writes is in `.git/devflow/epic-verify.log`. `devflow status` says that the checks go on, and when they are done it says whether the epic is verified. A second `epic verify` while one runs is refused. A run that was killed, or lost with the computer, writes no proof: `devflow status` says it stopped half way, and the next `epic verify` starts anew. The proof file is written only when the run reaches its end.
+**It runs in the background.** The command looks at the epic, starts a copy of devflow apart from the terminal and returns at once; closing the terminal does not end the run. What the run writes is in `.git/devflow/epic-verify.log`. `devflow status` says that the checks go on, and when they are done it says whether the epic is verified. The result names the code the run was for; `status` compares it with the code of now, and a result for older code is said to be that and never called a proof to commit. A second `epic verify` while one runs is refused. A run that was killed, or lost with the computer, writes no proof: `devflow status` says it stopped half way, and the next `epic verify` starts anew. The proof file is written only when the run reaches its end.
 
 ### `devflow epic accept` (developer)
 
@@ -125,7 +125,7 @@ Without arguments it shows what the open epic made: merged tasks, open tasks, it
 
 1. A branch `docs/<epic ID>-cancelled` is made from `develop`, and one commit on it holds the plan folder (`epic.md`, `tasks.md`) and the change of `plan.md`. The epic branch itself is never merged, so this branch is how the record of why reaches `develop`: push it and open a pull request. A commit that the hooks stop leaves everything as it was, and the same command goes on after what they say is done. A `docs/` branch with that name already is not overwritten.
 2. With GitHub connected the open issues are closed as not planned.
-3. Only then are branches deleted, here and on the remote: the epic branch, and the branch of a task of the epic when the epic branch holds all its commits. A task branch with commits that the epic branch does not have is kept and named. The last commit of the epic branch is printed, with the `git branch` command that brings it back. A branch that cannot be deleted is kept and named; the cancellation is recorded by then.
+3. With a remote, the `docs/` branch is pushed to it. Only then are branches deleted, here and on the remote: the epic branch, and the branch of a task of the epic when the epic branch holds all its commits. A task branch with commits that the epic branch does not have is kept and named. The last commit of the epic branch is printed, with the `git branch` command that brings it back. A branch that cannot be deleted is kept and named; the cancellation is recorded by then. When the push fails, **nothing is deleted**, here or on the remote, because the epic branch is the only copy of the code besides the remote; the report says what to do by hand (push the branch, then delete the branches nobody needs). Without a remote the branches are deleted here.
 
 ## Task
 
@@ -173,7 +173,7 @@ Says whether GitHub is connected: *local only* (no tracker or no remote), *offli
 
 ### `devflow sync push [AI-<vendor>-<model>]`
 
-Run on the epic branch, connected. In order: stops if the remote moved; opens `pending` issues; pushes branches the remote lacks; closes the issues of tasks merged here; writes the numbers back as one commit that touches only the plan folder. A failing step stops the rest, what is done stays done, and the same command goes on.
+Run on the epic branch, connected. In order: stops if the remote moved; opens `pending` issues; pushes branches the remote lacks; closes the open issue of every task that the plan says is completed, whatever its `pr:` says (`pending (local …)`, `local (…)` or a pull request), and leaves an issue that is closed already alone; writes the numbers back as one commit that touches only the plan folder. A failing step stops the rest, what is done stays done, and the same command goes on.
 
 ## Agent rights and hooks
 

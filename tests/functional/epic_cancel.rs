@@ -278,3 +278,92 @@ fn e11_t02_c3_a_stopped_commit_changes_nothing_and_the_same_command_goes_on() {
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(dir.git_answer(&["branch", "--show-current"]).unwrap(), DOCS);
 }
+
+/// A hook of the remote that refuses to delete a branch while the `docs/` branch of the
+/// cancellation is not there, and, when `refuse_docs` is set, refuses the `docs/` branch itself.
+fn guard_remote(remote: &str, refuse_docs: bool) -> io::Result<()> {
+    let docs = if refuse_docs {
+        "case $ref in refs/heads/docs/*) echo 'the docs branch is refused' >&2; exit 1;; esac"
+    } else {
+        ""
+    };
+    let text = format!(
+        "#!/bin/sh\nzero=0000000000000000000000000000000000000000\n\
+         while read old new ref; do\n  {docs}\n  if [ \"$new\" = \"$zero\" ]; then\n    \
+         git rev-parse --verify --quiet refs/heads/{DOCS} >/dev/null || \
+         {{ echo 'deleted before the docs branch' >&2; exit 1; }}\n  fi\ndone\n"
+    );
+    let hook = std::path::Path::new(remote).join("hooks/pre-receive");
+    fs::write(&hook, text)?;
+    std::process::Command::new("chmod")
+        .args(["755"])
+        .arg(&hook)
+        .status()
+        .map(drop)
+}
+
+#[test]
+fn e12_t03_c1_the_docs_branch_is_pushed_before_any_branch_on_the_remote_is_deleted() {
+    let dir = epic("cancel-push-first", &merged_tasks()).unwrap();
+    let remote = with_remote(&dir).unwrap();
+    guard_remote(&remote, false).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains(&format!("The branch {DOCS} is pushed to origin.")),
+        "{text}"
+    );
+    assert!(remote_has(&remote, DOCS).unwrap(), "{text}");
+    // The guard of the remote would have refused a delete that came first.
+    assert!(!remote_has(&remote, "epic/E02-payment").unwrap(), "{text}");
+    assert!(
+        !remote_has(&remote, "feature/E02-T01-card").unwrap(),
+        "{text}"
+    );
+    assert!(!text.contains("was kept"), "{text}");
+    let _ = fs::remove_dir_all(&remote);
+}
+
+#[test]
+fn e12_t03_c2_a_push_that_fails_keeps_every_branch_and_says_what_to_do_by_hand() {
+    let dir = epic("cancel-push-fails", &merged_tasks()).unwrap();
+    let remote = with_remote(&dir).unwrap();
+    guard_remote(&remote, true).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
+    assert_eq!(code, Some(0), "the cancellation is recorded: {text}");
+    assert!(
+        text.contains(&format!("The branch {DOCS} could not be pushed to origin")),
+        "{text}"
+    );
+    assert!(
+        text.contains("Nothing was deleted, here or on origin"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("`git push origin {DOCS}`")),
+        "{text}"
+    );
+    assert!(text.contains("epic/E02-payment"), "{text}");
+    // Every branch is where it was, here and there.
+    let list = dir.git_answer(&["branch", "--list"]).unwrap();
+    assert!(list.contains("epic/E02-payment"), "{list}");
+    assert!(list.contains("feature/E02-T01-card"), "{list}");
+    assert!(list.contains(DOCS), "the record is committed here: {list}");
+    assert!(remote_has(&remote, "epic/E02-payment").unwrap());
+    assert!(remote_has(&remote, "feature/E02-T01-card").unwrap());
+    assert!(!remote_has(&remote, DOCS).unwrap());
+    let _ = fs::remove_dir_all(&remote);
+}
+
+#[test]
+fn e12_t03_c3_without_a_remote_the_branches_are_deleted_here_as_before() {
+    let dir = epic("cancel-no-remote", &merged_tasks()).unwrap();
+    assert_eq!(dir.git_answer(&["remote"]).unwrap(), "");
+    let (code, text) = run_named(&dir, REASON).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let list = dir.git_answer(&["branch", "--list"]).unwrap();
+    assert!(!list.contains("epic/E02-payment"), "{list}");
+    assert!(!list.contains("feature/E02-T01-card"), "{list}");
+    assert!(list.contains(DOCS), "{list}");
+    assert!(!text.contains("pushed to"), "{text}");
+}
