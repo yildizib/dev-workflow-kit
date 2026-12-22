@@ -25,3 +25,5 @@ Out of scope: further agent tools
 - Each claim about a tool is checked against the version of that day when its task starts; the criteria of that task carry the answer.
 
 ## Change log
+
+- 2026-12-22: T02: OpenCode 2.6.6 has the V2 plugin API (only before and after a tool) and the permissions rule array; the developer approved the new wording of E17-T02-C1 and C3 on 2026-12-22

@@ -189,6 +189,12 @@ fn codex(tool: &str, input: &str) -> String {
     )
 }
 
+fn opencode(tool: &str, input: &str) -> String {
+    format!(
+        "{{\"session_id\":\"ses_1\",\"model\":\"m\",\"cwd\":\"/p\",\"tool_name\":\"{tool}\",\"tool_input\":{input}}}"
+    )
+}
+
 fn plain(event: &str) -> String {
     format!("s-1 m {event}")
 }
@@ -386,4 +392,76 @@ fn e17_t01_c3_codex_cannot_ask_so_an_ask_is_a_block_and_it_says_deny() {
     assert!(matches!(turned, Decision::Block(_)));
     let text = codex_tool.decision_text(&turned);
     assert!(text.contains("\"permissionDecision\":\"deny\""), "{text}");
+}
+
+#[test]
+fn e17_t02_c4_opencode_gives_the_same_decisions_as_claude_code_for_the_same_events() {
+    let claude_code = agents::find("claude").unwrap();
+    let opencode_tool = agents::find("opencode").unwrap();
+    let protected = adapter::protected_files(&[claude_code, opencode_tool]);
+    let events = [
+        (
+            claude("Bash", r#"{"command":"git status"}"#),
+            opencode("shell", r#"{"command":"git status"}"#),
+            "allow",
+        ),
+        (
+            claude("Bash", r#"{"command":"git push origin work"}"#),
+            opencode("shell", r#"{"command":"git push origin work"}"#),
+            "ask",
+        ),
+        (
+            claude("Bash", r#"{"command":"git push --force origin feature/x"}"#),
+            opencode(
+                "shell",
+                r#"{"command":"git push --force origin feature/x"}"#,
+            ),
+            "block",
+        ),
+        (claude("Task", "{}"), opencode("subagent", "{}"), "block"),
+        (
+            claude("Read", r#"{"file_path":"a"}"#),
+            opencode("read", r#"{"path":"a"}"#),
+            "allow",
+        ),
+        (
+            claude("Write", r#"{"file_path":"src/a.rs","content":"x"}"#),
+            opencode("write", r#"{"path":"src/a.rs","content":"x"}"#),
+            "allow",
+        ),
+        (
+            claude(
+                "Write",
+                r#"{"file_path":".opencode/plugins/devflow.js","content":"x"}"#,
+            ),
+            opencode(
+                "write",
+                r#"{"path":".opencode/plugins/devflow.js","content":"x"}"#,
+            ),
+            "block",
+        ),
+        (
+            claude("Write", r#"{"file_path":"opencode.json","content":"{}"}"#),
+            opencode("write", r#"{"path":"opencode.json","content":"{}"}"#),
+            "block",
+        ),
+    ];
+    for (in_claude, in_opencode, expected) in events {
+        let said = decide(claude_code, &in_claude, &protected).unwrap();
+        let also = decide(opencode_tool, &in_opencode, &protected).unwrap();
+        assert_eq!(word(&said), expected, "claude: {in_claude}");
+        assert_eq!(word(&also), expected, "opencode: {in_opencode}");
+    }
+}
+
+#[test]
+fn e17_t02_c3_opencode_cannot_ask_so_an_ask_is_a_block_with_the_reason() {
+    let opencode_tool = agents::find("opencode").unwrap();
+    assert!(!opencode_tool.can_ask());
+    let turned = adapter::without_ask(Decision::Ask("why".to_owned()), opencode_tool.can_ask());
+    let Decision::Block(reason) = &turned else {
+        unreachable!("an ask is a block: {turned:?}");
+    };
+    assert!(reason.starts_with("why"), "{reason}");
+    assert!(opencode_tool.decision_text(&turned).contains("\"deny\""));
 }

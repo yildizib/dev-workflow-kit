@@ -173,7 +173,8 @@ pub trait Adapter {
     /// is refused and never overwritten.
     fn add_hooks(&self, file: Option<&str>) -> Result<String, String>;
 
-    /// The hooks file without the hooks of devflow; whatever else it holds stays.
+    /// The hooks file without the hooks of devflow; whatever else it holds stays. An empty text
+    /// means that nothing else is in the file, and the file is taken away.
     fn remove_hooks(&self, file: &str) -> Result<String, String>;
 }
 
