@@ -32,7 +32,7 @@ Out of scope: the mark of the agent and the model, any real adapter
 Documents: docs/architecture/adr (the record of T01)
 
 ## T03 agent-mark
-status: verified | issue: github#237 | branch: feature/E16-T03-agent-mark | pr: | depends: T02
+status: completed | issue: github#237 | branch: feature/E16-T03-agent-mark | pr: #238 (40e1057) | depends: T02
 Goal: Whether an agent started a command, and with which model, is asked of the adapters, and the steps of the developer stay refused to an agent that sets no mark.
 - [x] E16-T03-C1: Decision record 0007 is rewritten for any tool: what an adapter must give (a mark, or another way to tell), where the model name comes from, and what holds for a tool that sets no mark (terminal only, a token from the adapter, or both); the record names the choice and why.
 - [x] E16-T03-C2: `agent::is_running()` asks the registered adapters, and a command counts as the agent's when the mark of any registered adapter is on it (the union over every adapter); the nine places that use it (`epic accept`, `task finish` approval, `rights grant`, the AI tag of `epic start`, `epic close`, `task finish` and `sync push`, `secrets`, the git hook) keep their behaviour with the mark of Claude Code.
