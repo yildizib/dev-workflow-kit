@@ -13,7 +13,7 @@ that no test can prove E12-T01-C3 [manual]: ...
 -->
 
 ## T01 close-done-issues
-status: verified | issue: github#223 | branch: feature/E12-T01-close-done-issues | pr: | depends: none
+status: completed | issue: github#223 | branch: feature/E12-T01-close-done-issues | pr: #224 (b80eec4) | depends: none
 Goal: `sync push` closes the open issue of every task that the plan says is completed.
 - [x] E12-T01-C1: `devflow sync push` closes the GitHub issue of a completed task that is still open there, whatever its `pr:` says: `pending (local …)`, `local (…)` or a pull request.
 - [x] E12-T01-C2: An issue that is closed already is left alone, and the issue of a task that is not completed stays open.
