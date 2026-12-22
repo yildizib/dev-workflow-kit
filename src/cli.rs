@@ -24,6 +24,7 @@ use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::adapters::terminal;
 use crate::core::agent::Event;
 use crate::core::message::is_tag;
 use crate::core::secrets::review::Reading;
@@ -39,7 +40,7 @@ Usage: devflow <command>
 
 Commands:
   help          Show this text
-  init          Set devflow up in this project
+  init          Set devflow up in this project (--agent <tool> for each agent tool)
   product start Write docs/product.md with a question for every part
   product check [--approved]
                 Show what is missing in it, or record that the developer approved it
@@ -280,8 +281,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "sync push" | "rights grant" | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" | "epic update" | "epic review" | "epic cancel"
-        | "task block" | "task review" | "session stop" => usize::MAX,
+        "init" | "brainstorm close" | "plan change" | "epic update" | "epic review"
+        | "epic cancel" | "task block" | "task review" | "session stop" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -680,10 +681,16 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             let result = hook::commit_msg(&std::env::current_dir()?, file.as_ref());
             return hooked(result, err);
         }
-        "init" => match init::run(&std::env::current_dir()?) {
-            Ok(text) => text,
-            Err(error) => return failed(err, &error),
-        },
+        "init" => {
+            let tools = match init_tools(rest) {
+                Ok(tools) => tools,
+                Err(why) => return wrong_use(err, &why),
+            };
+            match init::run(&std::env::current_dir()?, &tools) {
+                Ok(text) => text,
+                Err(error) => return failed(err, &error),
+            }
+        }
         "status" => match status::text(&std::env::current_dir()?) {
             Ok(text) => text,
             Err(error) => return failed(err, &error),
@@ -694,6 +701,37 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     out.write_all(text.as_bytes())?;
     out.flush()?;
     Ok(Exit::Passed)
+}
+
+/// The tools that `init` sets up: those named by `--agent` (`--agent codex`, `--agent=claude,codex`,
+/// as often as wanted), else the answer of the developer in a terminal, else what `init` always
+/// did. A name that the registry does not know is refused with the names that it knows.
+fn init_tools(rest: &[OsString]) -> Result<init::Tools, String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut words = rest.iter().map(|word| word.to_string_lossy().into_owned());
+    while let Some(word) = words.next() {
+        let list = match word.strip_prefix("--agent=") {
+            Some(list) => list.to_owned(),
+            None if word == "--agent" => words
+                .next()
+                .ok_or("'init --agent' needs the name of an agent tool")?,
+            None => return Err(format!("'init' takes no such argument: '{word}'")),
+        };
+        names.extend(list.split(',').map(|name| name.trim().to_owned()));
+    }
+    if names.is_empty() && terminal::is_interactive() {
+        let question = format!(
+            "Which agent tools do you work with? ({}; several with commas; Enter for none of them): ",
+            agents_text(", ")
+        );
+        let answer = terminal::ask(&question).map_err(|error| error.to_string())?;
+        names.extend(answer.split(',').map(|name| name.trim().to_owned()));
+    }
+    names.retain(|name| !name.is_empty());
+    if names.is_empty() {
+        return init::Tools::as_before();
+    }
+    init::Tools::named(&names)
 }
 
 /// `None` when the words after the command do not fit.

@@ -18,9 +18,11 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 
 ## Project
 
-### `devflow init`
+### `devflow init [--agent <tool>]...`
 
 Sets devflow up: the configuration, `.gitignore`, `AGENTS.md`, `CLAUDE.md`, the folders for documents and the git hooks.
+
+`--agent <tool>` names an agent tool that the project works with (`claude`, `codex`, `opencode`; once for each tool, or with commas: `--agent=claude,codex`). For each named tool `init` writes its guide file, when it has one of its own, and the hooks of devflow into its hooks file, in the same commit; a hooks file that the project has already keeps what it holds. A name that devflow does not know is refused with the names that it knows, and nothing is written. Without `--agent`, in a terminal, `init` asks which tools the project works with; an empty answer, or no terminal, gives what `init` always wrote: `CLAUDE.md` and no hooks of an agent tool (`devflow setup <agent>` sets those up later). `devflow migrate kit` will take the same choice when it comes (E10).
 
 - **New project** (no repository, or no commits): makes the first commit with exactly these files, and the branches `main` and `develop`; `gh-pages` is empty with a history of its own. A file of devflow that exists already stops it.
 - **Project with commits**: needs a clean working copy. Makes one commit on `kit/devflow-install`, to merge into `develop` by pull request, and adds the permanent branches that are missing. Your `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line.

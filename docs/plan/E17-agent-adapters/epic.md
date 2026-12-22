@@ -27,3 +27,4 @@ Out of scope: further agent tools
 ## Change log
 
 - 2026-12-22: T02: OpenCode 2.6.6 has the V2 plugin API (only before and after a tool) and the permissions rule array; the developer approved the new wording of E17-T02-C1 and C3 on 2026-12-22
+- 2026-12-22: T03: the command migrate kit does not exist yet (E10); the developer approved that E17-T03-C1 names init only, on 2026-12-22
