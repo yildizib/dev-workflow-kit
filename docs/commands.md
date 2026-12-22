@@ -10,6 +10,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Product and plan](#product-and-plan): `product`, `brainstorm`, `plan`
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
+- [Release](#release): `release check`, `start`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -162,6 +163,19 @@ Lists, then deletes what the finished tasks left: their branches (here and on th
 ### `devflow task next`
 
 Names what comes next: the open task, the cleanup, the first task that waits for no other, or that the epic is ready to close.
+
+## Release
+
+### `devflow release check [<version>]`
+Reads the plan on `develop` and says whether the release can start. Without a version it takes the first release of the plan that has no tag `v<version>` yet.
+- Lists every epic of the release that is neither completed nor cancelled; a closed epic is already merged into `develop`.
+- Prints the must-have list of the release. No program can tell whether a point is met: the developer reads the list.
+- Refuses a release with an empty must-have list. Exits 0 only when no epic is left and the list is not empty.
+
+### `devflow release start <version>`
+Cuts `release/<version>` from `develop` and checks it out, when `check` is clean. `develop` is free for the next epic; nothing new enters the release.
+- The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. devflow does not write the version into the files of the project: the project owns its version file.
+- Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, and a working copy with changes.
 
 ## GitHub
 

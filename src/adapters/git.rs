@@ -412,6 +412,13 @@ impl Repository {
         Ok(found.lines().map(ToOwned::to_owned).collect())
     }
 
+    /// The names of the tags that start with `v`, as `v1.2.0`.
+    pub fn tags(&self) -> Result<Vec<String>, GitError> {
+        let found = answer(&self.root, &["tag", "--list", "v*"])?;
+        let found = String::from_utf8_lossy(&found);
+        Ok(found.lines().map(ToOwned::to_owned).collect())
+    }
+
     /// The branches whose names start with `kind`, such as `epic/`, here and as the last fetch
     /// saw them.
     pub fn branches(&self, kind: &str) -> Result<Vec<String>, GitError> {

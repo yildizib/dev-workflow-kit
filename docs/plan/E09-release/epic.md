@@ -21,3 +21,5 @@ Out of scope: hotfix and release fix (E13), publishing pages
 - Hotfix and release fix are E13; publishing pages is not part of this epic.
 
 ## Change log
+
+- 2026-12-22: T01: the must-have points are free text and cannot be matched to epics by a program; the developer approved on 2026-12-22 that release check lists the epics that are not completed and prints the must-have list
