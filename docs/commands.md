@@ -155,6 +155,12 @@ Names what comes next: the open task, the cleanup, the first task that waits for
 
 A project is carried to GitHub only when `.devflow/config.yml` has `trackers: github`. devflow starts `gh` with an argument list, keeps no token and sends nothing itself. The local files stay the source.
 
+### `scripts/github-proof.sh <owner/repo>`
+
+Tries the `gh` write commands of devflow against a real GitHub, with the same arguments as `src/adapters/github.rs`: a pull request merged with `--squash` (one parent, as `task finish`) and with `--merge` (two parents, as `epic close`), an issue closed, and an issue closed as not planned (as `epic cancel`). It checks what GitHub did after each step and stops at the first difference.
+
+Use a private repository made for it, and delete it afterwards (`gh repo delete <owner/repo> --yes`). The script refuses a repository that is not private, one that cannot be read, and any repository this project pushes to.
+
 ### `devflow sync status`
 
 Says whether GitHub is connected: *local only* (no tracker or no remote), *offline* (`gh` missing, not logged in, or no answer; work goes on here and what needs GitHub is recorded as pending), or *connected*. For a project with a tracker it also shows what waits and where the plan and GitHub differ (an issue closed by hand, a pull request merged on GitHub). Differences are only shown, never taken over. It changes nothing.
