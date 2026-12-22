@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use super::documents::{Answer, DocumentError};
+use crate::adapters::agents;
+use crate::adapters::agents::claude::hooks::{self as agent_hooks, EVENTS, OLDEST};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
-use crate::adapters::{agent, agents};
-use crate::core::agent_hooks::{self, EVENTS, OLDEST};
 
 /// The name of the adapter in the registry.
 const NAME: &str = "claude";
@@ -86,7 +86,7 @@ pub fn state(repository: &Repository) -> Result<String, DocumentError> {
 /// Whether the Claude Code on this machine gives the hook the model of the agent.
 pub fn version_line() -> String {
     let [a, b, c] = OLDEST;
-    let Some(said) = agent::claude_version() else {
+    let Some(said) = agents::claude::version() else {
         return format!(
             "not found, so its version is not checked; the hooks need {a}.{b}.{c} or later"
         );

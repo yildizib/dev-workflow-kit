@@ -177,6 +177,8 @@ Run on the epic branch, connected. In order: stops if the remote moved; opens `p
 
 ## Agent rights and hooks
 
+Everything that belongs to one agent tool (its hook events, its answers, its files, its version) lies in the adapter of that tool; the rules of devflow know the tools only through the contract of an adapter (decision record 0009). Claude Code is the first adapter, and `setup claude` goes through it.
+
 ### `devflow rights show | grant <right> | revoke <right>`
 
 Rights are what the developer lets the agent do without asking. A right belongs to a kind of step, not a tool: `issue` (`open`, `update`, `close`), `pull-request` (`open`, `update`, `close`, `merge`), `git` (`commit`, `push`, `pull`), `cleanup` (`delete`). `grant git` or `grant git:push` grants a group or one right (developer, typed `yes`). The rights are in `.git/devflow/rights`: not committed, not shared.

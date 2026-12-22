@@ -299,17 +299,17 @@ mod tests {
     /// program; the core only gets the list).
     const FILES_OF_A_TOOL: [Protected; 3] = [
         Protected {
-            path: ".claude/settings.json",
+            path: ".tool/settings.json",
             what: "where the hooks of the agent are",
             from_anywhere: true,
         },
         Protected {
-            path: ".claude/settings.local.json",
+            path: ".tool/settings.local.json",
             what: "where the hooks of the agent are",
             from_anywhere: true,
         },
         Protected {
-            path: "CLAUDE.md",
+            path: "TOOL.md",
             what: "part of the kit",
             from_anywhere: false,
         },
@@ -359,11 +359,11 @@ Documents: none
             "docs/plan/E02-payment/proofs/epic.md",
             ".devflow/version",
             ".devflow/bin/devflow",
-            "CLAUDE.md",
+            "TOOL.md",
             ".git/hooks/pre-commit",
             ".git/devflow/rights",
             ".git/devflow/agent/s-1",
-            ".claude/settings.json",
+            ".tool/settings.json",
         ] {
             let decision = decide_edit(path, Some("a"), "b");
             assert!(is_deny(&decision), "{path}: {decision:?}");
@@ -477,12 +477,12 @@ Documents: none
             "examples/.devflow/version",
             "examples/.devflow/config.yml",
             "sub/AGENTS.md",
-            "sub/CLAUDE.md",
+            "sub/TOOL.md",
             "tests/.git/hooks/pre-commit",
             "docs/plan/E02-payment/proofs/more/T01.md",
             "docs/plan/E02-payment/notes/tasks.md",
             "docs/other/coding-standards.md",
-            "fixtures/.claude/settings.json",
+            "fixtures/.tool/settings.json",
         ] {
             assert_eq!(decide_edit(path, Some("a"), "b"), Decision::Allow, "{path}");
         }

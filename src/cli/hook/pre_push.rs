@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::Path;
 
 use super::{HookError, checks, proof};
+use crate::adapters::agents;
 use crate::adapters::git::Repository;
 use crate::cli::secrets;
 use crate::core::checks::is_code;
@@ -81,5 +82,6 @@ fn is_checked(
         return Ok(false);
     };
     let changed = repository.changed(known, commit)?;
-    Ok(!changed.iter().any(|file| is_code(file)))
+    let guides = agents::guide_files();
+    Ok(!changed.iter().any(|file| is_code(file, &guides)))
 }

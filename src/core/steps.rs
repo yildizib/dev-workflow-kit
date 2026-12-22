@@ -687,17 +687,17 @@ mod tests {
     /// program; the core only gets the list).
     const FILES_OF_A_TOOL: [Protected; 3] = [
         Protected {
-            path: ".claude/settings.json",
+            path: ".tool/settings.json",
             what: "where the hooks of the agent are",
             from_anywhere: true,
         },
         Protected {
-            path: ".claude/settings.local.json",
+            path: ".tool/settings.local.json",
             what: "where the hooks of the agent are",
             from_anywhere: true,
         },
         Protected {
-            path: "CLAUDE.md",
+            path: "TOOL.md",
             what: "part of the kit",
             from_anywhere: false,
         },
@@ -1177,8 +1177,8 @@ mod tests {
             "echo x >> docs/plan/E01-a/proofs/T01.md",
             "printf y > ./.git/hooks/pre-commit",
             "echo x >.git/devflow/rights",
-            "cat a > CLAUDE.md",
-            "echo '{}' > .claude/settings.json",
+            "cat a > TOOL.md",
+            "echo '{}' > .tool/settings.json",
             "echo x > \"docs/plan/E01-a/proofs/epic.md\"",
             "echo x > /home/me/shop/.devflow/bin/devflow",
             "echo x > src/../.devflow/version",
@@ -1209,7 +1209,7 @@ mod tests {
             "cargo test > /tmp/out.txt 2>&1",
             "cargo test 2>/dev/null",
             "echo x > src/docs/plan/E01-a/proofs/T01.md",
-            "echo x > sub/CLAUDE.md",
+            "echo x > sub/TOOL.md",
             "echo x > ../outside/.devflow/version",
             "echo x > /home/me/shop/sub/AGENTS.md",
             "cat < .devflow/version",
