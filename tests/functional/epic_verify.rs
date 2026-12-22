@@ -304,3 +304,24 @@ fn e11_t03_c3_a_run_that_is_killed_writes_no_proof_and_the_next_one_starts_anew(
     assert!(read(&dir, PROOF).unwrap().contains("verified"));
     let _ = fs::remove_file(&gate);
 }
+
+#[test]
+fn e11_t06_c2_an_epic_verify_inside_a_run_of_epic_verify_is_a_call_of_its_own() {
+    let outer = finished("epic-verify-outer").unwrap();
+    let inner = finished("epic-verify-inner").unwrap();
+    // A check of the outer run calls `epic verify` of another project, as a test does when it runs
+    // inside the frozen copy. It must start a run of its own and not take the outer one for itself.
+    let call = format!(
+        "lint: cd {} && {} epic verify | grep -q 'run in the background'",
+        inner.path().display(),
+        env!("CARGO_BIN_EXE_devflow"),
+    );
+    let config = CONFIG.replace("lint: sh check.sh lint", &call);
+    change(&outer, ".devflow/config.yml", &config).unwrap();
+    let (code, text) = verified(&outer).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Epic E02 payment is verified"), "{text}");
+    // The call of the check started a run in the inner project; it ends on its own.
+    wait_for_the_end(&folder(&inner)).unwrap();
+    assert!(read(&inner, PROOF).unwrap().contains("verified"));
+}

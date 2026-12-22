@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::Path;
 
 use super::review::{self, ready};
-use crate::adapters::background::{Slot, Standing};
+use crate::adapters::background::{EPIC_VERIFY_RUN, Slot, Standing};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::{DocumentError, today};
@@ -59,7 +59,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
 /// Where the background run of the verify leaves its lock, its log and its result.
 pub fn slot(repository: &Repository) -> Result<Slot, DocumentError> {
     let folder = repository.own_folder()?.join("devflow");
-    Ok(Slot::new(&folder, "epic-verify", "DEVFLOW_EPIC_VERIFY_RUN"))
+    Ok(Slot::new(&folder, "epic-verify", EPIC_VERIFY_RUN))
 }
 
 /// Starts the checks as a copy of devflow in the background and returns at once.

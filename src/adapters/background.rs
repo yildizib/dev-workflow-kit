@@ -12,6 +12,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// The variable that marks the background run of `epic verify`. The run has it; what the run
+/// starts must not, or a call of `epic verify` in a test would take the outer run for itself.
+pub const EPIC_VERIFY_RUN: &str = "DEVFLOW_EPIC_VERIFY_RUN";
+
 /// How long a run that did not take its lock yet counts as one that goes on.
 const STARTING_SECONDS: u64 = 30;
 

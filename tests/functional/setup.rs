@@ -319,3 +319,18 @@ fn e05_t12_c1_a_folder_that_is_a_link_cannot_be_written() {
     );
     assert!(!found.contains("does not change"), "{found}");
 }
+
+#[test]
+fn e11_t06_c1_a_check_does_not_see_the_mark_of_a_background_run() {
+    let command = r#"test -z "$DEVFLOW_EPIC_VERIFY_RUN""#;
+    let dir = project("setup-marker", &[("lint", Some(command))], "").unwrap();
+    // The program itself is started as the run, so it has the mark; what it starts has not.
+    let output = dir
+        .devflow_command(&["setup", "check"])
+        .env("DEVFLOW_EPIC_VERIFY_RUN", "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(result(&text, "lint"), Some("passed"), "{text}");
+}
