@@ -3,6 +3,7 @@
 //! no process: whatever reads the environment or writes a file is the business of the adapter.
 
 use super::agent::Decision;
+use crate::formats::json::Json;
 
 /// What kind of tool a tool of the agent is, as its adapter sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,13 @@ pub struct Protected {
     pub from_anywhere: bool,
 }
 
+/// Which session of the tool an event belongs to, and with which model it works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Who {
+    pub session: String,
+    pub model: String,
+}
+
 /// What an adapter gives to devflow.
 pub trait Adapter {
     /// The name in `devflow setup <name>`.
@@ -36,6 +44,15 @@ pub trait Adapter {
 
     /// Whether the tool can ask the developer. A tool that cannot has every ask turned into a block.
     fn can_ask(&self) -> bool;
+
+    /// The variable of the environment that the tool sets, not empty, for every command that it
+    /// starts. `None` for a tool that sets no mark: then only the terminal tells the agent from the
+    /// developer (decision record 0007).
+    fn mark(&self) -> Option<&'static str>;
+
+    /// The session and the model that the event of the tool names; `None` when it names none, or
+    /// an empty one.
+    fn who(&self, event: &Json) -> Option<Who>;
 
     /// The kind of a tool of the agent, by the name that the tool gives it.
     fn kind_of(&self, tool: &str) -> Kind;
@@ -70,6 +87,22 @@ pub fn without_ask(decision: Decision, can_ask: bool) -> Decision {
     }
 }
 
+/// Whether the mark of any adapter is on a command. `is_set` says whether a variable of the
+/// environment is set and not empty.
+pub fn is_marked(adapters: &[&dyn Adapter], is_set: &dyn Fn(&str) -> bool) -> bool {
+    adapters
+        .iter()
+        .filter_map(|adapter| adapter.mark())
+        .any(is_set)
+}
+
+/// Whether the developer is at the command. A command that the mark of a tool names is the
+/// agent's; without a mark, only a terminal that somebody can type into says that the developer
+/// is there. The steps that only the developer may run need this.
+pub fn developer_is_here(is_marked: bool, has_terminal: bool) -> bool {
+    !is_marked && has_terminal
+}
+
 /// The protected files of every adapter together, each once: the hooks of one tool cannot be
 /// switched off from another.
 pub fn protected_files(adapters: &[&dyn Adapter]) -> Vec<Protected> {
@@ -92,6 +125,7 @@ pub mod tests {
     pub struct Stand {
         pub name: &'static str,
         pub can_ask: bool,
+        pub mark: Option<&'static str>,
         pub files: &'static [Protected],
     }
 
@@ -101,6 +135,12 @@ pub mod tests {
         }
         fn can_ask(&self) -> bool {
             self.can_ask
+        }
+        fn mark(&self) -> Option<&'static str> {
+            self.mark
+        }
+        fn who(&self, _event: &Json) -> Option<Who> {
+            None
         }
         fn kind_of(&self, tool: &str) -> Kind {
             match tool {
@@ -155,6 +195,7 @@ pub mod tests {
         Stand {
             name,
             can_ask,
+            mark: None,
             files,
         }
     }
@@ -212,5 +253,56 @@ pub mod tests {
         let both = protected_files(&[&a, &b]);
         assert!(both.iter().any(|file| file.path == ".a/hooks.json"));
         assert!(both.iter().any(|file| file.path == ".b/hooks.json"));
+    }
+
+    fn marked_stand(name: &'static str, mark: Option<&'static str>) -> Stand {
+        Stand {
+            mark,
+            ..stand(name, true)
+        }
+    }
+
+    #[test]
+    fn e16_t03_c2_a_command_is_the_agents_when_the_mark_of_any_adapter_is_on_it() {
+        let (a, b) = (
+            marked_stand("a", Some("A_CHILD")),
+            marked_stand("b", Some("B_CHILD")),
+        );
+        let on = |name: &'static str| move |variable: &str| variable == name;
+        assert!(is_marked(&[&a, &b], &on("A_CHILD")));
+        assert!(is_marked(&[&a, &b], &on("B_CHILD")));
+        assert!(!is_marked(&[&a, &b], &on("SOMETHING_ELSE")));
+        assert!(!is_marked(&[], &on("A_CHILD")));
+    }
+
+    #[test]
+    fn e16_t03_c3_a_tool_without_a_mark_leaves_only_the_terminal_to_tell_the_agent() {
+        let silent = marked_stand("silent", None);
+        let marked = is_marked(&[&silent], &|_| true);
+        assert!(!marked, "an adapter without a mark marks nothing");
+        // Somebody at a terminal is the developer; no terminal, no developer.
+        assert!(developer_is_here(marked, true));
+        assert!(!developer_is_here(marked, false));
+    }
+
+    #[test]
+    fn e16_t03_c3_the_mark_of_a_tool_refuses_the_steps_of_the_developer_also_at_a_terminal() {
+        assert!(!developer_is_here(true, true));
+        assert!(!developer_is_here(true, false));
+    }
+
+    #[test]
+    fn e16_t03_c1_decision_record_0007_is_written_for_any_tool() {
+        let record = include_str!("../../docs/architecture/adr/0007-mark-of-the-agent.md");
+        for word in [
+            "what an adapter must give",
+            "terminal only",
+            "no mark",
+            "union",
+            "model",
+            "Why not",
+        ] {
+            assert!(record.contains(word), "the record does not say '{word}'");
+        }
     }
 }

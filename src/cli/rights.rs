@@ -60,7 +60,7 @@ pub fn change(dir: &Path, is_grant: bool, word: &str) -> Answer {
         Err(message) => return Ok(Err(message)),
     };
     let verb = if is_grant { "grant" } else { "revoke" };
-    if agent::is_running() || !terminal::is_interactive() {
+    if !agent::developer_is_here() {
         return Ok(Err(format!(
             "only the developer can {verb} a right, and asks it in a terminal of their own: run \
              `devflow rights {verb} {word}` there. Nothing was changed."

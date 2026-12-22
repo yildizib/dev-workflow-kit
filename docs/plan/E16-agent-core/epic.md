@@ -30,3 +30,4 @@ Out of scope: Codex and OpenCode (E17), a public and versioned contract
 ## Change log
 
 - 2026-12-22: T02, T03: The marks of the agent moved from E16-T02-C4 to E16-T03-C2; T02 keeps only the protected files (approved by the developer 2026-12-22)
+- 2026-12-22: T03: E16-T03-C4 states what the code does today: the adapter reads the session and the model, the hook records them; the enforcement that decision record 0007 describes is a debt (approved by the developer 2026-12-22)
