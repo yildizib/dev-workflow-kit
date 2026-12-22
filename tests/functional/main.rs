@@ -1,5 +1,6 @@
 //! Functional tests: they run the real program.
 
+mod adapter_contract;
 mod brainstorm;
 mod claude_hooks;
 mod cli;
