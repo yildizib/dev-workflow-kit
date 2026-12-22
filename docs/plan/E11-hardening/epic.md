@@ -25,3 +25,5 @@ Out of scope: releases, new commands
 - **The platforms are macOS and Linux.** The compiled packages of the release 0.1.0 are decided with that release, not here.
 
 ## Change log
+
+- 2026-12-22: T06: the first epic verify showed that the mark of its background run reaches the tests, which then fail; T06 corrects it
