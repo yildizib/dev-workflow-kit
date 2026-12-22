@@ -2,7 +2,7 @@
 
 Status: accepted (2026-12-22)
 
-Issue: pending
+Issue: github#210
 
 Goal: The GitHub write commands are proven against a real GitHub, the debts of E08 are paid, and the commands are tested on macOS and Linux.
 
