@@ -19,6 +19,29 @@ pub fn version() -> Option<String> {
     (output.status.success() && !said.is_empty()).then_some(said)
 }
 
+/// Whether the Claude Code on this machine gives the hook the model of the agent.
+fn version_line() -> String {
+    let [a, b, c] = hooks::OLDEST;
+    let Some(said) = version() else {
+        return format!(
+            "not found, so its version is not checked; the hooks need {a}.{b}.{c} or later"
+        );
+    };
+    match hooks::version_of(&said) {
+        Some(found) if found >= hooks::OLDEST => {
+            format!(
+                "{}.{}.{} is {a}.{b}.{c} or later",
+                found[0], found[1], found[2]
+            )
+        }
+        Some(found) => format!(
+            "{}.{}.{} is older than {a}.{b}.{c}: the hook does not get the model of the agent. Update Claude Code.",
+            found[0], found[1], found[2]
+        ),
+        None => format!("it answered '{}', which is no version", said.trim()),
+    }
+}
+
 impl Claude {
     /// What the tool named `tool` asks for, with its `tool_input`.
     fn request(&self, tool: &str, input: Option<&Json>) -> Request {
@@ -145,6 +168,22 @@ const PROTECTED: [Protected; 3] = [
 impl Adapter for Claude {
     fn name(&self) -> &'static str {
         "claude"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Claude Code"
+    }
+
+    fn missing_hooks(&self, file: Option<&str>) -> Result<Vec<&'static str>, String> {
+        hooks::missing(file)
+    }
+
+    fn hook_events(&self) -> Vec<&'static str> {
+        hooks::EVENTS.map(|(event, _, _)| event).to_vec()
+    }
+
+    fn version_line(&self) -> Option<(&'static str, String)> {
+        Some(("claude code", version_line()))
     }
 
     fn can_ask(&self) -> bool {

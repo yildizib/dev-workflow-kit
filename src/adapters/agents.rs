@@ -12,6 +12,19 @@ fn all_adapters() -> [&'static dyn Adapter; 1] {
     [&claude::Claude]
 }
 
+/// Every adapter, in the order in which they are named in a message.
+pub fn all() -> Vec<&'static dyn Adapter> {
+    all_adapters().to_vec()
+}
+
+/// The names of the adapters, as `devflow setup <name>` takes them.
+pub fn names() -> Vec<&'static str> {
+    all_adapters()
+        .iter()
+        .map(|adapter| adapter.name())
+        .collect()
+}
+
 /// The tool whose events `devflow hook` reads, until the hooks are found through the registry.
 const OF_HOOKS: &str = "claude";
 
@@ -90,6 +103,28 @@ pub fn protected_files() -> Vec<Protected> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn e16_t05_c4_the_guides_of_a_new_project_come_from_the_registry() {
+        let guides = super::guide_files();
+        assert_eq!(guides, ["CLAUDE.md"]);
+        let written = crate::core::kit::new_project(&guides);
+        let paths: Vec<&str> = written.iter().map(|file| file.path).collect();
+        assert!(paths.contains(&"CLAUDE.md"), "{paths:?}");
+        // With no tool in the registry, no guide of a tool is written.
+        let none = crate::core::kit::new_project(&[]);
+        assert!(none.iter().all(|file| file.path != "CLAUDE.md"));
+    }
+
+    #[test]
+    fn e16_t05_c2_every_adapter_of_the_registry_can_be_checked() {
+        for adapter in super::all() {
+            assert!(!adapter.display_name().is_empty());
+            assert!(adapter.missing_hooks(None).is_ok());
+            assert!(!adapter.hook_events().is_empty());
+        }
+        assert_eq!(super::names(), ["claude"]);
+    }
+
     use super::*;
 
     #[test]

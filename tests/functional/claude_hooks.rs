@@ -220,3 +220,44 @@ fn e07_t07_c2_status_says_that_rights_are_not_enforced_without_an_adapter() {
         "{text}"
     );
 }
+
+#[test]
+fn e16_t05_c2_setup_check_reports_each_adapter_in_a_part_of_its_own() {
+    let dir = project("adapter-check").unwrap();
+    let text = check(&dir, Some("2.1.352 (Claude Code)")).unwrap();
+    let part = text.find("Agent Claude Code").expect(&text);
+    let hooks = text.find("agent hooks").expect(&text);
+    let version = text.find("claude code").expect(&text);
+    assert!(part < hooks && hooks < version, "{text}");
+    assert_eq!(line(&text, "claude code"), "2.1.352 is 2.1.345 or later");
+}
+
+#[test]
+fn e16_t05_c3_status_names_the_adapters_whose_hooks_are_set_up_or_not() {
+    let dir = project("adapter-status").unwrap();
+    let (_, text) = run(&dir, &["status"]).unwrap();
+    assert!(
+        text.contains("rights are enforced in no tool (`devflow setup claude` sets them up)"),
+        "{text}"
+    );
+    run(&dir, &["setup", "claude"]).unwrap();
+    let (_, text) = run(&dir, &["status"]).unwrap();
+    assert!(
+        text.contains("the hooks of Claude Code are in place, so the rights are enforced there"),
+        "{text}"
+    );
+}
+
+#[test]
+fn e16_t05_c1_setup_runs_the_adapter_with_that_name_and_refuses_others() {
+    let dir = project("adapter-setup").unwrap();
+    let (code, text) = run(&dir, &["setup", "claude"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("The hooks of devflow are in .claude/settings.json"),
+        "{text}"
+    );
+    let (code, text) = run(&dir, &["setup", "mystery"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("the agents are: claude"), "{text}");
+}
