@@ -19,7 +19,7 @@ Goal: The isolated macOS test leaves nothing of its own behind.
 Out of scope: `scripts/test-linux.sh`
 Documents: AGENTS.md (no change: the build part only names the script)
 ## T02 claude-real-session
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#259 | branch: feature/E14-T02-claude-real-session | pr: | depends: none
 Goal: The hooks of Claude Code are shown to hold in a real session of this project, and the product document no longer says that Claude Code is the only agent.
 - [ ] E14-T02-C1 [manual]: With `devflow setup claude` run in this project, a real session of Claude Code is denied a write on `CLAUDE.md` and `git push origin develop:main`.
 - [ ] E14-T02-C2: The sentence in section 10 of the product document that says Claude Code is the first agent supported, and the other places that say it, name Claude Code, Codex and OpenCode as adapters.
