@@ -13,11 +13,11 @@ that no test can prove E11-T01-C3 [manual]: ...
 -->
 
 ## T01 github-proof
-status: verified | issue: pending | branch: feature/E11-T01-github-proof | pr: | depends: none
+status: completed | issue: pending | branch: feature/E11-T01-github-proof | pr: local (1c751f0) | depends: none
 Goal: The `gh` write commands of devflow are tried against a real GitHub without touching this repository.
 - [x] E11-T01-C1: `scripts/github-proof.sh <owner/repo>` runs the steps of `task finish`, `epic close` and `epic cancel` that write to GitHub (open and merge a pull request with a merge commit, close an issue as not planned) in the given repository, and prints what each step did.
 - [x] E11-T01-C2: The script refuses the repository this project pushes to, and a repository that is not private.
-- [ ] E11-T01-C3 [manual]: The developer ran it against a throwaway private repository and every step worked; a difference that was found is corrected or written into `docs/plan/debts.md`.
+- [x] E11-T01-C3 [manual]: The developer ran it against a throwaway private repository and every step worked; a difference that was found is corrected or written into `docs/plan/debts.md`.
 Out of scope: switching on `trackers: github` here (T05)
 Documents: docs/commands.md (the proof of the GitHub commands)
 
