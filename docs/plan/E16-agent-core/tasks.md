@@ -13,7 +13,7 @@ that no test can prove E16-T01-C3 [manual]: ...
 -->
 
 ## T01 neutral-format
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#233 | branch: feature/E16-T01-neutral-format | pr: | depends: none
 Goal: The core has one format for what an agent wants to do and for what devflow answers, without a word of any tool.
 - [ ] E16-T01-C1: `src/core` holds the neutral event (session start, session end, before a tool, after a tool, stop), the tool kinds `shell`, `edit`, `subagent` and `other` with what each carries (the command; the file and its new content; nothing more), and the decision allow, ask or block with its reason.
 - [ ] E16-T01-C2: The functions of the core that today decide for a step of the agent (`steps`, `edits`) take these types, and their unit tests pass with the same expectations.

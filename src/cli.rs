@@ -24,6 +24,7 @@ use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::core::agent::Event;
 use crate::core::message::is_tag;
 use crate::core::secrets::review::Reading;
 use crate::core::tasks::read_id;
@@ -604,10 +605,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "hook post-tool-use" | "hook stop" | "hook session-start" | "hook session-end" => {
             let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
             let dir = std::env::current_dir()?;
-            let said = match command.as_str() {
-                "hook post-tool-use" => hook::post_tool_use(&dir, &event),
-                "hook stop" => hook::stop(&dir, &event),
-                "hook session-start" => hook::session_start(&dir, &event),
+            let said = match Event::of_hook(command.trim_start_matches("hook ")) {
+                Some(Event::AfterTool) => hook::post_tool_use(&dir, &event),
+                Some(Event::Stop) => hook::stop(&dir, &event),
+                Some(Event::SessionStart) => hook::session_start(&dir, &event),
                 _ => hook::session_end(&dir, &event),
             };
             write!(out, "{said}")?;
