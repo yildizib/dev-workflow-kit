@@ -8,3 +8,4 @@ Known shortcuts, the newest last.
 - 2026-12-22, E16: the kit file `src/core/kit/gitignore` still lists the files of Claude Code (`.claude/settings.local.json`, `.claude/worktrees/`, `CLAUDE.local.md`); the lines of a tool belong to its adapter
 - 2026-12-22, E16: kit/gitignore still lists the files of Claude Code; the lines of a tool belong to its adapter (docs/plan/debts.md)
 - 2026-12-22, E17: The real sessions were tried with 'opencode run' and 'codex exec', not in the TUIs; the commands of the agent may differ there. Codex hooks were run with --dangerously-bypass-hook-trust, the normal trust step in /hooks was not tried.
+- 2026-12-22, E14: E14-T01-C2 is covered by a test that only shows the socket check sees a file; the real tmux socket is shown by the fix and C1 alone. E14-T02-C1 was tried in a throwaway project, not in this repository, so that a failed hook could never push to the real main.

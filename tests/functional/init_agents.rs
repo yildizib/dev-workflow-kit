@@ -104,3 +104,15 @@ fn e17_t03_c2_without_a_choice_a_project_gets_what_it_got_before() {
     assert!(!dir.path().join(".codex").exists());
     assert!(!dir.path().join(".opencode").exists());
 }
+
+#[test]
+fn e14_t02_c2_the_product_document_names_the_three_adapters_and_not_one_first_agent() {
+    let plan = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/devflow-product-plan.md"
+    ))
+    .unwrap();
+    assert!(!plan.contains("Claude Code is the first one supported"));
+    assert!(!plan.contains("(Claude Code first)"));
+    assert!(plan.contains("Claude Code, Codex and OpenCode are supported"));
+}

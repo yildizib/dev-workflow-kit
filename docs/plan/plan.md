@@ -94,7 +94,7 @@ Out of scope: further agent tools
 Notes: Tasks: T01 `setup codex` (`hooks.json`; an ask becomes a deny because Codex cannot ask; the review and trust of the hooks is named; the short timeout of `SessionEnd`); T02 `setup opencode` (a fixed plugin file that calls `devflow hook`, the events of a session, the model name, the `permission` block of `opencode.json` for what can be asked); T03 `init` and `migrate kit` choose the agent; T04 the two negative tests in a real session of each tool (`[manual]`): a write on the guide file and a push to `main` are denied. Each claim about a tool is checked against its version of that day when its task starts.
 
 ### E14 loose-ends
-status: planned | depends: E16
+status: completed | depends: E16
 Goal: Two small leftovers are closed: the isolated macOS test leaves nothing behind, and the hooks of Claude Code are proven in a real session.
 Out of scope: new commands
 Notes: Tasks: T01 `scripts/test-macos.sh` removes its tmux socket file; T02 `devflow setup claude` in this project and the two negative tests in a real session (a write on `CLAUDE.md` and `git push origin develop:main` are denied) (`[manual]`).
