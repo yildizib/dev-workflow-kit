@@ -5,6 +5,7 @@ use std::io;
 use std::process::Output;
 
 use crate::epic_start::project;
+use crate::hook_branches::{git, project_with};
 use crate::repository::TempDir;
 
 const READY: &str = "\
@@ -165,4 +166,123 @@ fn e09_t02_c2_a_release_branch_refuses_a_commit_that_devflow_did_not_write() {
     dir.git(&["add", "code.txt"]).unwrap();
     let output = git(&dir, &["commit", "--quiet", "--message=change"]).unwrap();
     assert_stopped(&dir, &output, "takes no commit of your own", &head).unwrap();
+}
+
+const CHECKS: [&str; 12] = [
+    "format",
+    "lint",
+    "unused_imports",
+    "compile",
+    "build",
+    "tests",
+    "architecture",
+    "functional",
+    "screen",
+    "end_to_end",
+    "coverage",
+    "dependency_scan",
+];
+
+/// In two parts, so that this file holds no secret itself.
+const TOKEN: [&str; 2] = ["ghp_k2Jd8sLq0Zx7Vb4N", "m1Rt6Yw3Pc9Ha5Ge2TfU"];
+
+/// A project on a release branch, in which every check has this command, except the ones named.
+fn on_release(name: &str, command: &str, except: &[(&str, &str)]) -> io::Result<TempDir> {
+    let dir = project_with(name, ["true"; 4])?;
+    let config = dir.path().join(".devflow/config.yml");
+    let mut text = fs::read_to_string(&config)?;
+    for check in CHECKS {
+        let command = except
+            .iter()
+            .find(|(name, _)| *name == check)
+            .map_or(command, |(_, command)| *command);
+        let old = format!("\n  {check}: true\n");
+        let old = if text.contains(&old) {
+            old
+        } else {
+            format!("\n  {check}:\n")
+        };
+        text = text.replace(&old, &format!("\n  {check}: {command}\n"));
+    }
+    fs::write(config, text)?;
+    dir.commit_all()?;
+    dir.git(&["checkout", "--quiet", "-b", "release/1.0.0"])?;
+    Ok(dir)
+}
+
+fn proof(dir: &TempDir) -> String {
+    fs::read_to_string(dir.path().join(".git/devflow/release/1.0.0.md")).unwrap_or_default()
+}
+
+#[test]
+fn e09_t03_c1_verify_runs_every_check_on_the_release_branch_and_writes_a_proof_for_its_code() {
+    let dir = on_release("release-verify", "true", &[]).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Release 1.0.0 is verified"), "{text}");
+    let proof = proof(&dir);
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    assert!(proof.contains("Fingerprint: "), "{proof}");
+    assert!(proof.contains("Result: verified"), "{proof}");
+    for check in CHECKS {
+        assert!(
+            proof.contains(&format!("- {check}: passed")),
+            "{check}: {proof}"
+        );
+    }
+    assert!(dir.git_answer(&["rev-parse", "HEAD"]).unwrap() == head);
+    // The proof is no commit of the release branch.
+    assert!(dir.git_answer(&["status", "--short"]).unwrap().is_empty());
+}
+
+#[test]
+fn e09_t03_c1_verify_is_for_a_release_branch_and_for_committed_code() {
+    let dir = on_release("release-verify-place", "true", &[]).unwrap();
+    dir.git(&["checkout", "--quiet", "develop"]).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("not a release branch"), "{text}");
+    dir.git(&["checkout", "--quiet", "release/1.0.0"]).unwrap();
+    fs::write(dir.path().join("code.rs"), "fn main() {}\n").unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("changes that are not committed"), "{text}");
+}
+
+#[test]
+fn e09_t03_c2_the_secret_scan_reads_the_whole_history_also_a_secret_taken_out_later() {
+    let dir = on_release("release-verify-secret", "true", &[]).unwrap();
+    fs::write(
+        dir.path().join("old.txt"),
+        format!("key {}\n", TOKEN.concat()),
+    )
+    .unwrap();
+    dir.git(&["add", "old.txt"]).unwrap();
+    let hooks = "core.hooksPath=/dev/null";
+    git(&dir, &["-c", hooks, "commit", "--quiet", "--message=old"]).unwrap();
+    dir.git(&["rm", "--quiet", "old.txt"]).unwrap();
+    git(&dir, &["-c", hooks, "commit", "--quiet", "--message=gone"]).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("old.txt"), "{text}");
+    assert!(!text.contains("k2Jd"), "{text}");
+    assert!(proof(&dir).contains("history secret scan: found secrets"));
+}
+
+#[test]
+fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green() {
+    let dir = on_release(
+        "release-verify-red",
+        "true",
+        &[("lint", "false"), ("tests", "false")],
+    )
+    .unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("is not verified"), "{text}");
+    let proof = proof(&dir);
+    assert!(proof.contains("- lint: failed"), "{proof}");
+    assert!(proof.contains("- tests: failed"), "{proof}");
+    assert!(proof.contains("Result: not verified"), "{proof}");
+    assert!(!proof.contains("Result: verified"), "{proof}");
 }

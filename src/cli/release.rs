@@ -1,5 +1,7 @@
 //! `devflow release`: a release is checked, cut from `develop`, verified and shipped.
 
+mod verify;
+
 use std::io::Write;
 use std::path::Path;
 
@@ -16,6 +18,8 @@ use crate::core::release::{self, Part, Readiness};
 use crate::formats::epic as epic_file;
 use crate::formats::plan::{self, Plan, Release};
 use crate::formats::terms::Status;
+
+pub use verify::verify;
 
 /// The plan as `develop` holds it, or why there is none.
 fn plan_on_develop(repository: &Repository) -> Result<Result<Plan, String>, DocumentError> {

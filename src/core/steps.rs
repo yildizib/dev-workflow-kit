@@ -616,7 +616,7 @@ fn devflow(rest: &[&str]) -> Step {
         | ("sync", Some("status"))
         | ("rights", Some("show"))
         // A release is cut and checked by the agent; shipping it is the developer's (E09-T05).
-        | ("release", Some("check" | "start"))
+        | ("release", Some("check" | "start" | "verify"))
         | ("session", Some("start" | "stop"))
         | ("setup", Some("check"))
         | ("secrets", Some("scan" | "review"))
