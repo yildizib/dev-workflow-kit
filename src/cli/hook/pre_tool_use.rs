@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::adapters::git::Repository;
 use crate::adapters::{agents, github, project_files};
 use crate::cli::rights;
-use crate::core::adapter::{self, Adapter, Kind, Protected};
+use crate::core::adapter::{self, Adapter, Kind, Protected, Who};
 use crate::core::agent::{self, Decision, Edit, Shell, Tool};
 use crate::core::edits;
 use crate::core::steps::{self, Context, Proof};
@@ -56,7 +56,7 @@ fn decide(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<Decision> {
     if kind == Kind::SubAgent {
         return agent::decide_without_shell_or_edit(&Tool::SubAgent);
     }
-    let (Some(session), Some(model)) = (text("session_id"), text("model")) else {
+    let Some(Who { session, model }) = adapter.who(&event) else {
         return ask(
             "the event names no session or no model, so the commits of the agent cannot be \
              tagged. `devflow setup check` says whether the hooks of devflow are set up.",
@@ -71,7 +71,7 @@ fn decide(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<Decision> {
             ));
         }
     };
-    if let Err(why) = remember_model(&repository, session, model) {
+    if let Err(why) = remember_model(&repository, &session, &model) {
         return ask(&format!(
             "the model could not be written down ({why}), so nothing is allowed."
         ));

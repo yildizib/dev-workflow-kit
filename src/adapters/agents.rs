@@ -25,6 +25,13 @@ pub fn find(name: &str) -> Result<&'static dyn Adapter, String> {
         })
 }
 
+/// Whether the mark of any adapter is on this command, in the environment of devflow.
+pub fn is_marked() -> bool {
+    adapter::is_marked(&all(), &|name| {
+        std::env::var_os(name).is_some_and(|value| !value.is_empty())
+    })
+}
+
 /// The protected files of every adapter together: the hooks of one tool cannot be switched off
 /// from another.
 pub fn protected_files() -> Vec<Protected> {

@@ -8,13 +8,26 @@ A git hook must know whether the agent or the developer commits (AI tag, secret 
 
 ## Decision
 
+For any tool, what an adapter must give (decision record 0009) is:
+
+1. **A mark, or no mark.** The mark is a variable of the environment that the tool sets, not empty, for every command it starts. devflow rewrites no command. A tool that sets none has no mark.
+2. **The model.** The adapter reads the session and the model name out of the event of its tool (`who`). The hook writes the name to `.git/devflow/agent/<session id>` before every command, so a change of the model is followed; a suffix such as `[1m]` is cut off. The git hook finds the file through the session variable of the tool.
+3. **The union of marks.** A command is the agent's when the mark of any registered adapter is on it, so one tool cannot be used to act as the developer in another.
+4. **A tool with no mark: terminal only.** Only the terminal tells the agent from the developer: the developer is at the command when no mark is on it and somebody can type into the terminal (`developer_is_here`). An adapter must prove, in a real session, that the commands of its tool do not come from an interactive terminal (E17-T04, manual); `devflow setup check` warns when it cannot.
+5. **Limit of a tool with no mark.** The agent cannot be told from the developer by its commit, so the AI tag and the secret review cannot be forced there. The rights of the developer are still kept by the terminal.
+
 For Claude Code:
 
-1. **Mark.** `CLAUDE_CODE_CHILD_SESSION=1` in the environment marks a command of the agent. Claude Code sets it for the commands it starts, so devflow does not rewrite any command.
+1. **Mark.** `CLAUDE_CODE_CHILD_SESSION=1`.
 2. **Not `CLAUDECODE`.** IDE extensions set it in the developer's own terminal too.
-3. **Model.** The PreToolUse hook gets the `model` in its input. It writes the name to `.git/devflow/agent/<session id>`; the git hook finds the file through `CLAUDE_CODE_SESSION_ID`. A suffix such as `[1m]` is cut off. The name is written before every command, so a change of the model during a session is followed.
-4. **Unknown model.** The commit is refused, and the message says that the agent hooks are not active. No name is guessed.
+3. **Model.** The PreToolUse hook gets the `model` in its input; `CLAUDE_CODE_SESSION_ID` equals its `session_id`.
+4. **Unknown model.** The decision was that a commit is refused when no model is recorded, and that the tag is the recorded model. The code does not do it yet: it is a debt (`docs/plan/debts.md`). No name is guessed.
 5. **A command typed with `!`.** It counts as the agent's, because Claude Code marks it too and a git hook cannot tell the two apart. The developer runs their own commits and developer-only steps in a normal terminal, and the message of a refusal says so.
+
+## Why not
+
+- **A token from the adapter** (the hook writes a file while the agent works; commands read it): when the developer works in another terminal at the same time, they would count as the agent. It is also more to keep correct for each tool.
+- **Both the terminal and a token:** takes the faults of both and is the hardest to keep right. Terminal only is simple, and the proof in E17-T04 shows whether it holds for a tool.
 
 ## Evidence
 

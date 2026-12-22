@@ -1,8 +1,9 @@
 //! Claude Code, the first adapter. What is specific to it and does not need a file lies here:
 //! its tool names, the files it protects and the hooks that it reads.
 
-use crate::core::adapter::{Adapter, Kind, Protected};
+use crate::core::adapter::{Adapter, Kind, Protected, Who};
 use crate::core::agent_hooks;
+use crate::formats::json::Json;
 
 pub struct Claude;
 
@@ -35,6 +36,11 @@ const EDITING: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 /// Tools that start another agent.
 const SUB_AGENTS: [&str; 2] = ["Task", "Agent"];
 
+/// Claude Code sets it for every command it starts, also for one typed with `!`
+/// (decision record 0007). `CLAUDECODE` is no mark: IDE extensions set it in the terminal of
+/// the developer too.
+const MARK: &str = "CLAUDE_CODE_CHILD_SESSION";
+
 const HOOKS_FILE: &str = ".claude/settings.json";
 
 const PROTECTED: [Protected; 3] = [
@@ -62,6 +68,21 @@ impl Adapter for Claude {
 
     fn can_ask(&self) -> bool {
         true
+    }
+
+    fn mark(&self) -> Option<&'static str> {
+        Some(MARK)
+    }
+
+    fn who(&self, event: &Json) -> Option<Who> {
+        let text = |name: &str| {
+            let found = event.get(name).and_then(Json::as_str);
+            found.map(str::trim).filter(|text| !text.is_empty())
+        };
+        Some(Who {
+            session: text("session_id")?.to_owned(),
+            model: text("model")?.to_owned(),
+        })
     }
 
     fn kind_of(&self, tool: &str) -> Kind {
@@ -121,5 +142,42 @@ mod tests {
         assert_eq!(tool.add_hooks(Some(&with)), Ok(with.clone()));
         let without = tool.remove_hooks(&with).unwrap_or_default();
         assert!(!without.contains("devflow hook"), "{without}");
+    }
+
+    #[test]
+    fn e16_t03_c2_claude_code_names_its_mark() {
+        assert_eq!(Claude.mark(), Some("CLAUDE_CODE_CHILD_SESSION"));
+    }
+
+    #[test]
+    fn e16_t03_c4_claude_code_reads_the_session_and_the_model_out_of_its_event() {
+        let event = crate::formats::json::read(
+            r#"{"session_id":" s-1 ","model":"claude-opus-5-5[1m]","tool_name":"Bash"}"#,
+        );
+        let who = event.ok().and_then(|event| Claude.who(&event));
+        assert_eq!(
+            who,
+            Some(Who {
+                session: "s-1".to_owned(),
+                model: "claude-opus-5-5[1m]".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn e16_t03_c4_an_event_without_a_session_or_a_model_names_nobody() {
+        for text in [
+            r#"{"model":"m"}"#,
+            r#"{"session_id":"s"}"#,
+            r#"{"session_id":"","model":"m"}"#,
+            r#"{"session_id":"s","model":"  "}"#,
+        ] {
+            let event = crate::formats::json::read(text);
+            assert_eq!(
+                event.ok().and_then(|event| Claude.who(&event)),
+                None,
+                "{text}"
+            );
+        }
     }
 }
