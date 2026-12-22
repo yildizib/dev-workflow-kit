@@ -275,8 +275,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let takes = match command.as_str() {
         // git names the file with the message.
-        "hook commit-msg" | "brainstorm new" | "task start" | "sync push" | "rights grant"
-        | "rights revoke" | "setup agent" => 1,
+        "hook commit-msg" | "hook pre-tool-use" | "hook post-tool-use" | "hook stop"
+        | "hook session-start" | "hook session-end" | "brainstorm new" | "task start"
+        | "sync push" | "rights grant" | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
         "brainstorm close" | "plan change" | "epic update" | "epic review" | "epic cancel"
@@ -634,11 +635,15 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "hook post-tool-use" | "hook stop" | "hook session-start" | "hook session-end" => {
             let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
             let dir = std::env::current_dir()?;
+            let adapter = match crate::adapters::agents::of_hook(rest.first()) {
+                Ok(adapter) => adapter,
+                Err(why) => return wrong_use(err, &why),
+            };
             let said = match Event::of_hook(command.trim_start_matches("hook ")) {
-                Some(Event::AfterTool) => hook::post_tool_use(&dir, &event),
-                Some(Event::Stop) => hook::stop(&dir, &event),
-                Some(Event::SessionStart) => hook::session_start(&dir, &event),
-                _ => hook::session_end(&dir, &event),
+                Some(Event::AfterTool) => hook::post_tool_use(adapter, &dir, &event),
+                Some(Event::Stop) => hook::stop(adapter, &dir, &event),
+                Some(Event::SessionStart) => hook::session_start(adapter, &dir, &event),
+                _ => hook::session_end(adapter, &dir, &event),
             };
             write!(out, "{said}")?;
             return Ok(Exit::Passed);
@@ -647,10 +652,14 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             // Claude Code gives the event on the standard input and reads the answer from the
             // standard output; a decision is no failure, so the exit code stays 0.
             let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
+            let adapter = match crate::adapters::agents::of_hook(rest.first()) {
+                Ok(adapter) => adapter,
+                Err(why) => return wrong_use(err, &why),
+            };
             write!(
                 out,
                 "{}",
-                hook::pre_tool_use(&std::env::current_dir()?, &event)
+                hook::pre_tool_use(adapter, &std::env::current_dir()?, &event)
             )?;
             return Ok(Exit::Passed);
         }

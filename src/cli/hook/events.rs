@@ -5,18 +5,17 @@
 use std::path::Path;
 
 use super::HookError;
-use crate::adapters::agents;
 use crate::adapters::git::Repository;
 use crate::cli::session;
 use crate::cli::task;
-use crate::core::adapter::{Incoming, Request};
+use crate::core::adapter::{Adapter, Incoming, Request};
 use crate::core::agent::Event;
 use crate::core::tasks as task_rules;
 use crate::formats::terms::Status;
 
 /// The event, and the folder it belongs to.
-fn read(dir: &Path, input: &str) -> Option<(Incoming, std::path::PathBuf)> {
-    let event = agents::of_hooks().read(input).ok()?;
+fn read(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<(Incoming, std::path::PathBuf)> {
+    let event = adapter.read(input).ok()?;
     let folder = event
         .folder
         .as_deref()
@@ -25,26 +24,26 @@ fn read(dir: &Path, input: &str) -> Option<(Incoming, std::path::PathBuf)> {
 }
 
 /// Text that the tool adds to what the agent knows.
-fn context(event: Event, text: &str) -> String {
-    agents::of_hooks().context_text(event, text)
+fn context(adapter: &dyn Adapter, event: Event, text: &str) -> String {
+    adapter.context_text(event, text)
 }
 
 /// SessionStart: where the work stopped, and the next step.
-pub fn session_start(dir: &Path, input: &str) -> String {
-    let Some((_, folder)) = read(dir, input) else {
+pub fn session_start(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
+    let Some((_, folder)) = read(adapter, dir, input) else {
         return String::new();
     };
     match session::start(&folder) {
-        Ok(Ok(text)) => context(Event::SessionStart, &text),
+        Ok(Ok(text)) => context(adapter, Event::SessionStart, &text),
         // The text of a refusal is still worth reading; an error is not.
-        Ok(Err(reason)) => context(Event::SessionStart, &reason),
+        Ok(Err(reason)) => context(adapter, Event::SessionStart, &reason),
         Err(_) => String::new(),
     }
 }
 
 /// SessionEnd: `session stop`, when the agent did not run it. It says nothing; nobody reads it.
-pub fn session_end(dir: &Path, input: &str) -> String {
-    let Some((_, folder)) = read(dir, input) else {
+pub fn session_end(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
+    let Some((_, folder)) = read(adapter, dir, input) else {
         return String::new();
     };
     let Ok(repository) = Repository::find(&folder) else {
@@ -67,8 +66,8 @@ fn is_end_of_a_step(command: &str) -> bool {
 }
 
 /// PostToolUse: after a pull request, a merge or `task finish`, the cleanup and the next step.
-pub fn post_tool_use(dir: &Path, input: &str) -> String {
-    let Some((event, folder)) = read(dir, input) else {
+pub fn post_tool_use(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
+    let Some((event, folder)) = read(adapter, dir, input) else {
         return String::new();
     };
     let Some(Request::Shell(Some(command))) = event.request else {
@@ -85,6 +84,7 @@ pub fn post_tool_use(dir: &Path, input: &str) -> String {
         _ => return String::new(),
     };
     context(
+        adapter,
         Event::AfterTool,
         &format!(
             "devflow: a step is done. What it left is removed by `devflow task clean`, and no new task starts before. Next step: {step}"
@@ -94,8 +94,8 @@ pub fn post_tool_use(dir: &Path, input: &str) -> String {
 
 /// Stop: a task with work and without a proof for it is not done. The agent is told once what
 /// is missing; when it was told already (`stop_hook_active`), it may stop.
-pub fn stop(dir: &Path, input: &str) -> String {
-    let Some((event, folder)) = read(dir, input) else {
+pub fn stop(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
+    let Some((event, folder)) = read(adapter, dir, input) else {
         return String::new();
     };
     if event.stopped_before {
@@ -105,7 +105,7 @@ pub fn stop(dir: &Path, input: &str) -> String {
         return String::new();
     };
     match missing_proof(&repository) {
-        Ok(Some(reason)) => agents::of_hooks().hold_back_text(&reason),
+        Ok(Some(reason)) => adapter.hold_back_text(&reason),
         _ => String::new(),
     }
 }
