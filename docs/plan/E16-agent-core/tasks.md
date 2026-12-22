@@ -27,7 +27,7 @@ Goal: What an agent tool has to tell devflow is one contract, and every adapter 
 - [ ] E16-T02-C1: The contract in `src/core` names what an adapter gives: whether it can ask, the map of its tool names to the tool kinds, the files that it protects, its guide file, and how it sets up and takes away its hooks.
 - [ ] E16-T02-C2: The registry in `src/adapters` lists the adapters by name, and a name that is not in it is refused with the names that exist.
 - [ ] E16-T02-C3: The core turns an ask into a block with the reason when the adapter cannot ask, and this is tested once, in the core, with a test adapter that cannot ask.
-- [ ] E16-T02-C4: The protected files and the marks that the core uses are the union over every registered adapter, tested with two test adapters.
+- [ ] E16-T02-C4: The protected files that the core uses are the union over every registered adapter, tested with two test adapters.
 Out of scope: the mark of the agent and the model, any real adapter
 Documents: docs/architecture/adr (the record of T01)
 
@@ -35,7 +35,7 @@ Documents: docs/architecture/adr (the record of T01)
 status: planned | issue: | branch: | pr: | depends: T02
 Goal: Whether an agent started a command, and with which model, is asked of the adapters, and the steps of the developer stay refused to an agent that sets no mark.
 - [ ] E16-T03-C1: Decision record 0007 is rewritten for any tool: what an adapter must give (a mark, or another way to tell), where the model name comes from, and what holds for a tool that sets no mark (terminal only, a token from the adapter, or both); the record names the choice and why.
-- [ ] E16-T03-C2: `agent::is_running()` asks the registered adapters; the nine places that use it (`epic accept`, `task finish` approval, `rights grant`, the AI tag of `epic start`, `epic close`, `task finish` and `sync push`, `secrets`, the git hook) keep their behaviour with the mark of Claude Code.
+- [ ] E16-T03-C2: `agent::is_running()` asks the registered adapters, and a command counts as the agent's when the mark of any registered adapter is on it (the union over every adapter); the nine places that use it (`epic accept`, `task finish` approval, `rights grant`, the AI tag of `epic start`, `epic close`, `task finish` and `sync push`, `secrets`, the git hook) keep their behaviour with the mark of Claude Code.
 - [ ] E16-T03-C3: With the variable of Claude Code removed, the steps that only the developer may run are refused when no terminal is there, as before; with a test adapter that sets no mark, the same steps stay refused to its commands under the rule that the record names.
 - [ ] E16-T03-C4: The model name for the AI tag is given by the adapter; an unknown model still refuses the commit and says that the agent hooks are not active.
 Out of scope: marks and model sources of Codex and OpenCode (E17)

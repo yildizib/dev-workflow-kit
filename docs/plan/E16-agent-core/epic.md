@@ -28,3 +28,5 @@ Out of scope: Codex and OpenCode (E17), a public and versioned contract
 - **Source:** `docs/brainstorm/2026-12-22-agent-adapters.md`.
 
 ## Change log
+
+- 2026-12-22: T02, T03: The marks of the agent moved from E16-T02-C4 to E16-T03-C2; T02 keeps only the protected files (approved by the developer 2026-12-22)
