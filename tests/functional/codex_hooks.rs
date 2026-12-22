@@ -198,5 +198,8 @@ fn e17_t01_c1_a_hook_that_names_no_known_tool_is_refused() {
     let dir = project("codex-unknown").unwrap();
     let (code, text) = run(&dir, &["hook", "pre-tool-use", "nothing"]).unwrap();
     assert_ne!(code, Some(0), "{text}");
-    assert!(text.contains("the agents are: claude, codex"), "{text}");
+    assert!(
+        text.contains("the agents are: claude, codex, opencode"),
+        "{text}"
+    );
 }

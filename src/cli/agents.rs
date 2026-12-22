@@ -45,7 +45,11 @@ pub fn install(dir: &Path, name: &str, remove: bool) -> Answer {
         };
         return Ok(Ok(format!("{file} {done} already; nothing was changed.\n")));
     }
-    project_files::put(root, file, &new)?;
+    if remove && new.is_empty() {
+        project_files::remove(root, file)?;
+    } else {
+        project_files::put(root, file, &new)?;
+    }
     Ok(Ok(match remove {
         true => format!("The hooks of devflow are taken out of {file}; the rest stays.\n"),
         false => format!(
@@ -90,12 +94,12 @@ fn by_hooks(repository: &Repository) -> Result<Split, project_files::FileError> 
     Ok((set_up, not))
 }
 
-/// `A`, `A and B`, `A, B and C`.
-fn and(names: &[&str]) -> String {
+/// `A`, `A and B`, `A, B and C`; with `or` for the word between the last two.
+fn listed(names: &[&str], word: &str) -> String {
     match names {
         [] => String::new(),
         [one] => (*one).to_owned(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        [first @ .., last] => format!("{} {word} {last}", first.join(", ")),
     }
 }
 
@@ -106,10 +110,11 @@ pub fn enforcement(repository: &Repository) -> Result<String, project_files::Fil
         list.iter().map(|adapter| adapter.display_name()).collect()
     };
     let (set_up_names, not_names) = (names(&set_up), names(&not));
-    let setups = not
+    let setups: Vec<String> = not
         .iter()
         .map(|adapter| format!("`devflow setup {}`", adapter.name()))
-        .collect::<Vec<_>>();
+        .collect();
+    let setups: Vec<&str> = setups.iter().map(String::as_str).collect();
     let notes: String = set_up
         .iter()
         .filter_map(|adapter| Some((adapter.display_name(), adapter.hooks_note()?)))
@@ -119,18 +124,18 @@ pub fn enforcement(repository: &Repository) -> Result<String, project_files::Fil
     let text = match (set_up.is_empty(), not.is_empty()) {
         (true, _) => format!(
             "Agent: the hooks of {} are not set up, so the rights are enforced in no tool ({} sets them up). Only the quality gates of the git hooks and of the devflow commands hold.",
-            and(&not_names),
-            setups.join(" or ")
+            listed(&not_names, "and"),
+            listed(&setups, "or")
         ),
         (false, true) => format!(
             "Agent: the hooks of {} are in place, so the rights are enforced there. In a tool without an adapter they are not: {gates}",
-            and(&set_up_names)
+            listed(&set_up_names, "and")
         ),
         (false, false) => format!(
             "Agent: the hooks of {} are in place, so the rights are enforced there; those of {} are not set up ({} sets them up), and in a tool without an adapter the rights are not enforced either: {gates}",
-            and(&set_up_names),
-            and(&not_names),
-            setups.join(" or ")
+            listed(&set_up_names, "and"),
+            listed(&not_names, "and"),
+            listed(&setups, "or")
         ),
     };
     Ok(format!("{text}{notes}"))

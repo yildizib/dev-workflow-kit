@@ -4,14 +4,15 @@
 pub mod claude;
 pub mod codex;
 pub mod json_hooks;
+pub mod opencode;
 
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::core::adapter::{self, Adapter, Protected, Who};
 
 /// Every adapter, in the order in which they are named in a message.
-fn all_adapters() -> [&'static dyn Adapter; 2] {
-    [&claude::Claude, &codex::Codex]
+fn all_adapters() -> [&'static dyn Adapter; 3] {
+    [&claude::Claude, &codex::Codex, &opencode::OpenCode]
 }
 
 /// Every adapter, in the order in which they are named in a message.
@@ -121,7 +122,7 @@ mod tests {
             assert!(adapter.missing_hooks(None).is_ok());
             assert!(!adapter.hook_events().is_empty());
         }
-        assert_eq!(super::names(), ["claude", "codex"]);
+        assert_eq!(super::names(), ["claude", "codex", "opencode"]);
     }
 
     use super::*;
@@ -138,7 +139,10 @@ mod tests {
             unreachable!("an unknown agent is refused");
         };
         assert!(why.contains("'nothing'"), "{why}");
-        assert!(why.contains("the agents are: claude, codex."), "{why}");
+        assert!(
+            why.contains("the agents are: claude, codex, opencode."),
+            "{why}"
+        );
     }
 
     #[test]

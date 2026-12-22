@@ -49,3 +49,16 @@ Checked on 2026-12-22 against the hooks page of Codex (`learn.chatgpt.com/docs/h
 - **Fails open.** An error, a timeout or an unreadable answer of a hook lets the tool run. The hook of the end of a session has a short timeout in the examples of Codex.
 - **The hook knows its tool.** The command that `setup codex` writes ends with `codex`: `devflow hook pre-tool-use codex`. Without a name the hook reads the events of Claude Code.
 
+### OpenCode
+
+Checked on 2026-12-22 against OpenCode 2.6.6 (`opencode.ai/docs/build/plugins`, and the types of `@opencode/plugin` 2.4.2 on this machine). OpenCode 1 has another plugin API (`server()` that returns `tool.execute.before`) and another permission block (`permission`); the adapter does not support it.
+
+- **No hook command.** A hook of OpenCode is not a program but a plugin: a JS or TS module. `setup opencode` writes one fixed plugin file, `.opencode/plugins/devflow.js` (the same text in every project, kept in the source of the adapter), which OpenCode loads by itself. It has no import, so it needs no package.
+- **What the plugin does.** `ctx.tool.hook("execute.before")` builds an event like those of Claude Code (`session_id`, `model`, `cwd`, `tool_name`, `tool_input`), runs `devflow hook pre-tool-use opencode` and throws the reason when the answer is a deny: the tool call does not happen and the model sees the reason. `ctx.tool.hook("execute.after")` runs `post-tool-use` for a shell command and drops the answer.
+- **Where the model comes from.** The event of a tool has no model; the plugin keeps the model of each session from `ctx.session.hook("context")` and sends it as `model` (the id without the provider).
+- **Tools.** `shell` is a shell command (`command`); `edit` and `write` are changes of a file (`path`, and `oldString`, `newString`, `replaceAll` or `content`); `subagent` starts another agent; `read`, `glob`, `grep`, `list`, `webfetch`, `websearch`, `question`, `skill`, `todowrite`, `todoread` and `lsp` only look or organize. Any other tool, MCP tools among them, is not known to the adapter: it is asked, and so blocked. A developer who wants an MCP tool uses it in a tool that can ask.
+- **No ask.** The plugin can only throw, so every ask is a block with the reason. What OpenCode itself asks or allows is decided by the `permissions` rules of the developer in `opencode.json` (`action`, `resource`, `effect`); devflow does not write them. An allow of devflow is no answer, so the call goes on to the rules of OpenCode.
+- **What is not held.** OpenCode 2 has no hook for a stop or for the start and end of a session: the proof of a task is not asked when the agent stops, and `session start` and `session stop` are not run. `status` and `setup check` say so.
+- **Protected files.** The plugin file and `opencode.json(c)` (in the root and in `.opencode/`): a plugin entry such as `-devflow` could switch the plugin off.
+- **No mark, and fails open.** OpenCode sets no variable for the commands it starts (decision record 0007); a real session has to show that the steps of the developer hold (E17-T04). When the program of devflow is missing or fails, the tool call goes on, as it does in the other tools.
+
