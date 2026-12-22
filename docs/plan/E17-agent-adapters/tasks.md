@@ -33,10 +33,10 @@ Out of scope: Codex, a real session
 Documents: docs/agent-adapters.md, docs/commands.md (`setup`)
 
 ## T03 init-chooses-agent
-status: in_progress | issue: github#251 | branch: feature/E17-T03-init-chooses-agent | pr: | depends: T02
+status: verified | issue: github#251 | branch: feature/E17-T03-init-chooses-agent | pr: | depends: T02
 Goal: A new project, or one that joins devflow, gets the agent tools that the developer works with.
-- [ ] E17-T03-C1: `init` takes the tools to set up from the developer (`--agent` or the question in the terminal), refuses a name that the registry does not know, and writes the guide file and the hooks of each chosen tool; `migrate kit` does the same when it comes with E10.
-- [ ] E17-T03-C2: Without a choice, a project that uses Claude Code gets what it got before.
+- [x] E17-T03-C1: `init` takes the tools to set up from the developer (`--agent` or the question in the terminal), refuses a name that the registry does not know, and writes the guide file and the hooks of each chosen tool; `migrate kit` does the same when it comes with E10.
+- [x] E17-T03-C2: Without a choice, a project that uses Claude Code gets what it got before.
 Out of scope: changing the tools of a project that is set up (`setup <agent>` does that)
 Documents: docs/commands.md (`init`)
 
