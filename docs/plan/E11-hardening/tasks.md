@@ -40,12 +40,12 @@ Out of scope: a new command to read the run
 Documents: docs/commands.md (`epic verify`)
 
 ## T04 platform-tests
-status: verified | issue: pending | branch: feature/E11-T04-platform-tests | pr: | depends: none
+status: completed | issue: pending | branch: feature/E11-T04-platform-tests | pr: local (54081f7) | depends: none
 Goal: The commands are tested on macOS and on Linux without touching the developer's own machine state.
 - [x] E11-T04-C1: `scripts/test-macos.sh` runs every check command in a new tmux session with its own temporary home and git configuration, and ends the session.
 - [x] E11-T04-C2: `scripts/test-linux.sh` runs the same in a Docker container from a copy of the source, and leaves nothing behind.
 - [x] E11-T04-C3: Both scripts exit non-zero when a check fails, and name it.
-- [ ] E11-T04-C4 [manual]: The developer saw both scripts green on the final code of the epic.
+- [x] E11-T04-C4 [manual]: The developer saw both scripts green on the final code of the epic.
 Out of scope: the packages of the release, other Linux platforms
 Documents: AGENTS.md (the two scripts), docs/commands.md (no change: the scripts are not commands of devflow)
 
