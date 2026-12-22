@@ -132,4 +132,16 @@ mod tests {
         };
         assert!(why.contains("'Mystery'"), "{why}");
     }
+
+    #[test]
+    fn e16_t01_c3_a_decision_record_names_the_format_and_says_that_it_is_internal() {
+        let record = include_str!("../../docs/architecture/adr/0009-neutral-agent-format.md");
+        for name in [
+            "Event", "Tool", "Shell", "Edit", "SubAgent", "Other", "Decision", "Block",
+        ] {
+            assert!(record.contains(name), "the record does not name {name}");
+        }
+        assert!(record.contains("internal for now"));
+        assert!(record.contains("no promise of versions"));
+    }
 }

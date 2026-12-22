@@ -488,4 +488,18 @@ Documents: none
             Decision::Allow
         );
     }
+
+    #[test]
+    fn e16_t01_c2_an_edit_is_decided_for_the_neutral_edit_and_the_old_content() {
+        let edit = Edit {
+            file: ".git/hooks/pre-commit",
+            new_content: "exit 0\n",
+        };
+        assert!(matches!(decide(&edit, None), Decision::Block(_)));
+        let edit = Edit {
+            file: "src/main.rs",
+            new_content: "fn main() {}\n",
+        };
+        assert_eq!(decide(&edit, Some("fn main() {\n}\n")), Decision::Allow);
+    }
 }

@@ -1217,4 +1217,22 @@ mod tests {
         );
         assert!(is_ask(&recording), "{recording:?}");
     }
+
+    #[test]
+    fn e16_t01_c2_a_step_is_decided_for_the_neutral_shell() {
+        let rights = rights(&[]);
+        let proven = || Proof::Complete;
+        let context = Context {
+            rights: &rights,
+            branch: Some("feature/E01-T01-x"),
+            pull_request_base: None,
+            proof: &proven,
+        };
+        let shell = Shell {
+            command: "git push --force",
+        };
+        assert!(matches!(decide(&shell, &context), Decision::Block(_)));
+        let shell = Shell { command: "ls" };
+        assert_eq!(decide(&shell, &context), Decision::Allow);
+    }
 }
