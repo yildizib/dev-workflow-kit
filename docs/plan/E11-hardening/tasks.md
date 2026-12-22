@@ -50,9 +50,9 @@ Out of scope: the packages of the release, other Linux platforms
 Documents: AGENTS.md (the two scripts), docs/commands.md (no change: the scripts are not commands of devflow)
 
 ## T05 trackers-on
-status: planned | issue: | branch: | pr: | depends: T01, T02, T03, T04
+status: in_progress | issue: pending | branch: feature/E11-T05-trackers-on | pr: | depends: T01, T02, T03, T04
 Goal: This project carries its work to GitHub.
 - [ ] E11-T05-C1: `.devflow/config.yml` has `trackers: github`, and `devflow setup check` and `devflow sync status` show GitHub as connected.
 - [ ] E11-T05-C2: The three debts of E08 are removed from `docs/plan/debts.md`.
 Out of scope: more trackers
-Documents: docs/commands.md (none), docs/plan/debts.md
+Documents: docs/plan/debts.md, docs/commands.md (no change: no command changes)
