@@ -81,9 +81,15 @@ Notes: Tasks: T01 `sync push` closes the GitHub issues of the tasks that the pla
 
 ### E09 release
 status: planned | depends: E12
-Goal: A release or a hotfix reaches `main` after the full QA.
+Goal: A release reaches `main` after the full QA, with its notes and its compiled packages, by commands.
+Out of scope: hotfix and release fix (E13), publishing pages
+Notes: Commands: `release check`, `start`, `verify`, `ship`, `finish` (product document 6.10). Tasks: T01 `check` and `start`; T02 the release notes from the closed epics; T03 `verify`, the full QA with the secret scan over the whole history; T04 the packages, built from the tag in a clean copy with their checksums, for macOS on Apple Silicon and Linux x64, described under `package:` in `.devflow/config.yml`; T05 `ship`; T06 `finish`. Decisions: devflow does not write the version into the files of the project, the project owns its version file; the version is the argument of `release start` and must be higher than the last tag.
+
+### E13 fix
+status: planned | depends: E09
+Goal: A hotfix reaches `main`, and a failure of the full QA is fixed on the release branch, each by a fix epic.
 Out of scope: publishing pages
-Notes: Commands: `release`, `fix`. Packs only compiled files, built from the tag in a clean copy, and attaches them to the release with their checksums. Decides for which platforms.
+Notes: Commands: `fix start`, `verify`, `ship`, `finish` (product document 6.11). A fix epic is the only epic that may be open beside another one.
 
 ## Release 0.3.0: existing projects
 
@@ -111,3 +117,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-21: the package of a release added to E09 and to release 0.1.0, because no epic covered it (asked by the developer).
 - 2026-12-22: epic E11 hardening added before E09, which now depends on it. It pays the debts of E08, proves the GitHub write commands against a real GitHub and adds tests on macOS and Linux (asked by the developer).
 - 2026-12-22: epic E12 debts added before E09, which now depends on it. It pays the three debts that the review of E11 wrote down (asked by the developer).
+- 2026-12-22: epic E09 split: it keeps the `release` commands, the packages and the notes; the `fix` commands become the new epic E13 after it. Both were one epic, too large for tasks of a day (asked by the developer).
