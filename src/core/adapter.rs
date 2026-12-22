@@ -110,6 +110,21 @@ pub trait Adapter {
     /// The name in `devflow setup <name>`.
     fn name(&self) -> &'static str;
 
+    /// The name of the tool in a sentence.
+    fn display_name(&self) -> &'static str;
+
+    /// The events of the tool whose hook of devflow is missing or not as it should be, in the
+    /// order of the file; `Err` when the file is not understood. `file` is `None` when the file
+    /// is not there.
+    fn missing_hooks(&self, file: Option<&str>) -> Result<Vec<&'static str>, String>;
+
+    /// The events of the tool for which `add_hooks` writes a hook, in the order of the file.
+    fn hook_events(&self) -> Vec<&'static str>;
+
+    /// What is said of the version of the tool on this machine, under its label: `None` when
+    /// the tool has no version rule. It asks the tool, so it takes a process.
+    fn version_line(&self) -> Option<(&'static str, String)>;
+
     /// Whether the tool can ask the developer. A tool that cannot has every ask turned into a block.
     fn can_ask(&self) -> bool;
 
@@ -215,6 +230,18 @@ pub mod tests {
         }
         fn can_ask(&self) -> bool {
             self.can_ask
+        }
+        fn display_name(&self) -> &'static str {
+            self.name
+        }
+        fn missing_hooks(&self, _file: Option<&str>) -> Result<Vec<&'static str>, String> {
+            Ok(vec!["Event"])
+        }
+        fn hook_events(&self) -> Vec<&'static str> {
+            vec!["Event"]
+        }
+        fn version_line(&self) -> Option<(&'static str, String)> {
+            None
         }
         fn mark(&self) -> Option<&'static str> {
             self.mark

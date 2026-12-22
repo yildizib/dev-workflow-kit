@@ -5,7 +5,6 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::Exit;
-use super::claude;
 use super::hooks;
 use super::plan;
 use super::show::{self, report, start};
@@ -72,15 +71,20 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     start(out, "git hooks")?;
     // Not a refusal: a hook manager can call devflow in a way that is not seen here.
     writeln!(out, "{}", hooks::state(&repository)?)?;
-    start(out, "agent hooks")?;
-    writeln!(
-        out,
-        "{}",
-        claude::state(&repository)
-            .map_err(|error| SetupError::Output(io::Error::other(error.to_string())))?
-    )?;
-    start(out, "claude code")?;
-    writeln!(out, "{}", claude::version_line())?;
+    for adapter in agents::all() {
+        writeln!(out, "  Agent {}", adapter.display_name())?;
+        start(out, "agent hooks")?;
+        writeln!(
+            out,
+            "{}",
+            super::agents::state(&repository, adapter)
+                .map_err(|error| SetupError::Output(io::Error::other(error.to_string())))?
+        )?;
+        if let Some((label, line)) = adapter.version_line() {
+            start(out, label)?;
+            writeln!(out, "{line}")?;
+        }
+    }
 
     writeln!(out, "\nCommands of {CONFIG}")?;
     let mut without_command = false;

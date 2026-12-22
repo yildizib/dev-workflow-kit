@@ -52,14 +52,14 @@ Out of scope: other tools, the names of the commands
 Documents: docs/commands.md, docs/architecture/adr/0006-code-structure.md
 
 ## T05 setup-by-agent
-status: planned | issue: | branch: | pr: | depends: T04
+status: verified | issue: github#241 | branch: feature/E16-T05-setup-by-agent | pr: | depends: T04
 Goal: `setup`, `setup check` and `status` know the agents only through the registry.
-- [ ] E16-T05-C1: `devflow setup <agent> [--remove]` runs the setup of the adapter with that name; `devflow help` lists the names from the registry; an unknown name is refused with the names that exist.
-- [ ] E16-T05-C2: `devflow setup check` reports each registered adapter in its own part (hooks, version, what is missing), and the part of Claude Code says what it said before.
-- [ ] E16-T05-C3: `devflow status` says for every registered adapter whether its hooks are in place and, when none is, that the rights are enforced in no tool.
-- [ ] E16-T05-C4: `init` and `migrate kit` take the set of adapters to set up from the registry and keep their present result for a project that uses Claude Code.
+- [x] E16-T05-C1: `devflow setup <agent> [--remove]` runs the setup of the adapter with that name; `devflow help` lists the names from the registry; an unknown name is refused with the names that exist.
+- [x] E16-T05-C2: `devflow setup check` reports each registered adapter in its own part (hooks, version, what is missing), and the part of Claude Code says what it said before.
+- [x] E16-T05-C3: `devflow status` says for every registered adapter whether its hooks are in place and, when none is, that the rights are enforced in no tool.
+- [x] E16-T05-C4: `init` and `migrate kit` take the set of adapters to set up from the registry and keep their present result for a project that uses Claude Code.
 Out of scope: choosing the agent in `init` (E17-T03)
-Documents: docs/commands.md (`setup`, `status`), `devflow help`
+Documents: docs/commands.md (`setup`, `status`)
 
 ## T06 contract-tests
 status: planned | issue: | branch: | pr: | depends: T05
