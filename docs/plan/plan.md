@@ -73,8 +73,14 @@ Must have:
 - a merge into `main` needs a green full QA
 - a release carries the compiled program, and git never does
 
-### E09 release
+### E12 debts
 status: planned | depends: E11
+Goal: The three shortcuts that E11 left in `docs/plan/debts.md` are paid, before the release commands rely on the same GitHub steps.
+Out of scope: new commands, the release commands (E09)
+Notes: Tasks: T01 `sync push` closes the GitHub issues of the tasks that the plan says are completed, also when it has just opened them; T02 `epic verify` records the code it ran on, and `status` says whether its result is for the code of now; T03 `epic cancel` pushes the `docs/` branch before it deletes the epic branch on the remote, and keeps that branch when the push fails. Each task removes its debt from `docs/plan/debts.md`.
+
+### E09 release
+status: planned | depends: E12
 Goal: A release or a hotfix reaches `main` after the full QA.
 Out of scope: publishing pages
 Notes: Commands: `release`, `fix`. Packs only compiled files, built from the tag in a clean copy, and attaches them to the release with their checksums. Decides for which platforms.
@@ -104,3 +110,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-21: hooks on a branch without the kit added to E03; the `.gitignore` groups of other languages added to E10. Both came up in E02, approved by the developer.
 - 2026-12-21: the package of a release added to E09 and to release 0.1.0, because no epic covered it (asked by the developer).
 - 2026-12-22: epic E11 hardening added before E09, which now depends on it. It pays the debts of E08, proves the GitHub write commands against a real GitHub and adds tests on macOS and Linux (asked by the developer).
+- 2026-12-22: epic E12 debts added before E09, which now depends on it. It pays the three debts that the review of E11 wrote down (asked by the developer).
