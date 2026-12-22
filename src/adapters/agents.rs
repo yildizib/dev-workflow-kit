@@ -1,23 +1,40 @@
 //! The agent tools that devflow knows: one adapter for each, found by name (decision record 0009).
 //! A tool that fills the contract of `core::adapter` is added here with one line.
 
-mod claude;
+pub mod claude;
 
-use crate::core::adapter::{self, Adapter, Protected};
+use crate::adapters::git::Repository;
+use crate::adapters::project_files;
+use crate::core::adapter::{self, Adapter, Protected, Who};
 
 /// Every adapter, in the order in which they are named in a message.
-fn all() -> [&'static dyn Adapter; 1] {
+fn all_adapters() -> [&'static dyn Adapter; 1] {
     [&claude::Claude]
+}
+
+/// The tool whose events `devflow hook` reads, until the hooks are found through the registry.
+const OF_HOOKS: &str = "claude";
+
+/// The adapter whose events `devflow hook` reads.
+pub fn of_hooks() -> &'static dyn Adapter {
+    // The name is one of the registry; a test says so.
+    match find(OF_HOOKS) {
+        Ok(adapter) => adapter,
+        Err(why) => unreachable!("{why}"),
+    }
 }
 
 /// The adapter with this name. A name that is not known is refused with the names that are.
 pub fn find(name: &str) -> Result<&'static dyn Adapter, String> {
-    let adapters = all();
+    let adapters = all_adapters();
     adapters
         .into_iter()
         .find(|adapter| adapter.name() == name)
         .ok_or_else(|| {
-            let names: Vec<&str> = all().iter().map(|adapter| adapter.name()).collect();
+            let names: Vec<&str> = all_adapters()
+                .iter()
+                .map(|adapter| adapter.name())
+                .collect();
             format!(
                 "'{name}' is not an agent that devflow knows; the agents are: {}.",
                 names.join(", ")
@@ -27,15 +44,48 @@ pub fn find(name: &str) -> Result<&'static dyn Adapter, String> {
 
 /// Whether the mark of any adapter is on this command, in the environment of devflow.
 pub fn is_marked() -> bool {
-    adapter::is_marked(&all(), &|name| {
+    adapter::is_marked(&all_adapters(), &|name| {
         std::env::var_os(name).is_some_and(|value| !value.is_empty())
     })
+}
+
+/// The model, as decision record 0007 says: in the git folder, under the session, without a
+/// suffix such as `[1m]`. The git hook finds it through the variable of the session of the tool.
+pub fn remember_model(repository: &Repository, who: &Who) -> Result<(), String> {
+    let Who { session, model } = who;
+    let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    if session.len() > 128 || !session.chars().all(is_name) || session.starts_with('.') {
+        return Err("the session has no name that is safe to write".to_owned());
+    }
+    let model = model.split('[').next().unwrap_or(model).trim();
+    if model.is_empty() {
+        return Err("the model has no name".to_owned());
+    }
+    let folder = repository
+        .common_folder()
+        .map_err(|error| error.to_string())?;
+    let file = format!("devflow/agent/{session}");
+    project_files::put(&folder, &file, &format!("{model}\n")).map_err(|error| error.to_string())
+}
+
+/// The guide files of the tools that have one of their own, each once.
+pub fn guide_files() -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = Vec::new();
+    for file in all_adapters()
+        .iter()
+        .filter_map(|adapter| adapter.guide_file())
+    {
+        if !all.contains(&file) {
+            all.push(file);
+        }
+    }
+    all
 }
 
 /// The protected files of every adapter together: the hooks of one tool cannot be switched off
 /// from another.
 pub fn protected_files() -> Vec<Protected> {
-    adapter::protected_files(&all())
+    adapter::protected_files(&all_adapters())
 }
 
 #[cfg(test)]

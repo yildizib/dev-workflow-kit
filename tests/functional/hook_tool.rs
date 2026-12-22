@@ -131,6 +131,24 @@ fn e07_t03_c1_the_model_is_written_down_and_the_answer_has_the_format_of_claude_
 }
 
 #[test]
+fn e16_t04_c3_the_hook_reads_and_answers_through_the_adapter_of_claude_code() {
+    let dir = project("tool-adapter").unwrap();
+    let edit = event(
+        &dir,
+        "Write",
+        "{\"file_path\":\".claude/settings.json\",\"content\":\"{}\"}",
+        Some("claude-opus-5-5"),
+    );
+    let (word, why) = try_answer(&dir, &edit).unwrap();
+    assert_eq!(word, "deny", "{why}");
+    let task = event(&dir, "Task", "{}", Some("claude-opus-5-5"));
+    let (word, why) = try_answer(&dir, &task).unwrap();
+    assert_eq!(word, "deny", "{why}");
+    let (word, why) = try_answer(&dir, &shell(&dir, "git status")).unwrap();
+    assert_eq!(word, "allow", "{why}");
+}
+
+#[test]
 fn e07_t03_c2_what_devflow_cannot_read_or_does_not_know_is_never_allowed() {
     let dir = project("tool-closed").unwrap();
     for (what, input) in [

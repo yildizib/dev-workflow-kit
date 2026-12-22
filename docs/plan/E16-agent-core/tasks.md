@@ -42,7 +42,7 @@ Out of scope: marks and model sources of Codex and OpenCode (E17)
 Documents: docs/architecture/adr/0007-mark-of-the-agent.md
 
 ## T04 claude-adapter
-status: planned | issue: | branch: | pr: | depends: T02, T03
+status: in_progress | issue: github#239 | branch: feature/E16-T04-claude-adapter | pr: | depends: T02, T03
 Goal: Everything that is specific to Claude Code is in one adapter, and the behaviour does not change.
 - [ ] E16-T04-C1: The reading of the JSON that Claude Code sends and the writing of its answers (`hookSpecificOutput`, `permissionDecision`, `additionalContext`), the tool names (`Bash`, `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `Task`, `Agent`) and the model file for the session are in the Claude Code adapter in `src/adapters`; `src/cli/hook` only asks the registry.
 - [ ] E16-T04-C2: `.claude/settings.json` (also `settings.local.json`), `CLAUDE.md`, the event table of the hooks, `$CLAUDE_PROJECT_DIR` and the check of the Claude Code version are in the adapter; `core/agent_hooks.rs`, `core/edits.rs`, `core/kit.rs` and `core/checks.rs` name none of them and get them from the contract.

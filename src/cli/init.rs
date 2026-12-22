@@ -8,6 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::hooks;
+use crate::adapters::agents;
 use crate::adapters::git::{self, GitError, Repository};
 use crate::adapters::hooks::Hooks;
 use crate::adapters::program::Copy;
@@ -147,7 +148,7 @@ pub fn run(dir: &Path) -> Result<String, InitError> {
 
 /// Without a repository, or in one without commits.
 fn new(dir: &Path, found: Option<Repository>) -> Result<String, InitError> {
-    let files = kit::new_project();
+    let files = kit::new_project(&agents::guide_files());
     let mut existing = Vec::new();
     for file in &files {
         if project_files::exists(dir, file.path)? {

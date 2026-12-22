@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::Path;
 
 use super::review::{self, ready};
+use crate::adapters::agents;
 use crate::adapters::background::{EPIC_VERIFY_RUN, Slot, Standing};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
@@ -212,7 +213,7 @@ fn work(
     let changed = repository.changed(WORK, commit)?;
     let changed: Vec<String> = changed
         .iter()
-        .filter(|file| checks::is_code(file))
+        .filter(|file| checks::is_code(file, &agents::guide_files()))
         .map(|file| file.display().to_string())
         .collect();
     let coverage = coverage_of(&folder, &config, &changed, &mut outcome)?;

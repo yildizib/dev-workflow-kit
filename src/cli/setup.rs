@@ -9,6 +9,7 @@ use super::claude;
 use super::hooks;
 use super::plan;
 use super::show::{self, report, start};
+use crate::adapters::agents;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
@@ -127,7 +128,7 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
 /// Each with the command that brings it back.
 fn missing_files(repository: &Repository) -> Result<Vec<String>, SetupError> {
     let mut problems = Vec::new();
-    for file in kit::FILES {
+    for file in kit::files(&agents::guide_files()) {
         if !project_files::exists(&repository.root, file)? {
             let command = if repository.holds("HEAD", file)? {
                 format!("git checkout HEAD -- {file}")

@@ -4,6 +4,7 @@ use std::fmt::Write;
 use std::fs;
 
 use super::{InitError, hooks, put_copy, switch_off_hooks, take_back, with_left};
+use crate::adapters::agents;
 use crate::adapters::git::{self, Repository};
 use crate::adapters::program::Copy;
 use crate::adapters::project_files;
@@ -37,7 +38,7 @@ pub fn run(repository: &Repository) -> Result<String, InitError> {
     if is_there(repository, INSTALL, remote.as_deref())?.is_some() {
         return Err(InitError::HasBranch);
     }
-    let files = kit::new_project();
+    let files = kit::new_project(&agents::guide_files());
     let mut in_the_way = Vec::new();
     for file in &files {
         let path = repository.root.join(file.path);
@@ -179,7 +180,7 @@ fn set_up(
             changed.push(file.path);
             continue;
         };
-        match kit::with_devflow(file.path, &text) {
+        match kit::with_devflow(file.path, &text, &agents::guide_files()) {
             Some(Ok(new)) if new != text => {
                 written.change(root, file.path, &new).map_err(not_written)?;
                 changed.push(file.path);

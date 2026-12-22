@@ -2,7 +2,7 @@
 //! through this contract, so a tool that fills it is added without a change of a rule. No file,
 //! no process: whatever reads the environment or writes a file is the business of the adapter.
 
-use super::agent::Decision;
+use super::agent::{Decision, Event};
 use crate::formats::json::Json;
 
 /// What kind of tool a tool of the agent is, as its adapter sees it.
@@ -37,6 +37,74 @@ pub struct Who {
     pub model: String,
 }
 
+/// A replacement of a text in a file by hand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replacement {
+    pub from: String,
+    pub to: String,
+    /// Every place of the text, not only the first.
+    pub all: bool,
+}
+
+/// How a tool changes a file by hand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// The file gets this content.
+    Content(String),
+    /// The places of the text are replaced, one after the other.
+    Replacements(Vec<Replacement>),
+    /// A file that devflow does not look into: its text stays as it is.
+    Untouched,
+}
+
+impl Change {
+    /// The text of the file after the change; `old` is the text now, `None` for a new file.
+    pub fn apply(&self, old: Option<&str>) -> String {
+        let old = old.unwrap_or_default();
+        match self {
+            Self::Content(text) => text.clone(),
+            Self::Replacements(list) => list.iter().fold(old.to_owned(), |now, one| {
+                match (one.from.is_empty(), one.all) {
+                    (true, _) => now,
+                    (false, true) => now.replace(&one.from, &one.to),
+                    (false, false) => now.replacen(&one.from, &one.to, 1),
+                }
+            }),
+            Self::Untouched => old.to_owned(),
+        }
+    }
+}
+
+/// What a tool of the agent asks to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    /// A command for the shell; `None` when the event holds none.
+    Shell(Option<String>),
+    /// A change of a file by hand: the path as the tool gives it (`None` when missing), and the
+    /// change, or why it cannot be seen.
+    Edit {
+        path: Option<String>,
+        change: Result<Change, &'static str>,
+    },
+    SubAgent,
+    /// A tool that only looks or organizes the work of the agent.
+    Harmless,
+    /// A tool that the adapter does not know, by its name.
+    Other(String),
+}
+
+/// What an event of a tool says, in the words of devflow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Incoming {
+    /// The folder in which the tool works, when the event names one.
+    pub folder: Option<String>,
+    pub who: Option<Who>,
+    /// The tool that the event is about; `None` when it names none.
+    pub request: Option<Request>,
+    /// The agent wants to stop after it was told once not to.
+    pub stopped_before: bool,
+}
+
 /// What an adapter gives to devflow.
 pub trait Adapter {
     /// The name in `devflow setup <name>`.
@@ -53,6 +121,18 @@ pub trait Adapter {
     /// The session and the model that the event of the tool names; `None` when it names none, or
     /// an empty one.
     fn who(&self, event: &Json) -> Option<Who>;
+
+    /// What the text of an event of the tool says; `Err` says why it could not be read.
+    fn read(&self, input: &str) -> Result<Incoming, String>;
+
+    /// The answer of the tool's format to the question before a tool runs.
+    fn decision_text(&self, decision: &Decision) -> String;
+
+    /// The answer that adds text to what the agent knows, for the event.
+    fn context_text(&self, event: Event, text: &str) -> String;
+
+    /// The answer with which the agent is held back from stopping, with the reason.
+    fn hold_back_text(&self, reason: &str) -> String;
 
     /// The kind of a tool of the agent, by the name that the tool gives it.
     fn kind_of(&self, tool: &str) -> Kind;
@@ -141,6 +221,18 @@ pub mod tests {
         }
         fn who(&self, _event: &Json) -> Option<Who> {
             None
+        }
+        fn read(&self, _input: &str) -> Result<Incoming, String> {
+            Err("the stand reads nothing".to_owned())
+        }
+        fn decision_text(&self, decision: &Decision) -> String {
+            format!("{decision:?}")
+        }
+        fn context_text(&self, _event: Event, text: &str) -> String {
+            text.to_owned()
+        }
+        fn hold_back_text(&self, reason: &str) -> String {
+            reason.to_owned()
         }
         fn kind_of(&self, tool: &str) -> Kind {
             match tool {
