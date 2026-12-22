@@ -2,23 +2,33 @@
 //! command writes is not for a hand: proofs, statuses, locked criteria, the kit, the rights and
 //! the hooks. What changes the checks or what the developer approved is asked.
 
-use super::steps::Decision;
+use super::agent::{Decision, Edit};
 use crate::formats::config;
 use crate::formats::tasks::{self, Task};
 use crate::formats::terms::{EpicId, Status};
 
 /// One change of one file, as the file is now and as it would be.
-pub struct Change<'a> {
+struct Change<'a> {
     /// From the root of the project, with `/` between the folders, and without `.` or `..`.
-    pub path: &'a str,
+    path: &'a str,
     /// `None` for a file that is not there yet.
-    pub old: Option<&'a str>,
-    pub new: &'a str,
+    old: Option<&'a str>,
+    new: &'a str,
 }
 
-pub fn decide(change: &Change<'_>) -> Decision {
+/// Whether the agent may change a file by hand. `old` is the file as it is now, `None` for a
+/// file that is not there yet; the tool of the agent does not know it, the caller reads it.
+pub fn decide(edit: &Edit<'_>, old: Option<&str>) -> Decision {
+    judge(&Change {
+        path: edit.file,
+        old,
+        new: edit.new_content,
+    })
+}
+
+fn judge(change: &Change<'_>) -> Decision {
     let deny = |what: &str| {
-        Decision::Deny(format!(
+        Decision::Block(format!(
             "{} is {what}; it is not edited by hand. {}",
             change.path, "A command of devflow writes it, or the developer does."
         ))
@@ -91,7 +101,7 @@ pub fn redirect(path: &str) -> Decision {
     };
     for at in &starts {
         if let Some(what) = written_by_a_command(&parts[*at..], from_anywhere) {
-            return Decision::Deny(format!(
+            return Decision::Block(format!(
                 "a redirection into {path} is refused: it is {what}; it is not edited by hand. A command of \
                  devflow writes it, or the developer does."
             ));
@@ -122,7 +132,7 @@ fn shared(change: &Change<'_>, start: &str, end: &str, project: &str) -> Decisio
         return Decision::Allow;
     }
     if block(old, start, end) != block(change.new, start, end) {
-        return Decision::Deny(format!(
+        return Decision::Block(format!(
             "{} has a part that devflow writes, between `{start}` and `{end}`; it is not edited by \
              hand. Change the text outside it, or let a command of devflow write it.",
             change.path
@@ -242,7 +252,7 @@ fn tasks_file(change: &Change<'_>, folder: &str) -> Decision {
 }
 
 fn denied(change: &Change<'_>, what: &str) -> Decision {
-    Decision::Deny(format!(
+    Decision::Block(format!(
         "{}, {what}. A status, a number and the criteria of a task that was started are written by \
          commands (`devflow task ...`) or changed by `devflow epic update`; they are not edited by hand.",
         change.path
@@ -279,11 +289,17 @@ mod tests {
     use super::*;
 
     fn decide_edit(path: &str, old: Option<&str>, new: &str) -> Decision {
-        decide(&Change { path, old, new })
+        decide(
+            &Edit {
+                file: path,
+                new_content: new,
+            },
+            old,
+        )
     }
 
     fn is_deny(decision: &Decision) -> bool {
-        matches!(decision, Decision::Deny(_))
+        matches!(decision, Decision::Block(_))
     }
 
     fn is_ask(decision: &Decision) -> bool {
@@ -471,5 +487,19 @@ Documents: none
             decide_edit("AGENTS.md", Some(agents), agents),
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn e16_t01_c2_an_edit_is_decided_for_the_neutral_edit_and_the_old_content() {
+        let edit = Edit {
+            file: ".git/hooks/pre-commit",
+            new_content: "exit 0\n",
+        };
+        assert!(matches!(decide(&edit, None), Decision::Block(_)));
+        let edit = Edit {
+            file: "src/main.rs",
+            new_content: "fn main() {}\n",
+        };
+        assert_eq!(decide(&edit, Some("fn main() {\n}\n")), Decision::Allow);
     }
 }

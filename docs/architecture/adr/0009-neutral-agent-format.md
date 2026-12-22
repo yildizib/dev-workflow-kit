@@ -1,0 +1,26 @@
+# 0009: One format between an agent tool and the core
+
+Status: accepted (2026-12-22)
+
+## Context
+
+Decision record 0006 says that a new agent tool is a new adapter and changes no rule. Until E16 the core did not keep that promise: the decision of a step took the words of Claude Code (tool names, JSON fields, file names) in several places. A second tool could not be added without changing the core.
+
+## Decision
+
+The core knows what an agent wants to do in one format that names no tool (`src/core/agent.rs`):
+
+1. **Event.** `SessionStart`, `SessionEnd`, `BeforeTool`, `AfterTool` and `Stop`. `devflow hook <name>` stands for one of them: `session-start`, `session-end`, `pre-tool-use`, `post-tool-use` and `stop`.
+2. **Tool.** The kind of tool, and nothing else of it:
+   - `Shell`: the command line as a whole.
+   - `Edit`: the file (from the root of the project) and the content it would have afterwards. The old content is no part of the tool; the caller reads it, because only the project knows it.
+   - `SubAgent`: a tool that starts another agent. It is blocked, because one agent works here.
+   - `Other`: a tool that devflow has no rule for, with its name for the message. It is asked.
+3. **Decision.** `Allow`, `Ask` with a reason, or `Block` with a reason. `Block` was called `Deny` before; the word of Claude Code for it stays in the Claude Code adapter.
+4. **Who turns what.** An adapter turns the words of its tool into these types and turns the decision back into the format of its tool. A tool that only looks (reading, searching) is left out by the adapter and gets no decision. The core decides with the functions of `steps` and `edits`, which take these types.
+
+## Consequences
+
+- The format is **internal for now**: it is written down here, but there is no promise of versions or of compatibility. A public contract is revisited after E17 (the developer, 2026-12-22).
+- Until E16-T04 the reading of the JSON of Claude Code is still in `src/cli/hook`; it only moved from decisions to the types above.
+- The adapter contract and the registry (E16-T02), the mark of the agent (E16-T03, which rewrites decision record 0007) and the rule that a tool that cannot ask is blocked build on this record.
