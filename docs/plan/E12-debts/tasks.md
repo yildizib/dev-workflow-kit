@@ -31,7 +31,7 @@ Out of scope: the proof of the epic, the lock and the log of the run
 Documents: docs/commands.md (`epic verify`), docs/plan/debts.md
 
 ## T03 cancel-order
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#227 | branch: feature/E12-T03-cancel-order | pr: | depends: none
 Goal: `epic cancel --approved` deletes nothing on the remote before the record of the cancellation is there.
 - [ ] E12-T03-C1: With a remote, `devflow epic cancel --approved` pushes the `docs/` branch to it before it deletes any branch on the remote.
 - [ ] E12-T03-C2: When that push fails, no branch is deleted here or on the remote, the reason is named, and the report says what to do by hand.

@@ -126,7 +126,18 @@ pub fn cancel(dir: &Path, reason: Option<&str>) -> Answer {
         return Ok(Err(reason));
     }
     let closed = close_issues(&repository, &config, epic, &all, &about_text, reason)?;
-    let cleaned = clean_up(&repository, &branch, &tip, &leftovers);
+    // The record goes to the remote first: the epic branch is the only copy of the code besides
+    // that one, and nothing may be deleted before the record is safe.
+    let cleaned = match repository.remote()? {
+        None => clean_up(&repository, &branch, &tip, &leftovers),
+        Some(remote) => match repository.push_branch(&remote, &docs) {
+            Ok(()) => {
+                let said = format!("The branch {docs} is pushed to {remote}.\n");
+                said + &clean_up(&repository, &branch, &tip, &leftovers)
+            }
+            Err(error) => not_pushed(&docs, &remote, &error.to_string(), &branch, &leftovers),
+        },
+    };
     Ok(Ok(format!(
         "{shown}\nThe epic {} is cancelled. The record is the commit on the branch {docs}, which \
          starts at {WORK}: {PLAN}, {file} and {about}, with the reason in the change log.\n\
@@ -228,6 +239,24 @@ fn leftovers(
         }
     }
     Ok(found)
+}
+
+/// What to say when the record could not be pushed: nothing was deleted, and what to do by hand.
+fn not_pushed(
+    docs: &str,
+    remote: &str,
+    reason: &str,
+    branch: &str,
+    leftovers: &Leftovers,
+) -> String {
+    let mut names = vec![branch.to_owned()];
+    names.extend(leftovers.local.iter().cloned());
+    format!(
+        "The branch {docs} could not be pushed to {remote} ({reason}). Nothing was deleted, here \
+         or on {remote}: the epic branch is the only copy of its code besides {remote}.\n\
+         By hand: `git push {remote} {docs}`, then delete the branches that nobody needs: {}.\n",
+        names.join(", ")
+    )
 }
 
 /// Deletes the epic branch and the branches in `leftovers`, here and on the remote. Says what
