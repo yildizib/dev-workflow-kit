@@ -2,6 +2,7 @@
 //! 10). Every layer asks these functions, so they cannot decide differently. A command that
 //! cannot be taken apart is never allowed.
 
+use super::adapter::Protected;
 use super::agent::{Decision, Shell};
 use super::edits;
 use super::rights::{Right, Rights};
@@ -23,6 +24,8 @@ pub struct Context<'a> {
     pub pull_request_base: Option<&'a str>,
     /// Asked only for a step that needs a proof.
     pub proof: &'a dyn Fn() -> Proof,
+    /// The files that no hand and no redirection of the shell writes: the ones of every tool.
+    pub protected: &'a [Protected],
 }
 
 /// The branches that nothing is committed or pushed to directly.
@@ -64,6 +67,7 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
             branch: branch.as_deref(),
             pull_request_base: context.pull_request_base,
             proof: context.proof,
+            protected: context.protected,
         };
         let step = classify(segment, &here);
         answer = worse(answer, decide_step(&step, &here));
@@ -72,7 +76,7 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
         }
     }
     for target in &targets {
-        answer = worse(answer, edits::redirect(target));
+        answer = worse(answer, edits::redirect(target, context.protected));
     }
     answer
 }
@@ -679,6 +683,26 @@ fn other(program: &str, rest: &[&str]) -> Step {
 mod tests {
     use super::*;
 
+    /// The files of the tool that these tests are about (they come from its adapter in the
+    /// program; the core only gets the list).
+    const FILES_OF_A_TOOL: [Protected; 3] = [
+        Protected {
+            path: ".claude/settings.json",
+            what: "where the hooks of the agent are",
+            from_anywhere: true,
+        },
+        Protected {
+            path: ".claude/settings.local.json",
+            what: "where the hooks of the agent are",
+            from_anywhere: true,
+        },
+        Protected {
+            path: "CLAUDE.md",
+            what: "part of the kit",
+            from_anywhere: false,
+        },
+    ];
+
     fn rights(granted: &[&str]) -> Rights {
         let mut rights = Rights::default();
         for name in granted {
@@ -700,6 +724,7 @@ mod tests {
             branch,
             pull_request_base: None,
             proof: &proven,
+            protected: &FILES_OF_A_TOOL,
         };
         decide(&Shell { command }, &context)
     }
@@ -926,6 +951,7 @@ mod tests {
             branch: feature,
             pull_request_base: Some("main"),
             proof: &complete,
+            protected: &FILES_OF_A_TOOL,
         };
         assert!(
             matches!(decide(&Shell { command: "gh pr merge 4 --squash" }, &context), Decision::Ask(text) if text.contains("`main` and `gh-pages`"))
@@ -935,6 +961,7 @@ mod tests {
             branch: feature,
             pull_request_base: Some("develop"),
             proof: &complete,
+            protected: &FILES_OF_A_TOOL,
         };
         assert_eq!(
             decide(
@@ -1227,6 +1254,7 @@ mod tests {
             branch: Some("feature/E01-T01-x"),
             pull_request_base: None,
             proof: &proven,
+            protected: &FILES_OF_A_TOOL,
         };
         let shell = Shell {
             command: "git push --force",

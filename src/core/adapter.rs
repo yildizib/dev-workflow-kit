@@ -1,0 +1,216 @@
+//! What an agent tool has to tell devflow (decision record 0009). The core knows the tools only
+//! through this contract, so a tool that fills it is added without a change of a rule. No file,
+//! no process: whatever reads the environment or writes a file is the business of the adapter.
+
+use super::agent::Decision;
+
+/// What kind of tool a tool of the agent is, as its adapter sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Shell,
+    Edit,
+    /// A tool that starts another agent.
+    SubAgent,
+    /// A tool that only looks or organizes the work of the agent: devflow has no opinion.
+    Harmless,
+    /// A tool that the adapter does not know: it is asked.
+    Unknown,
+}
+
+/// A file that is written by devflow or by the tool itself, and never by the hand of the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Protected {
+    /// From the root of the project, with `/` between the folders.
+    pub path: &'static str,
+    /// What the file is, for the message: `where the hooks of the agent are`.
+    pub what: &'static str,
+    /// Whether the file is also protected where a path leads into the project from any depth
+    /// (an absolute path). A file that every project has at its root, such as a guide, is not.
+    pub from_anywhere: bool,
+}
+
+/// What an adapter gives to devflow.
+pub trait Adapter {
+    /// The name in `devflow setup <name>`.
+    fn name(&self) -> &'static str;
+
+    /// Whether the tool can ask the developer. A tool that cannot has every ask turned into a block.
+    fn can_ask(&self) -> bool;
+
+    /// The kind of a tool of the agent, by the name that the tool gives it.
+    fn kind_of(&self, tool: &str) -> Kind;
+
+    /// The files that the hand of the agent never changes.
+    fn protected_files(&self) -> &'static [Protected];
+
+    /// The guide that the tool reads, from the root of the project, when it has one of its own.
+    fn guide_file(&self) -> Option<&'static str>;
+
+    /// The file that holds the hooks of devflow, from the root of the project.
+    fn hooks_file(&self) -> &'static str;
+
+    /// The hooks file with the hooks of devflow as they should be; a second run gives the same
+    /// text. `file` is the text now, `None` when the file is not there. What is not understood
+    /// is refused and never overwritten.
+    fn add_hooks(&self, file: Option<&str>) -> Result<String, String>;
+
+    /// The hooks file without the hooks of devflow; whatever else it holds stays.
+    fn remove_hooks(&self, file: &str) -> Result<String, String>;
+}
+
+/// An ask for a tool that cannot ask is a block, with the reason, so nothing is let through
+/// that the developer was meant to decide.
+pub fn without_ask(decision: Decision, can_ask: bool) -> Decision {
+    match decision {
+        Decision::Ask(why) if !can_ask => Decision::Block(format!(
+            "{why} (This tool cannot ask the developer, so the step does not happen; the developer \
+             does it, or grants the right.)"
+        )),
+        other => other,
+    }
+}
+
+/// The protected files of every adapter together, each once: the hooks of one tool cannot be
+/// switched off from another.
+pub fn protected_files(adapters: &[&dyn Adapter]) -> Vec<Protected> {
+    let mut all: Vec<Protected> = Vec::new();
+    for adapter in adapters {
+        for file in adapter.protected_files() {
+            if !all.contains(file) {
+                all.push(*file);
+            }
+        }
+    }
+    all
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// An adapter for the tests: it fills the contract without being a tool.
+    pub struct Stand {
+        pub name: &'static str,
+        pub can_ask: bool,
+        pub files: &'static [Protected],
+    }
+
+    impl Adapter for Stand {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+        fn can_ask(&self) -> bool {
+            self.can_ask
+        }
+        fn kind_of(&self, tool: &str) -> Kind {
+            match tool {
+                "run" => Kind::Shell,
+                "write" => Kind::Edit,
+                "spawn" => Kind::SubAgent,
+                "look" => Kind::Harmless,
+                _ => Kind::Unknown,
+            }
+        }
+        fn protected_files(&self) -> &'static [Protected] {
+            self.files
+        }
+        fn guide_file(&self) -> Option<&'static str> {
+            None
+        }
+        fn hooks_file(&self) -> &'static str {
+            ".stand/hooks.json"
+        }
+        fn add_hooks(&self, file: Option<&str>) -> Result<String, String> {
+            Ok(file.unwrap_or_default().to_owned())
+        }
+        fn remove_hooks(&self, file: &str) -> Result<String, String> {
+            Ok(file.to_owned())
+        }
+    }
+
+    const HOOKS_OF_A: Protected = Protected {
+        path: ".a/hooks.json",
+        what: "where the hooks of the agent are",
+        from_anywhere: true,
+    };
+    const GUIDE_OF_A: Protected = Protected {
+        path: "A.md",
+        what: "part of the kit",
+        from_anywhere: false,
+    };
+    const HOOKS_OF_B: Protected = Protected {
+        path: ".b/hooks.json",
+        what: "where the hooks of the agent are",
+        from_anywhere: true,
+    };
+    static FILES_OF_A: [Protected; 2] = [HOOKS_OF_A, GUIDE_OF_A];
+    static FILES_OF_B: [Protected; 2] = [HOOKS_OF_B, GUIDE_OF_A];
+
+    pub fn stand(name: &'static str, can_ask: bool) -> Stand {
+        let files: &'static [Protected] = if name == "b" {
+            &FILES_OF_B
+        } else {
+            &FILES_OF_A
+        };
+        Stand {
+            name,
+            can_ask,
+            files,
+        }
+    }
+
+    #[test]
+    fn e16_t02_c1_the_contract_gives_what_the_core_needs_to_know_of_a_tool() {
+        let tool = stand("a", true);
+        assert_eq!(tool.name(), "a");
+        assert!(tool.can_ask());
+        assert_eq!(tool.kind_of("run"), Kind::Shell);
+        assert_eq!(tool.kind_of("write"), Kind::Edit);
+        assert_eq!(tool.kind_of("spawn"), Kind::SubAgent);
+        assert_eq!(tool.kind_of("look"), Kind::Harmless);
+        assert_eq!(tool.kind_of("something"), Kind::Unknown);
+        assert_eq!(tool.protected_files(), &FILES_OF_A);
+        assert_eq!(tool.guide_file(), None);
+        assert_eq!(tool.hooks_file(), ".stand/hooks.json");
+        assert_eq!(tool.add_hooks(Some("x")), Ok("x".to_owned()));
+        assert_eq!(tool.remove_hooks("x"), Ok("x".to_owned()));
+    }
+
+    #[test]
+    fn e16_t02_c3_an_ask_is_a_block_with_the_reason_when_the_tool_cannot_ask() {
+        let tool = stand("a", false);
+        let asked = Decision::Ask("the rights could not be read".to_owned());
+        let Decision::Block(why) = without_ask(asked, tool.can_ask()) else {
+            unreachable!("an ask of a tool that cannot ask is a block");
+        };
+        assert!(why.starts_with("the rights could not be read"), "{why}");
+        assert!(why.contains("cannot ask"), "{why}");
+    }
+
+    #[test]
+    fn e16_t02_c3_a_tool_that_can_ask_keeps_its_ask_and_the_other_answers_stay() {
+        let asked = Decision::Ask("why".to_owned());
+        assert_eq!(without_ask(asked.clone(), true), asked);
+        for kept in [Decision::Allow, Decision::Block("no".to_owned())] {
+            assert_eq!(without_ask(kept.clone(), false), kept);
+        }
+    }
+
+    #[test]
+    fn e16_t02_c4_the_protected_files_are_the_union_of_every_adapter_each_once() {
+        let (a, b) = (stand("a", true), stand("b", true));
+        let all = protected_files(&[&a, &b]);
+        let paths: Vec<&str> = all.iter().map(|file| file.path).collect();
+        assert_eq!(paths, [".a/hooks.json", "A.md", ".b/hooks.json"]);
+    }
+
+    #[test]
+    fn e16_t02_c4_one_tool_cannot_switch_off_the_hooks_of_another() {
+        let (a, b) = (stand("a", true), stand("b", true));
+        let only_b = protected_files(&[&b]);
+        assert!(!only_b.iter().any(|file| file.path == ".a/hooks.json"));
+        let both = protected_files(&[&a, &b]);
+        assert!(both.iter().any(|file| file.path == ".a/hooks.json"));
+        assert!(both.iter().any(|file| file.path == ".b/hooks.json"));
+    }
+}
