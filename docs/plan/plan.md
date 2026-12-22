@@ -74,7 +74,7 @@ Must have:
 - a release carries the compiled program, and git never does
 
 ### E12 debts
-status: planned | depends: E11
+status: in_progress | depends: E11
 Goal: The three shortcuts that E11 left in `docs/plan/debts.md` are paid, before the release commands rely on the same GitHub steps.
 Out of scope: new commands, the release commands (E09)
 Notes: Tasks: T01 `sync push` closes the GitHub issues of the tasks that the plan says are completed, also when it has just opened them; T02 `epic verify` records the code it ran on, and `status` says whether its result is for the code of now; T03 `epic cancel` pushes the `docs/` branch before it deletes the epic branch on the remote, and keeps that branch when the push fails. Each task removes its debt from `docs/plan/debts.md`.
