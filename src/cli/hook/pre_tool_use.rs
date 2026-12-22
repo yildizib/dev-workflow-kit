@@ -7,57 +7,36 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use crate::adapters::git::Repository;
-use crate::adapters::{github, project_files};
+use crate::adapters::{agents, github, project_files};
 use crate::cli::rights;
+use crate::core::adapter::{self, Adapter, Kind, Protected};
 use crate::core::agent::{self, Decision, Edit, Shell, Tool};
 use crate::core::edits;
 use crate::core::steps::{self, Context, Proof};
 use crate::core::tasks as task_rules;
 use crate::formats::json::{self, Json};
 
-/// Tools that only look, or only organize the work of the agent.
-const READING: [&str; 19] = [
-    "Read",
-    "Glob",
-    "Grep",
-    "LS",
-    "NotebookRead",
-    "TodoWrite",
-    "TodoRead",
-    "WebSearch",
-    "WebFetch",
-    "BashOutput",
-    "KillShell",
-    "KillBash",
-    "ExitPlanMode",
-    "AskUserQuestion",
-    "Skill",
-    "SlashCommand",
-    "TaskOutput",
-    "ToolSearch",
-    "EnterPlanMode",
-];
-
-/// Tools that change a file; `hook-edit` decides them.
-const EDITING: [&str; 4] = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-
-/// Tools that start another agent: there is one agent.
-const SUB_AGENTS: [&str; 2] = ["Task", "Agent"];
-
 /// The answer for the event in `input`. An empty text means that devflow has no opinion, and
 /// Claude Code goes its own way.
 pub fn pre_tool_use(dir: &Path, input: &str) -> String {
-    match decide(dir, input) {
-        Some(decision) => answer(&decision),
+    let adapter = match agents::find(TOOL) {
+        Ok(adapter) => adapter,
+        Err(why) => return answer(&Decision::Ask(why)),
+    };
+    match decide(adapter, dir, input) {
+        Some(decision) => answer(&adapter::without_ask(decision, adapter.can_ask())),
         None => String::new(),
     }
 }
+
+/// The agent tool whose events this hook reads, until every hook is found through the registry.
+const TOOL: &str = "claude";
 
 fn ask(why: &str) -> Option<Decision> {
     Some(Decision::Ask(why.to_owned()))
 }
 
-fn decide(dir: &Path, input: &str) -> Option<Decision> {
+fn decide(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<Decision> {
     let event = match json::read(input) {
         Ok(event) => event,
         Err(why) => {
@@ -73,7 +52,8 @@ fn decide(dir: &Path, input: &str) -> Option<Decision> {
     let Some(tool) = text("tool_name") else {
         return ask("the event names no tool, so nothing is allowed.");
     };
-    if SUB_AGENTS.contains(&tool) {
+    let kind = adapter.kind_of(tool);
+    if kind == Kind::SubAgent {
         return agent::decide_without_shell_or_edit(&Tool::SubAgent);
     }
     let (Some(session), Some(model)) = (text("session_id"), text("model")) else {
@@ -96,7 +76,7 @@ fn decide(dir: &Path, input: &str) -> Option<Decision> {
             "the model could not be written down ({why}), so nothing is allowed."
         ));
     }
-    if EDITING.contains(&tool) {
+    if kind == Kind::Edit {
         let (file, old, new) = match read_edit(&repository, tool, event.get("tool_input")) {
             Ok(Some(edit)) => edit,
             Ok(None) => return None,
@@ -108,10 +88,10 @@ fn decide(dir: &Path, input: &str) -> Option<Decision> {
         };
         return judge(&repository, &Tool::Edit(edit), old.as_deref());
     }
-    if READING.contains(&tool) {
+    if kind == Kind::Harmless {
         return None;
     }
-    if tool != "Bash" {
+    if kind != Kind::Shell {
         return judge(&repository, &Tool::Other(tool), None);
     }
     let command = event
@@ -127,9 +107,10 @@ fn decide(dir: &Path, input: &str) -> Option<Decision> {
 /// What the core decides for the kind of tool; `old` is the file as it is now, for an edit.
 /// `None` means that devflow has no opinion and the tool of the agent goes its own way.
 fn judge(repository: &Repository, tool: &Tool<'_>, old: Option<&str>) -> Option<Decision> {
+    let protected = agents::protected_files();
     match tool {
-        Tool::Shell(shell) => Some(for_command(repository, shell)),
-        Tool::Edit(edit) => match edits::decide(edit, old) {
+        Tool::Shell(shell) => Some(for_command(repository, shell, &protected)),
+        Tool::Edit(edit) => match edits::decide(edit, old, &protected) {
             Decision::Allow => None,
             other => Some(other),
         },
@@ -155,7 +136,7 @@ fn remember_model(repository: &Repository, session: &str, model: &str) -> Result
     project_files::put(&folder, &file, &format!("{model}\n")).map_err(|error| error.to_string())
 }
 
-fn for_command(repository: &Repository, shell: &Shell<'_>) -> Decision {
+fn for_command(repository: &Repository, shell: &Shell<'_>, protected: &[Protected]) -> Decision {
     let rights = match rights::granted(repository) {
         Ok(rights) => rights,
         Err(error) => {
@@ -171,6 +152,7 @@ fn for_command(repository: &Repository, shell: &Shell<'_>) -> Decision {
         branch: repository.branch.as_deref(),
         pull_request_base: base.as_deref(),
         proof: &proof,
+        protected,
     };
     steps::decide(shell, &context)
 }
