@@ -119,7 +119,11 @@ A close that stops after step 2 leaves an epic that says `completed` without its
 
 Without arguments it shows what the open epic made: merged tasks, open tasks, its branches and its issues. It changes nothing. When work is merged already, it says so: if that work should stay, do not cancel; cancel the remaining tasks with `epic update --cancel <task ID>` and close the epic normally with the smaller scope.
 
-`--approved "<reason>"` records the developer's decision, on the epic branch: the open tasks and the epic become `cancelled`, and the reason goes into the change log of `epic.md`. Merged tasks keep their status. With GitHub connected the open issues are closed as not planned. Commit the plan folder and `plan.md`; the epic branch itself is never merged, so the record of why reaches `develop` through a `docs/` branch. Delete the branches nobody needs.
+`--approved "<reason>"` records the developer's decision. It needs the epic branch checked out, everything committed, and a branch `develop`. The open tasks and the epic become `cancelled`, and the reason goes into the change log of `epic.md`. Merged tasks keep their status.
+
+1. A branch `docs/<epic ID>-cancelled` is made from `develop`, and one commit on it holds the plan folder (`epic.md`, `tasks.md`) and the change of `plan.md`. The epic branch itself is never merged, so this branch is how the record of why reaches `develop`: push it and open a pull request. A commit that the hooks stop leaves everything as it was, and the same command goes on after what they say is done. A `docs/` branch with that name already is not overwritten.
+2. With GitHub connected the open issues are closed as not planned.
+3. Only then are branches deleted, here and on the remote: the epic branch, and the branch of a task of the epic when the epic branch holds all its commits. A task branch with commits that the epic branch does not have is kept and named. The last commit of the epic branch is printed, with the `git branch` command that brings it back. A branch that cannot be deleted is kept and named; the cancellation is recorded by then.
 
 ## Task
 
