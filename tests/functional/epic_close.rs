@@ -32,7 +32,7 @@ fn accept(dir: &TempDir) -> io::Result<()> {
 
 /// The three steps before the close, each committed.
 fn proven(dir: &TempDir) -> io::Result<()> {
-    let (code, text) = run(dir, &["epic", "verify"])?;
+    let (code, text) = crate::epic_verify::verified(dir)?;
     assert_eq!(code, Some(0), "{text}");
     let (code, text) = run(dir, &["epic", "review", "clean"])?;
     assert_eq!(code, Some(0), "{text}");
@@ -79,7 +79,7 @@ fn e08_t04_c1_the_epic_closes_only_for_the_code_that_was_reviewed_verified_and_a
         text.contains("`devflow epic review`, `devflow epic verify`, `devflow epic accept`"),
         "{text}"
     );
-    run(&dir, &["epic", "verify"]).unwrap();
+    crate::epic_verify::verified(&dir).unwrap();
     run(&dir, &["epic", "review", "clean"]).unwrap();
     dir.commit_all().unwrap();
     let (code, text) = close(&dir).unwrap();

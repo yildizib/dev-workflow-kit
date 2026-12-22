@@ -3,14 +3,16 @@
 
 use std::path::Path;
 
-use crate::adapters::git::Repository;
+use crate::adapters::git::{GitError, Repository};
+use crate::adapters::written_files::WrittenFiles;
 use crate::adapters::{github, project_files};
 use crate::cli::documents::{Answer, DocumentError, today};
-use crate::core::kit::PLAN;
+use crate::core::kit::{PLAN, WORK};
 use crate::core::{cycle, epic as rules};
+use crate::formats::config::Config;
 use crate::formats::document;
 use crate::formats::epic as epic_file;
-use crate::formats::plan::Epic;
+use crate::formats::plan::{self, Epic};
 use crate::formats::status_line::with_value;
 use crate::formats::tasks::{self, Task};
 use crate::formats::terms::Status;
@@ -59,13 +61,46 @@ pub fn cancel(dir: &Path, reason: Option<&str>) -> Answer {
             Err(refused) => return Ok(Err(format!("{refused}."))),
         };
     }
-    let plan_text = project_files::text(root, PLAN)?.unwrap_or_default();
-    let Some(plan_text) = with_value(&plan_text, epic.line + 1, "status", "cancelled") else {
+    if !repository.is_clean()? {
+        return Ok(Err(
+            "there are changes that are not committed. Commit or put them away, then cancel the \
+             epic."
+                .to_owned(),
+        ));
+    }
+    let Some(develop) = repository.commit_of(&format!("refs/heads/{WORK}"))? else {
         return Ok(Err(format!(
-            "the status of {} is not where {PLAN} says it is.",
+            "there is no branch {WORK} to carry the record of the cancellation to."
+        )));
+    };
+    let Some(tip) = repository.commit_of("HEAD")? else {
+        return Ok(Err("there is no commit yet.".to_owned()));
+    };
+    let docs = format!("docs/{}-cancelled", epic.id);
+    if repository
+        .commit_of(&format!("refs/heads/{docs}"))?
+        .is_some()
+    {
+        return Ok(Err(format!(
+            "the branch {docs} exists already. Look at it; delete it when nobody needs it, then \
+             run the same command again."
+        )));
+    }
+    // The record goes into the plan of `develop`, which knows the epic as planned.
+    let on_develop = repository.file_in(&develop, PLAN)?.unwrap_or_default();
+    let plan_on_develop =
+        plan::read(PLAN, &on_develop).map_err(project_files::FileError::Refused)?;
+    let Some(plan_text) = rules::find(&plan_on_develop, epic.id)
+        .and_then(|known| with_value(&on_develop, known.line + 1, "status", "cancelled"))
+    else {
+        return Ok(Err(format!(
+            "{PLAN} on {WORK} does not say where the status of {} is.",
             epic.id
         )));
     };
+    let leftovers = leftovers(&repository, epic, &branch, &tip)?;
+    // Read here: the configuration may be a file of the epic branch only.
+    let config = project_files::config(root)?.unwrap_or_default();
     let date = today(root)?;
     let mut about_text = about_text;
     if !open.is_empty() {
@@ -76,18 +111,168 @@ pub fn cancel(dir: &Path, reason: Option<&str>) -> Answer {
     let point = format!("{date}: the epic {} is cancelled: {reason}", epic.id);
     about_text = document::with_point(&about_text, LOG, &point);
 
-    project_files::change(root, &file, &changed)?;
-    project_files::change(root, PLAN, &plan_text)?;
-    project_files::change(root, &about, &about_text)?;
-    let closed = close_issues(&repository, epic, &all, &about_text, reason)?;
+    let plan_file = PLAN.to_owned();
+    let record = Record {
+        docs: &docs,
+        develop: &develop,
+        message: format!("{}: Cancel the epic", epic.id),
+        files: [
+            (&file, &changed),
+            (&about, &about_text),
+            (&plan_file, &plan_text),
+        ],
+    };
+    if let Err(reason) = carry(&repository, &branch, &record)? {
+        return Ok(Err(reason));
+    }
+    let closed = close_issues(&repository, &config, epic, &all, &about_text, reason)?;
+    let cleaned = clean_up(&repository, &branch, &tip, &leftovers);
     Ok(Ok(format!(
-        "{shown}\nThe epic {} is cancelled in {PLAN} and its open tasks in {file}, with the \
-         reason in the change log of {about}.\n{closed}\nNext step: commit {} and {PLAN}. The epic \
-         branch is never merged: the plan folder with the reason reaches `develop` by a `docs/` \
-         branch, so that the record of why stays. Delete the branches that nobody needs.\n",
+        "{shown}\nThe epic {} is cancelled. The record is the commit on the branch {docs}, which \
+         starts at {WORK}: {PLAN}, {file} and {about}, with the reason in the change log.\n\
+         {closed}{cleaned}\nNext step: push {docs} and open a pull request into {WORK}, so that \
+         the record of why stays.\n",
         epic.id,
-        project_files::epic_folder(epic),
     )))
+}
+
+/// What goes on the branch that carries the cancellation to `develop`. A file is given with its
+/// whole text.
+struct Record<'a> {
+    docs: &'a str,
+    develop: &'a str,
+    message: String,
+    files: [(&'a String, &'a String); 3],
+}
+
+/// Makes the `docs/` branch from `develop` and commits the record there. When a step fails, the
+/// branches, the checked out branch and the files are as before; the inner error says why.
+fn carry(
+    repository: &Repository,
+    before: &str,
+    record: &Record,
+) -> Result<Result<(), String>, DocumentError> {
+    let root = &repository.root;
+    repository.start_branch(record.docs, record.develop)?;
+    let mut written = WrittenFiles::default();
+    let mut write = || -> Result<(), project_files::FileError> {
+        for (file, text) in record.files {
+            let result = match project_files::exists(root, file)? {
+                true => written.change(root, file, text),
+                false => written.write(root, file, text),
+            };
+            result.map_err(|error| project_files::FileError::NotWritten {
+                file: file.clone(),
+                error,
+            })?;
+        }
+        Ok(())
+    };
+    let files: Vec<&str> = record.files.iter().map(|(file, _)| file.as_str()).collect();
+    let made = match write() {
+        Ok(()) => repository
+            .commit(&files, &record.message)
+            .map_err(Into::into),
+        Err(error) => Err(DocumentError::from(error)),
+    };
+    let Err(error) = made else {
+        return Ok(Ok(()));
+    };
+    // The first error is the one to report.
+    written.undo();
+    let _ = repository.go_back(before, &[record.docs.to_owned()]);
+    match error {
+        DocumentError::Git(GitError::Failed { reason, .. }) => Ok(Err(format!(
+            "the commit on {} was stopped:\n\n{reason}\n\nNothing was changed. Do what it says, \
+             then run the same command again.",
+            record.docs
+        ))),
+        other => Err(other),
+    }
+}
+
+/// The branches of the epic that nobody needs now, and the ones that are kept.
+#[derive(Default)]
+struct Leftovers {
+    local: Vec<String>,
+    /// The remote, the branch and the commit that was looked at.
+    remote: Vec<(String, String, String)>,
+    kept: Vec<String>,
+}
+
+/// The branches of the tasks of `epic` that the epic branch `tip` holds. A branch with commits
+/// that are not in it is kept, whatever the task came to.
+fn leftovers(
+    repository: &Repository,
+    epic: &Epic,
+    branch: &str,
+    tip: &str,
+) -> Result<Leftovers, DocumentError> {
+    let mut found = Leftovers::default();
+    let remote = repository.remote()?;
+    let not_merged = "it has commits that the epic branch does not have. Look at them; when \
+                      nobody needs them, delete the branch yourself";
+    for name in repository.branches(&format!("feature/{}-", epic.id))? {
+        if let Some(commit) = repository.commit_of(&format!("refs/heads/{name}"))? {
+            match repository.is_merged(&commit, branch, tip)? {
+                true => found.local.push(name.clone()),
+                false => found.kept.push(format!("{name}: {not_merged}")),
+            }
+        }
+        let Some(remote) = &remote else { continue };
+        if let Some(commit) = repository.commit_of(&format!("refs/remotes/{remote}/{name}"))? {
+            match repository.is_merged(&commit, branch, tip)? {
+                true => found.remote.push((remote.clone(), name.clone(), commit)),
+                false => found.kept.push(format!("{name} on {remote}: {not_merged}")),
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Deletes the epic branch and the branches in `leftovers`, here and on the remote. Says what
+/// came of it; the record is committed, so nothing here is a refusal.
+fn clean_up(repository: &Repository, branch: &str, tip: &str, leftovers: &Leftovers) -> String {
+    let mut report = String::new();
+    let mut local = vec![branch];
+    local.extend(leftovers.local.iter().map(String::as_str));
+    for name in local {
+        match repository.delete_branch(name) {
+            Ok(()) => report += &format!("The branch {name} is deleted.\n"),
+            Err(error) => report += &format!("The branch {name} was kept ({error}).\n"),
+        }
+    }
+    let mut remote = leftovers.remote.clone();
+    if let Ok(Some(name)) = repository.remote()
+        && let Ok(Some(commit)) = repository.remote_commit(&name, branch)
+    {
+        remote.push((name, branch.to_owned(), commit));
+    }
+    for (name, branch, commit) in remote {
+        let result = match repository.remote_commit(&name, &branch) {
+            Ok(None) => repository.forget_remote_branch(&name, &branch),
+            Ok(Some(now)) if now == commit => {
+                repository.delete_remote_branch(&name, &branch, &commit)
+            }
+            Ok(Some(_)) => {
+                report += &format!("The branch {branch} on {name} changed and was kept.\n");
+                continue;
+            }
+            Err(error) => Err(error),
+        };
+        match result {
+            Ok(()) => report += &format!("The branch {branch} on {name} is deleted.\n"),
+            Err(error) => report += &format!("The branch {branch} on {name} was kept ({error}).\n"),
+        }
+    }
+    for kept in &leftovers.kept {
+        report += &format!("Kept: {kept}.\n");
+    }
+    report += &format!(
+        "The last commit of the epic branch was {tip:.7}; `git branch {branch} {tip:.7}` brings \
+         it back.\n"
+    );
+    report
 }
 
 /// What exists: merged tasks, open tasks, branches and issues.
@@ -148,13 +333,13 @@ fn shown(
 /// Says what came of it; the cancellation is written, so nothing here is a refusal.
 fn close_issues(
     repository: &Repository,
+    config: &Config,
     epic: &Epic,
     all: &[Task],
     about_text: &str,
     reason: &str,
 ) -> Result<String, DocumentError> {
-    let config = project_files::config(&repository.root)?.unwrap_or_default();
-    if !github::connection(repository, &config)?.is_connected() {
+    if !github::connection(repository, config)?.is_connected() {
         return Ok(
             "Its issues stay open here; `devflow sync push` does not close them, so close \
                    them on GitHub yourself.\n"

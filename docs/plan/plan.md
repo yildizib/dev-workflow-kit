@@ -62,7 +62,7 @@ Out of scope: releases
 Notes: Commands: `epic review`, `verify`, `accept`, `close`, `cancel`.
 
 ### E11 hardening
-status: planned | depends: E08
+status: completed | depends: E08
 Goal: The GitHub write commands are proven against a real GitHub, the debts of E08 are paid, and the commands are tested on macOS and Linux.
 Out of scope: releases, new commands
 Notes: Runs before the release 0.1.0 is cut by hand. Tasks: T01 try `epic close`, `epic cancel` and the `gh` write commands against a throwaway private repository; T02 `epic cancel` makes the docs branch that carries the plan folder to `develop` and deletes the branches; T03 `epic verify` runs in the background; T04 command tests on macOS in an isolated tmux session and on Linux in Docker; T05 switch on `trackers: github` for this project, only after T01 is green. Pays the three debts of E08 in `docs/plan/debts.md`.

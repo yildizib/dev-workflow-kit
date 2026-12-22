@@ -100,6 +100,8 @@ The medium QA. Runs every configured check, the slow ones too, on a frozen copy 
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
+**It runs in the background.** The command looks at the epic, starts a copy of devflow apart from the terminal and returns at once; closing the terminal does not end the run. What the run writes is in `.git/devflow/epic-verify.log`. `devflow status` says that the checks go on, and when they are done it says whether the epic is verified. A second `epic verify` while one runs is refused. A run that was killed, or lost with the computer, writes no proof: `devflow status` says it stopped half way, and the next `epic verify` starts anew. The proof file is written only when the run reaches its end.
+
 ### `devflow epic accept` (developer)
 
 Shows the demo, asks each `[manual]` criterion that is still open, then asks whether the epic is accepted; only `yes` counts. Refuses an epic without a proof for this code, with a proof that is not green, or without a review for this code. The acceptance is written into the proof for the fingerprint; `epic verify` writes the proof anew and so takes it away when the code changed.
@@ -119,7 +121,11 @@ A close that stops after step 2 leaves an epic that says `completed` without its
 
 Without arguments it shows what the open epic made: merged tasks, open tasks, its branches and its issues. It changes nothing. When work is merged already, it says so: if that work should stay, do not cancel; cancel the remaining tasks with `epic update --cancel <task ID>` and close the epic normally with the smaller scope.
 
-`--approved "<reason>"` records the developer's decision, on the epic branch: the open tasks and the epic become `cancelled`, and the reason goes into the change log of `epic.md`. Merged tasks keep their status. With GitHub connected the open issues are closed as not planned. Commit the plan folder and `plan.md`; the epic branch itself is never merged, so the record of why reaches `develop` through a `docs/` branch. Delete the branches nobody needs.
+`--approved "<reason>"` records the developer's decision. It needs the epic branch checked out, everything committed, and a branch `develop`. The open tasks and the epic become `cancelled`, and the reason goes into the change log of `epic.md`. Merged tasks keep their status.
+
+1. A branch `docs/<epic ID>-cancelled` is made from `develop`, and one commit on it holds the plan folder (`epic.md`, `tasks.md`) and the change of `plan.md`. The epic branch itself is never merged, so this branch is how the record of why reaches `develop`: push it and open a pull request. A commit that the hooks stop leaves everything as it was, and the same command goes on after what they say is done. A `docs/` branch with that name already is not overwritten.
+2. With GitHub connected the open issues are closed as not planned.
+3. Only then are branches deleted, here and on the remote: the epic branch, and the branch of a task of the epic when the epic branch holds all its commits. A task branch with commits that the epic branch does not have is kept and named. The last commit of the epic branch is printed, with the `git branch` command that brings it back. A branch that cannot be deleted is kept and named; the cancellation is recorded by then.
 
 ## Task
 
@@ -154,6 +160,12 @@ Names what comes next: the open task, the cleanup, the first task that waits for
 ## GitHub
 
 A project is carried to GitHub only when `.devflow/config.yml` has `trackers: github`. devflow starts `gh` with an argument list, keeps no token and sends nothing itself. The local files stay the source.
+
+### `scripts/github-proof.sh <owner/repo>`
+
+Tries the `gh` write commands of devflow against a real GitHub, with the same arguments as `src/adapters/github.rs`: a pull request merged with `--squash` (one parent, as `task finish`) and with `--merge` (two parents, as `epic close`), an issue closed, and an issue closed as not planned (as `epic cancel`). It checks what GitHub did after each step and stops at the first difference.
+
+Use a private repository made for it, and delete it afterwards (`gh repo delete <owner/repo> --yes`). The script refuses a repository that is not private, one that cannot be read, and any repository this project pushes to.
 
 ### `devflow sync status`
 
