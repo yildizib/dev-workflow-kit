@@ -1,0 +1,64 @@
+# E09 release: tasks
+
+<!-- One part like this for each task. A task takes about a day at most. A criterion that only a
+functional or screen test of the whole epic can prove is written E09-T01-C2 [epic]: ..., and one
+that no test can prove E09-T01-C3 [manual]: ...
+
+    ## T01 name
+    status: planned | issue: | branch: | pr: | depends: none
+    Goal: what is there when the task is done
+    - [ ] E09-T01-C1: what is true then
+    Out of scope: what is left out
+    Documents: what the task changes in them, or none
+-->
+## T01 check-and-start
+status: planned | issue: | branch: | pr: | depends: none
+Goal: A release can be checked for readiness and cut from `develop`.
+- [ ] E09-T01-C1: `devflow release check` lists every epic of the release that is not closed and merged into `develop`, and every must-have of the release that no closed epic covers; it exits 0 only when none is left.
+- [ ] E09-T01-C2: `devflow release start <version>` cuts `release/<version>` from `develop` when the check is clean, and refuses a version that is not higher than the last tag, a version that is not well formed, or a release that is not ready.
+Out of scope: the notes, the QA, the tag
+Documents: docs/commands.md (`release`)
+## T02 release-notes
+status: planned | issue: | branch: | pr: | depends: T01
+Goal: The release notes are made from the closed epics and committed on the release branch.
+- [ ] E09-T02-C1: `devflow release start` writes the notes of the release from the goal and the criteria of each closed epic, and commits them on the release branch with a message that names the version.
+- [ ] E09-T02-C2: The release branch accepts no other direct commit than the one that devflow writes; a hook refuses any other.
+Out of scope: the version file of the project (it belongs to the project)
+Documents: docs/commands.md (`release`)
+## T03 release-verify
+status: planned | issue: | branch: | pr: | depends: T02
+Goal: The full QA runs on the release branch and leaves a proof for its fingerprint.
+- [ ] E09-T03-C1: `devflow release verify` runs every check of the project, narrowed to nothing, on the release branch, and writes a proof for the fingerprint of that code.
+- [ ] E09-T03-C2: The secret scan of the same run covers the whole history of the release branch, not only the changes.
+- [ ] E09-T03-C3: A failed check names itself, and the proof says that the QA is not green.
+Out of scope: the fix epic for the findings (E13)
+Documents: docs/commands.md (`release`)
+## T04 packages
+status: planned | issue: | branch: | pr: | depends: T01
+Goal: The packages of a release are built from the tag in a clean copy, with their checksums.
+- [ ] E09-T04-C1: The packages for macOS on Apple Silicon and Linux x64 are described under `package:` in `.devflow/config.yml`, and `devflow setup check` reports a description that is missing or not understood.
+- [ ] E09-T04-C2: A package is built from the tag in a clean copy, holds only compiled files and no source, and has a checksum file; nothing of it is committed to git.
+Out of scope: publishing the packages (T05)
+Documents: docs/commands.md (`release`), .devflow/config.yml
+## T05 ship
+status: planned | issue: | branch: | pr: | depends: T03, T04
+Goal: A verified release reaches `main`, is tagged and is published with its notes and packages.
+- [ ] E09-T05-C1: `devflow release ship` refuses without a green full QA for exactly this fingerprint, and without the answer of the developer in a terminal of their own.
+- [ ] E09-T05-C2: `ship` opens the pull request from the release branch into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit, and publishes the release with its notes and its packages.
+Out of scope: pages, the way back into `develop`
+Documents: docs/commands.md (`release`)
+## T06 finish
+status: planned | issue: | branch: | pr: | depends: T05
+Goal: The release comes back into `develop` and its branch is gone.
+- [ ] E09-T06-C1: `devflow release finish` opens the pull request from the release branch back into `develop` and merges it with a merge commit after the checks of a task ran on the merged result.
+- [ ] E09-T06-C2: The release branch is deleted locally and on the remote only after that merge, the tag stays, and a release is not called finished before it.
+Out of scope: hotfix and release fix (E13)
+Documents: docs/commands.md (`release`), docs/devflow-product-plan.md (6.10, if it differs)
+## T07 macos-cleanup-test
+status: planned | issue: | branch: | pr: | depends: none
+Goal: The test of the cleanup of `scripts/test-macos.sh` proves the script itself, not a helper of the test.
+- [ ] E09-T07-C1: A test runs `scripts/test-macos.sh` with a stand-in of `tmux` that leaves its socket file as the real one does, and fails when the script does not remove that file, whether its checks passed or failed.
+- [ ] E09-T07-C2: The same test, run with the cleanup line of the script taken out, fails.
+Out of scope: `scripts/test-linux.sh`
+Documents: none
+
