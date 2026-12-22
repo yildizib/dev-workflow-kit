@@ -100,6 +100,8 @@ The medium QA. Runs every configured check, the slow ones too, on a frozen copy 
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
+**It runs in the background.** The command looks at the epic, starts a copy of devflow apart from the terminal and returns at once; closing the terminal does not end the run. What the run writes is in `.git/devflow/epic-verify.log`. `devflow status` says that the checks go on, and when they are done it says whether the epic is verified. A second `epic verify` while one runs is refused. A run that was killed, or lost with the computer, writes no proof: `devflow status` says it stopped half way, and the next `epic verify` starts anew. The proof file is written only when the run reaches its end.
+
 ### `devflow epic accept` (developer)
 
 Shows the demo, asks each `[manual]` criterion that is still open, then asks whether the epic is accepted; only `yes` counts. Refuses an epic without a proof for this code, with a proof that is not green, or without a review for this code. The acceptance is written into the proof for the fingerprint; `epic verify` writes the proof anew and so takes it away when the code changed.

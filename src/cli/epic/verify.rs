@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::Path;
 
 use super::review::{self, ready};
+use crate::adapters::background::{Slot, Standing};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::{DocumentError, today};
@@ -18,9 +19,9 @@ use crate::formats::tasks::{Criterion, ProofKind, Task};
 use crate::formats::terms::Status;
 use crate::formats::test_results::TestResult;
 
+/// Starts the medium QA in the background. The copy of devflow that is the run does the checks.
 pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {
     let repository = Repository::find(dir)?;
-    let root = &repository.root;
     let on = match ready(&repository)? {
         Ok(on) => on,
         Err(reason) => return Ok(Err(reason)),
@@ -39,7 +40,122 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let Some(commit) = repository.commit_of("HEAD")? else {
         return Ok(Err("there is no commit yet.".to_owned()));
     };
-    let (folder, is_new) = repository.copy_in("epic", &repository.content(&commit)?)?;
+    let slot = slot(&repository)?;
+    if !slot.is_run() {
+        return start(&repository, &slot, &on, &code, out);
+    }
+    let held = slot.hold()?;
+    let result = work(&repository, &on, &code, &commit, out);
+    let (exit, summary) = match &result {
+        Ok(Ok((Exit::Passed, summary))) => ("passed", summary.clone()),
+        Ok(Ok((_, summary))) => ("refused", summary.clone()),
+        Ok(Err(reason)) => ("stopped", reason.clone()),
+        Err(error) => ("stopped", error.to_string()),
+    };
+    slot.end(held, exit, &summary)?;
+    result.map(|answer| answer.map(|(exit, _)| exit))
+}
+
+/// Where the background run of the verify leaves its lock, its log and its result.
+pub fn slot(repository: &Repository) -> Result<Slot, DocumentError> {
+    let folder = repository.own_folder()?.join("devflow");
+    Ok(Slot::new(&folder, "epic-verify", "DEVFLOW_EPIC_VERIFY_RUN"))
+}
+
+/// Starts the checks as a copy of devflow in the background and returns at once.
+fn start(
+    repository: &Repository,
+    slot: &Slot,
+    on: &OnEpic,
+    code: &str,
+    out: &mut dyn Write,
+) -> Result<Result<Exit, String>, DocumentError> {
+    let replaced = match slot.begin()? {
+        Ok(replaced) => replaced,
+        Err(seconds) => {
+            return Ok(Err(format!(
+                "a run of `devflow epic verify` has gone on for {}. `devflow status` says when it \
+                 is done; what it writes is in {}.",
+                elapsed(seconds),
+                slot.log().display()
+            )));
+        }
+    };
+    let program = std::env::current_exe()?;
+    if let Err(error) = slot.spawn(&program, &["epic", "verify"], &repository.root) {
+        slot.abandon();
+        return Err(error.into());
+    }
+    if replaced {
+        writeln!(
+            out,
+            "The run before stopped half way and left no proof; this one starts anew."
+        )?;
+    }
+    writeln!(
+        out,
+        "The checks of epic {} {} run in the background, on a frozen copy of the code {code:.12}.\n\n\
+         Next step: `devflow status` says when they are done; what they write is in {}. Then the \
+         proof is in {}.",
+        on.epic.id,
+        on.epic.name,
+        slot.log().display(),
+        project_files::epic_proof_file(&on.epic),
+    )?;
+    Ok(Ok(Exit::Passed))
+}
+
+/// What `devflow status` says about the background run of the verify; nothing when there was none.
+pub fn standing(repository: &Repository) -> Result<String, DocumentError> {
+    let slot = slot(repository)?;
+    let log = slot.log().display().to_string();
+    Ok(match slot.standing()? {
+        Standing::Idle => String::new(),
+        Standing::Running { seconds } => format!(
+            "Epic verify: the checks have been running for {}. What they write is in {log}.\n",
+            elapsed(seconds)
+        ),
+        Standing::Stopped { seconds } => format!(
+            "Epic verify: the run stopped half way {} ago and wrote no proof. `devflow epic \
+             verify` starts it anew.\n",
+            elapsed(seconds)
+        ),
+        Standing::Done { exit, summary } => match exit.as_str() {
+            "passed" => format!(
+                "Epic verify: the last run is done: {summary}. The proof is written; commit it.\n"
+            ),
+            "refused" => format!(
+                "Epic verify: the last run is done: {summary}. The results are in the proof; \
+                 what they say becomes tasks or is corrected, then `devflow epic verify` runs \
+                 again.\n"
+            ),
+            _ => format!(
+                "Epic verify: the last run stopped without a proof: {summary}. What it wrote is \
+                 in {log}.\n"
+            ),
+        },
+    })
+}
+
+/// How long, in words.
+pub fn elapsed(seconds: u64) -> String {
+    match seconds {
+        0..=119 => format!("{seconds} seconds"),
+        120..=7199 => format!("{} minutes", seconds / 60),
+        _ => format!("{} hours", seconds / 3600),
+    }
+}
+
+/// The checks and the proof. Gives the exit and a line for the result file.
+fn work(
+    repository: &Repository,
+    on: &OnEpic,
+    code: &str,
+    commit: &str,
+    out: &mut dyn Write,
+) -> Result<Result<(Exit, String), String>, DocumentError> {
+    let root = &repository.root;
+    let (folder, is_new) = repository.copy_in("epic", &repository.content(commit)?)?;
     let Some(config) = project_files::config(&folder)? else {
         return Ok(Err(format!("{CONFIG} does not exist.")));
     };
@@ -73,7 +189,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         .any(|criterion| criterion.proof != ProofKind::Manual);
     let mut outcome = run_checks(&folder, &config, needs_tests, |_| true, out)?;
 
-    let changed = repository.changed(WORK, &commit)?;
+    let changed = repository.changed(WORK, commit)?;
     let changed: Vec<String> = changed
         .iter()
         .filter(|file| checks::is_code(file))
@@ -85,7 +201,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let mut rows = Vec::new();
     for task in &done {
         for criterion in &task.criteria {
-            let row = row(root, &on, task, criterion, &outcome.tests)?;
+            let row = row(root, on, task, criterion, &outcome.tests)?;
             writeln!(out, "  {}  {}", row.criterion, row.result)?;
             for test in row.tests.iter().filter(|_| row.result == "red") {
                 writeln!(out, "    failed: {test}")?;
@@ -100,7 +216,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     }
 
     // The checks may have taken a while.
-    if review::code(&repository)? != Ok(code.clone()) {
+    if review::code(repository)? != Ok(code.to_owned()) {
         return Ok(Err(
             "the code changed while the checks ran, so nothing is recorded. What a check writes \
              belongs into .gitignore."
@@ -111,11 +227,11 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let proof = Proof {
         title: format!("{} {}", on.epic.id, on.epic.name),
         date: today(root)?,
-        fingerprint: code.clone(),
+        fingerprint: code.to_owned(),
         criteria: rows,
         checks: outcome.checks.clone(),
     };
-    let reviewed = review::problem(&repository, &on.epic, &code)?;
+    let reviewed = review::problem(repository, &on.epic, code)?;
     let mut text = proof::write_by("epic", &proof);
     text += &match outcome.problems.is_empty() {
         true => "\n## Result\n\nverified\n".to_owned(),
@@ -125,7 +241,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         ),
     };
     text += &demo(
-        &on,
+        on,
         &config,
         &proof,
         coverage.as_deref(),
@@ -133,7 +249,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     );
     let file = project_files::epic_proof_file(&on.epic);
     project_files::put(root, &file, &text)?;
-    seal::set(&repository, &format!("{}-epic", on.epic.id), &file)?;
+    seal::set(repository, &format!("{}-epic", on.epic.id), &file)?;
     let name = format!("{} {}", on.epic.id, on.epic.name);
     if outcome.problems.is_empty() {
         writeln!(
@@ -151,10 +267,12 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         )?;
     }
     out.flush()?;
-    Ok(Ok(if outcome.problems.is_empty() {
-        Exit::Passed
-    } else {
-        Exit::Refused
+    Ok(Ok(match outcome.problems.is_empty() {
+        true => (Exit::Passed, "verified".to_owned()),
+        false => (
+            Exit::Refused,
+            format!("not verified: {}", outcome.problems.join(", ")),
+        ),
     }))
 }
 

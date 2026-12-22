@@ -126,6 +126,13 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
             )?,
         }
     }
+    if epic::open(&plan).next().is_some() {
+        match super::epic::standing(&repository) {
+            Ok(text) if text.is_empty() => {}
+            Ok(text) => write!(out, "\n{text}")?,
+            Err(error) => writeln!(out, "\nEpic verify: {error}")?,
+        }
+    }
     // Something that is wrong on the branch of the epic must not hide the rest.
     match task::next_step(&repository) {
         Ok(Some(Ok(text) | Err(text))) => writeln!(out, "\nNext step: {text}")?,

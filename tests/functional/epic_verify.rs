@@ -1,5 +1,6 @@
 //! `devflow epic verify`: the medium QA on a frozen copy and the proof of the epic.
 
+use std::fs;
 use std::io;
 
 use crate::repository::TempDir;
@@ -25,8 +26,38 @@ fn finished(name: &str) -> io::Result<TempDir> {
     Ok(dir)
 }
 
+/// Runs `epic verify`, which starts the checks in the background, and waits until the run is over.
+/// Gives the exit and the text as the run in the foreground did: what the command said, then what
+/// the run wrote. A command that refused to start gives what it said.
+pub fn verified(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    let (code, started) = run(dir, &["epic", "verify"])?;
+    if code != Some(0) {
+        return Ok((code, started));
+    }
+    let folder = dir.path().join(".git/devflow");
+    wait_for_the_end(&folder)?;
+    let log = fs::read_to_string(folder.join("epic-verify.log"))?;
+    let result = fs::read_to_string(folder.join("epic-verify.result"))?;
+    let code = match result.lines().next() {
+        Some("passed") => Some(0),
+        _ => Some(1),
+    };
+    Ok((code, format!("{started}{log}")))
+}
+
+/// Waits, for two minutes at most, until the lock of the run is gone.
+pub fn wait_for_the_end(folder: &std::path::Path) -> io::Result<()> {
+    for _ in 0..2400 {
+        if !folder.join("epic-verify.lock").exists() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(io::Error::other("the run did not end in two minutes"))
+}
+
 fn epic_verify(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
-    run(dir, &["epic", "verify"])
+    verified(dir)
 }
 
 #[test]
@@ -173,4 +204,103 @@ fn e08_t02_c4_only_committed_code_of_a_finished_epic_is_verified() {
     let (code, text) = epic_verify(&open).unwrap();
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("not the branch of the open epic"), "{text}");
+}
+
+/// Makes the lint check wait until the file `gate` exists, so that a test decides when the run is
+/// over. The file lies next to the project, not in it.
+fn gated(dir: &TempDir) -> io::Result<String> {
+    let gate = format!("{}-gate", dir.path().display());
+    let wait = format!("lint: while [ ! -e {gate} ]; do sleep 0.05; done");
+    change(
+        dir,
+        ".devflow/config.yml",
+        &CONFIG.replace("lint: sh check.sh lint", &wait),
+    )?;
+    Ok(gate)
+}
+
+fn folder(dir: &TempDir) -> std::path::PathBuf {
+    dir.path().join(".git/devflow")
+}
+
+#[test]
+fn e11_t03_c1_the_verify_starts_in_the_background_and_a_second_start_is_refused() {
+    let dir = finished("epic-verify-background").unwrap();
+    let gate = gated(&dir).unwrap();
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("run in the background"), "{text}");
+    // The command is back while the check still waits, so there is no proof yet.
+    assert!(read(&dir, PROOF).is_err());
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("has gone on for"), "{text}");
+    fs::write(&gate, "").unwrap();
+    wait_for_the_end(&folder(&dir)).unwrap();
+    assert!(read(&dir, PROOF).unwrap().contains("verified"));
+    let _ = fs::remove_file(&gate);
+}
+
+#[test]
+fn e11_t03_c2_the_status_says_that_the_run_goes_on_and_shows_the_result() {
+    let dir = finished("epic-verify-status").unwrap();
+    let gate = gated(&dir).unwrap();
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (_, text) = run(&dir, &["status"]).unwrap();
+    assert!(
+        text.contains("Epic verify: the checks have been running for"),
+        "{text}"
+    );
+    fs::write(&gate, "").unwrap();
+    wait_for_the_end(&folder(&dir)).unwrap();
+    let (_, text) = run(&dir, &["status"]).unwrap();
+    assert!(
+        text.contains("Epic verify: the last run is done: verified."),
+        "{text}"
+    );
+    let _ = fs::remove_file(&gate);
+}
+
+#[test]
+fn e11_t03_c3_a_run_that_is_killed_writes_no_proof_and_the_next_one_starts_anew() {
+    let dir = finished("epic-verify-killed").unwrap();
+    let gate = gated(&dir).unwrap();
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    // The run writes its process number into the lock when it starts.
+    let lock = folder(&dir).join("epic-verify.lock");
+    let pid = loop {
+        let text = fs::read_to_string(&lock).unwrap();
+        if let Some(pid) = text
+            .strip_prefix("running ")
+            .and_then(|t| t.split(' ').nth(1))
+        {
+            break pid.to_owned();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &pid])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    // The lock goes with the process; the status finds a run that stopped half way.
+    let said = loop {
+        let (_, text) = run(&dir, &["status"]).unwrap();
+        if text.contains("stopped half way") {
+            break text;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert!(said.contains("wrote no proof"), "{said}");
+    assert!(read(&dir, PROOF).is_err(), "a killed run leaves no proof");
+
+    fs::write(&gate, "").unwrap();
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("starts anew"), "{text}");
+    wait_for_the_end(&folder(&dir)).unwrap();
+    assert!(read(&dir, PROOF).unwrap().contains("verified"));
+    let _ = fs::remove_file(&gate);
 }

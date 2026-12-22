@@ -52,7 +52,7 @@ fn finished(name: &str, manual: bool) -> io::Result<TempDir> {
 /// The epic is verified and reviewed, and both are committed.
 fn ready(name: &str, manual: bool) -> io::Result<TempDir> {
     let dir = finished(name, manual)?;
-    let (code, text) = run(&dir, &["epic", "verify"])?;
+    let (code, text) = crate::epic_verify::verified(&dir)?;
     assert_eq!(code, Some(0), "{text}");
     let (code, text) = run(&dir, &["epic", "review", "clean"])?;
     assert_eq!(code, Some(0), "{text}");
@@ -99,7 +99,7 @@ fn e08_t03_c3_an_epic_without_a_current_review_or_a_green_proof_is_not_accepted(
     let (code, text) = accept(&dir, "yes\n").unwrap();
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("has no proof"), "{text}");
-    run(&dir, &["epic", "verify"]).unwrap();
+    crate::epic_verify::verified(&dir).unwrap();
     dir.commit_all().unwrap();
     let (code, text) = accept(&dir, "yes\n").unwrap();
     assert_eq!(code, Some(1), "{text}");
@@ -118,7 +118,7 @@ fn e08_t03_c3_an_epic_without_a_current_review_or_a_green_proof_is_not_accepted(
         ("a::e02_t01_c2_shows", "ok"),
     ]);
     change(&dir, "tests.sh", &red).unwrap();
-    run(&dir, &["epic", "verify"]).unwrap();
+    crate::epic_verify::verified(&dir).unwrap();
     dir.commit_all().unwrap();
     run(&dir, &["epic", "review", "clean"]).unwrap();
     let (code, text) = accept(&dir, "yes\n").unwrap();
@@ -132,7 +132,7 @@ fn e08_t03_c3_new_code_takes_the_acceptance_away() {
     assert_eq!(accept(&dir, "yes\n").unwrap().0, Some(0));
     dir.commit_all().unwrap();
     change(&dir, "more.sh", "echo\n").unwrap();
-    run(&dir, &["epic", "verify"]).unwrap();
+    crate::epic_verify::verified(&dir).unwrap();
     assert!(!read(&dir, PROOF).unwrap().contains("Accepted code"));
     dir.commit_all().unwrap();
     let (code, text) = accept(&dir, "yes\n").unwrap();
