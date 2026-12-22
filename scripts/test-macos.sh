@@ -17,6 +17,8 @@ timeout=${TIMEOUT:-3600}
 
 cleanup() {
     tmux -L "$socket" kill-server >/dev/null 2>&1 || true
+    # tmux leaves the socket file of a server that was killed.
+    rm -f "${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$socket"
     if [ "${KEEP:-}" = 1 ]; then
         echo "kept: $work"
     else

@@ -12,7 +12,7 @@ that no test can prove E14-T01-C3 [manual]: ...
     Documents: what the task changes in them, or none
 -->
 ## T01 macos-test-cleanup
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#257 | branch: feature/E14-T01-macos-test-cleanup | pr: | depends: none
 Goal: The isolated macOS test leaves nothing of its own behind.
 - [ ] E14-T01-C1: After `scripts/test-macos.sh` has run, its tmux socket file and its other temporary files are gone, whether the checks passed or failed.
 - [ ] E14-T01-C2: A test or a check of the script itself fails when a file of the run stays behind.
