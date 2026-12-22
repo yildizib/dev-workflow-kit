@@ -22,12 +22,12 @@ Out of scope: reading or writing the format of any tool, the registry, the mark 
 Documents: docs/architecture/adr (new record)
 
 ## T02 adapter-contract
-status: in_progress | issue: github#235 | branch: feature/E16-T02-adapter-contract | pr: | depends: T01
+status: verified | issue: github#235 | branch: feature/E16-T02-adapter-contract | pr: | depends: T01
 Goal: What an agent tool has to tell devflow is one contract, and every adapter is found in one registry.
-- [ ] E16-T02-C1: The contract in `src/core` names what an adapter gives: whether it can ask, the map of its tool names to the tool kinds, the files that it protects, its guide file, and how it sets up and takes away its hooks.
-- [ ] E16-T02-C2: The registry in `src/adapters` lists the adapters by name, and a name that is not in it is refused with the names that exist.
-- [ ] E16-T02-C3: The core turns an ask into a block with the reason when the adapter cannot ask, and this is tested once, in the core, with a test adapter that cannot ask.
-- [ ] E16-T02-C4: The protected files that the core uses are the union over every registered adapter, tested with two test adapters.
+- [x] E16-T02-C1: The contract in `src/core` names what an adapter gives: whether it can ask, the map of its tool names to the tool kinds, the files that it protects, its guide file, and how it sets up and takes away its hooks.
+- [x] E16-T02-C2: The registry in `src/adapters` lists the adapters by name, and a name that is not in it is refused with the names that exist.
+- [x] E16-T02-C3: The core turns an ask into a block with the reason when the adapter cannot ask, and this is tested once, in the core, with a test adapter that cannot ask.
+- [x] E16-T02-C4: The protected files that the core uses are the union over every registered adapter, tested with two test adapters.
 Out of scope: the mark of the agent and the model, any real adapter
 Documents: docs/architecture/adr (the record of T01)
 
