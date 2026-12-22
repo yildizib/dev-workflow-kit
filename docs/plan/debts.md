@@ -6,3 +6,4 @@ Known shortcuts, the newest last.
 - 2026-12-22, E12: epic cancel: after the record is pushed, a branch that cannot be deleted is reported and kept and the rest goes on; only the order of the remote deletes was fixed in E12
 - 2026-12-22, E16: decision record 0007 says that a commit of the agent is refused when no model is recorded, and that the tag must be the recorded model; the hook writes the model to `.git/devflow/agent/<session>`, but nothing reads it, so the git hook only checks that a tag line has the form AI-<vendor>-<model>
 - 2026-12-22, E16: the kit file `src/core/kit/gitignore` still lists the files of Claude Code (`.claude/settings.local.json`, `.claude/worktrees/`, `CLAUDE.local.md`); the lines of a tool belong to its adapter
+- 2026-12-22, E16: kit/gitignore still lists the files of Claude Code; the lines of a tool belong to its adapter (docs/plan/debts.md)
