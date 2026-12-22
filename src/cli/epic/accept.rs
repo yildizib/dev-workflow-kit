@@ -18,7 +18,7 @@ pub fn accept(dir: &Path) -> Answer {
         Err(reason) => return Ok(Err(reason)),
     };
     let name = format!("{} {}", on.epic.id, on.epic.name);
-    if agent::is_running() || !terminal::is_interactive() {
+    if !agent::developer_is_here() {
         let message = "only the developer accepts an epic. Ask them to run `devflow epic accept` \
                        in a terminal of their own.";
         return Ok(Err(message.to_owned()));

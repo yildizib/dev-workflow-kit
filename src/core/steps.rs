@@ -2,18 +2,10 @@
 //! 10). Every layer asks these functions, so they cannot decide differently. A command that
 //! cannot be taken apart is never allowed.
 
+use super::adapter::Protected;
+use super::agent::{Decision, Shell};
 use super::edits;
 use super::rights::{Right, Rights};
-
-/// What the hook answers.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Decision {
-    Allow,
-    /// The developer decides; the text says why and how.
-    Ask(String),
-    /// The step does not happen; the text says why and what comes next.
-    Deny(String),
-}
 
 /// Whether the proof that a step needs is complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +24,8 @@ pub struct Context<'a> {
     pub pull_request_base: Option<&'a str>,
     /// Asked only for a step that needs a proof.
     pub proof: &'a dyn Fn() -> Proof,
+    /// The files that no hand and no redirection of the shell writes: the ones of every tool.
+    pub protected: &'a [Protected],
 }
 
 /// The branches that nothing is committed or pushed to directly.
@@ -52,8 +46,8 @@ struct Step {
 }
 
 /// Decides for a whole command line: the most careful answer of its parts counts.
-pub fn decide(command: &str, context: &Context<'_>) -> Decision {
-    let (segments, targets) = match split(command) {
+pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
+    let (segments, targets) = match split(shell.command) {
         Ok(parsed) => parsed,
         Err(why) => {
             return Decision::Ask(format!(
@@ -73,6 +67,7 @@ pub fn decide(command: &str, context: &Context<'_>) -> Decision {
             branch: branch.as_deref(),
             pull_request_base: context.pull_request_base,
             proof: context.proof,
+            protected: context.protected,
         };
         let step = classify(segment, &here);
         answer = worse(answer, decide_step(&step, &here));
@@ -81,7 +76,7 @@ pub fn decide(command: &str, context: &Context<'_>) -> Decision {
         }
     }
     for target in &targets {
-        answer = worse(answer, edits::redirect(target));
+        answer = worse(answer, edits::redirect(target, context.protected));
     }
     answer
 }
@@ -108,8 +103,8 @@ fn branch_after(words: &[String]) -> Option<Option<String>> {
 /// A refusal beats a question, and a question beats a pass.
 fn worse(a: Decision, b: Decision) -> Decision {
     match (&a, &b) {
-        (Decision::Deny(_), _) => a,
-        (_, Decision::Deny(_)) => b,
+        (Decision::Block(_), _) => a,
+        (_, Decision::Block(_)) => b,
         (Decision::Ask(_), _) => a,
         (_, Decision::Ask(_)) => b,
         _ => a,
@@ -119,14 +114,14 @@ fn worse(a: Decision, b: Decision) -> Decision {
 fn decide_step(step: &Step, context: &Context<'_>) -> Decision {
     let name = &step.name;
     if let Some(why) = step.blocked {
-        return Decision::Deny(format!("`{name}` is always blocked: {why}."));
+        return Decision::Block(format!("`{name}` is always blocked: {why}."));
     }
     if let Some(why) = &step.unknown {
         return Decision::Ask(format!("`{name}` is not known ({why}), so it is asked."));
     }
     let missing_proof = step.needs_proof.then(|| (context.proof)());
     if let Some(Proof::Missing(missing)) = missing_proof {
-        return Decision::Deny(format!(
+        return Decision::Block(format!(
             "`{name}` is stopped: {missing}. Do the missing check first; no right changes that."
         ));
     }
@@ -688,6 +683,26 @@ fn other(program: &str, rest: &[&str]) -> Step {
 mod tests {
     use super::*;
 
+    /// The files of the tool that these tests are about (they come from its adapter in the
+    /// program; the core only gets the list).
+    const FILES_OF_A_TOOL: [Protected; 3] = [
+        Protected {
+            path: ".tool/settings.json",
+            what: "where the hooks of the agent are",
+            from_anywhere: true,
+        },
+        Protected {
+            path: ".tool/settings.local.json",
+            what: "where the hooks of the agent are",
+            from_anywhere: true,
+        },
+        Protected {
+            path: "TOOL.md",
+            what: "part of the kit",
+            from_anywhere: false,
+        },
+    ];
+
     fn rights(granted: &[&str]) -> Rights {
         let mut rights = Rights::default();
         for name in granted {
@@ -709,8 +724,9 @@ mod tests {
             branch,
             pull_request_base: None,
             proof: &proven,
+            protected: &FILES_OF_A_TOOL,
         };
-        decide(command, &context)
+        decide(&Shell { command }, &context)
     }
 
     fn all() -> [&'static str; 4] {
@@ -722,7 +738,7 @@ mod tests {
     }
 
     fn is_deny(decision: &Decision) -> bool {
-        matches!(decision, Decision::Deny(_))
+        matches!(decision, Decision::Block(_))
     }
 
     #[test]
@@ -758,7 +774,7 @@ mod tests {
                 missing(),
             );
             assert!(
-                matches!(&stopped, Decision::Deny(text) if text.contains("the proof of E07-T02 is for other code") && text.contains("stopped")),
+                matches!(&stopped, Decision::Block(text) if text.contains("the proof of E07-T02 is for other code") && text.contains("stopped")),
                 "{stopped:?}"
             );
         }
@@ -898,7 +914,7 @@ mod tests {
         ] {
             let decision = decide_with(command, &all(), feature, Proof::Complete);
             assert!(
-                matches!(&decision, Decision::Deny(text) if text.contains("always blocked")),
+                matches!(&decision, Decision::Block(text) if text.contains("always blocked")),
                 "{command}: {decision:?}"
             );
         }
@@ -935,17 +951,27 @@ mod tests {
             branch: feature,
             pull_request_base: Some("main"),
             proof: &complete,
+            protected: &FILES_OF_A_TOOL,
         };
         assert!(
-            matches!(decide("gh pr merge 4 --squash", &context), Decision::Ask(text) if text.contains("`main` and `gh-pages`"))
+            matches!(decide(&Shell { command: "gh pr merge 4 --squash" }, &context), Decision::Ask(text) if text.contains("`main` and `gh-pages`"))
         );
         let context = Context {
             rights: &rights,
             branch: feature,
             pull_request_base: Some("develop"),
             proof: &complete,
+            protected: &FILES_OF_A_TOOL,
         };
-        assert_eq!(decide("gh pr merge 4 --squash", &context), Decision::Allow);
+        assert_eq!(
+            decide(
+                &Shell {
+                    command: "gh pr merge 4 --squash"
+                },
+                &context
+            ),
+            Decision::Allow
+        );
         // A refusal beats a question in a command line with both.
         let both = decide_with(
             "git tag v1 && git push --force",
@@ -1039,7 +1065,7 @@ mod tests {
         ] {
             let decision = decide_with(command, &all(), feature, Proof::Complete);
             assert!(
-                matches!(&decision, Decision::Deny(text) if text.contains("skipping hooks")),
+                matches!(&decision, Decision::Block(text) if text.contains("skipping hooks")),
                 "{command}: {decision:?}"
             );
         }
@@ -1085,7 +1111,7 @@ mod tests {
         ] {
             let decision = decide_with(command, &all(), feature, Proof::Complete);
             assert!(
-                matches!(&decision, Decision::Deny(text) if text.contains("always blocked")),
+                matches!(&decision, Decision::Block(text) if text.contains("always blocked")),
                 "{command}: {decision:?}"
             );
         }
@@ -1151,8 +1177,8 @@ mod tests {
             "echo x >> docs/plan/E01-a/proofs/T01.md",
             "printf y > ./.git/hooks/pre-commit",
             "echo x >.git/devflow/rights",
-            "cat a > CLAUDE.md",
-            "echo '{}' > .claude/settings.json",
+            "cat a > TOOL.md",
+            "echo '{}' > .tool/settings.json",
             "echo x > \"docs/plan/E01-a/proofs/epic.md\"",
             "echo x > /home/me/shop/.devflow/bin/devflow",
             "echo x > src/../.devflow/version",
@@ -1160,7 +1186,7 @@ mod tests {
         ] {
             let decision = decide_with(command, &all(), feature, Proof::Complete);
             assert!(
-                matches!(&decision, Decision::Deny(text) if text.contains("a redirection into")),
+                matches!(&decision, Decision::Block(text) if text.contains("a redirection into")),
                 "{command}: {decision:?}"
             );
         }
@@ -1183,7 +1209,7 @@ mod tests {
             "cargo test > /tmp/out.txt 2>&1",
             "cargo test 2>/dev/null",
             "echo x > src/docs/plan/E01-a/proofs/T01.md",
-            "echo x > sub/CLAUDE.md",
+            "echo x > sub/TOOL.md",
             "echo x > ../outside/.devflow/version",
             "echo x > /home/me/shop/sub/AGENTS.md",
             "cat < .devflow/version",
@@ -1217,5 +1243,24 @@ mod tests {
             Proof::Complete,
         );
         assert!(is_ask(&recording), "{recording:?}");
+    }
+
+    #[test]
+    fn e16_t01_c2_a_step_is_decided_for_the_neutral_shell() {
+        let rights = rights(&[]);
+        let proven = || Proof::Complete;
+        let context = Context {
+            rights: &rights,
+            branch: Some("feature/E01-T01-x"),
+            pull_request_base: None,
+            proof: &proven,
+            protected: &FILES_OF_A_TOOL,
+        };
+        let shell = Shell {
+            command: "git push --force",
+        };
+        assert!(matches!(decide(&shell, &context), Decision::Block(_)));
+        let shell = Shell { command: "ls" };
+        assert_eq!(decide(&shell, &context), Decision::Allow);
     }
 }

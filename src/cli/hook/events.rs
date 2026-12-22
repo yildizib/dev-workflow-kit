@@ -1,34 +1,32 @@
-//! The other events of Claude Code: the start and the end of a session, what follows a command
-//! of the agent, and the moment the agent wants to stop. Each answers in the format of Claude
-//! Code, and none of them fails a session: what cannot be done is left unsaid.
+//! The other events of the tool of the agent: the start and the end of a session, what follows a
+//! command of the agent, and the moment the agent wants to stop. The adapter of the tool reads each
+//! and writes its answer, and none of them fails a session: what cannot be done is left unsaid.
 
 use std::path::Path;
 
 use super::HookError;
+use crate::adapters::agents;
 use crate::adapters::git::Repository;
 use crate::cli::session;
 use crate::cli::task;
+use crate::core::adapter::{Incoming, Request};
+use crate::core::agent::Event;
 use crate::core::tasks as task_rules;
-use crate::formats::json::{self, Json};
 use crate::formats::terms::Status;
 
 /// The event, and the folder it belongs to.
-fn read(dir: &Path, input: &str) -> Option<(Json, std::path::PathBuf)> {
-    let event = json::read(input).ok()?;
-    let cwd = event
-        .get("cwd")
-        .and_then(Json::as_str)
-        .filter(|cwd| !cwd.is_empty());
-    let folder = cwd.map_or_else(|| dir.to_path_buf(), std::path::PathBuf::from);
+fn read(dir: &Path, input: &str) -> Option<(Incoming, std::path::PathBuf)> {
+    let event = agents::of_hooks().read(input).ok()?;
+    let folder = event
+        .folder
+        .as_deref()
+        .map_or_else(|| dir.to_path_buf(), std::path::PathBuf::from);
     Some((event, folder))
 }
 
-/// Text that Claude Code adds to what the agent knows.
-fn context(event: &str, text: &str) -> String {
-    format!(
-        "{{\"hookSpecificOutput\":{{\"hookEventName\":\"{event}\",\"additionalContext\":\"{}\"}}}}\n",
-        json::escape(text)
-    )
+/// Text that the tool adds to what the agent knows.
+fn context(event: Event, text: &str) -> String {
+    agents::of_hooks().context_text(event, text)
 }
 
 /// SessionStart: where the work stopped, and the next step.
@@ -37,9 +35,9 @@ pub fn session_start(dir: &Path, input: &str) -> String {
         return String::new();
     };
     match session::start(&folder) {
-        Ok(Ok(text)) => context("SessionStart", &text),
+        Ok(Ok(text)) => context(Event::SessionStart, &text),
         // The text of a refusal is still worth reading; an error is not.
-        Ok(Err(reason)) => context("SessionStart", &reason),
+        Ok(Err(reason)) => context(Event::SessionStart, &reason),
         Err(_) => String::new(),
     }
 }
@@ -73,13 +71,10 @@ pub fn post_tool_use(dir: &Path, input: &str) -> String {
     let Some((event, folder)) = read(dir, input) else {
         return String::new();
     };
-    let command = event
-        .get("tool_input")
-        .and_then(|input| input.get("command"))
-        .and_then(Json::as_str);
-    if event.get("tool_name").and_then(Json::as_str) != Some("Bash")
-        || !command.is_some_and(is_end_of_a_step)
-    {
+    let Some(Request::Shell(Some(command))) = event.request else {
+        return String::new();
+    };
+    if !is_end_of_a_step(&command) {
         return String::new();
     }
     let Ok(repository) = Repository::find(&folder) else {
@@ -90,7 +85,7 @@ pub fn post_tool_use(dir: &Path, input: &str) -> String {
         _ => return String::new(),
     };
     context(
-        "PostToolUse",
+        Event::AfterTool,
         &format!(
             "devflow: a step is done. What it left is removed by `devflow task clean`, and no new task starts before. Next step: {step}"
         ),
@@ -103,17 +98,14 @@ pub fn stop(dir: &Path, input: &str) -> String {
     let Some((event, folder)) = read(dir, input) else {
         return String::new();
     };
-    if matches!(event.get("stop_hook_active"), Some(Json::Bool(true))) {
+    if event.stopped_before {
         return String::new();
     }
     let Ok(repository) = Repository::find(&folder) else {
         return String::new();
     };
     match missing_proof(&repository) {
-        Ok(Some(reason)) => format!(
-            "{{\"decision\":\"block\",\"reason\":\"{}\"}}\n",
-            json::escape(&reason)
-        ),
+        Ok(Some(reason)) => agents::of_hooks().hold_back_text(&reason),
         _ => String::new(),
     }
 }

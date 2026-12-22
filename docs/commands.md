@@ -6,7 +6,7 @@ Exit codes: `0` passed, `1` something is not in order, `2` wrong use or an error
 
 Some steps belong to the developer alone: they need a terminal of their own, and a command of an agent is refused. They are marked **developer**.
 
-- [Project](#project): `init`, `status`, `setup check`, `setup claude`, `session`
+- [Project](#project): `init`, `status`, `setup check`, `setup <agent>`, `session`
 - [Product and plan](#product-and-plan): `product`, `brainstorm`, `plan`
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
@@ -37,11 +37,11 @@ Shows the branch, the code fingerprint, the releases with their epics, the tasks
 
 ### `devflow setup check`
 
-Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, the agent hooks and the version of Claude Code. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
+Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
 
-### `devflow setup claude [--remove]`
+### `devflow setup <agent> [--remove]`
 
-Writes the hooks of devflow into `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `SessionEnd`), next to what the file holds already; a second run changes nothing. `--remove` takes only devflow's hooks out. A file that is not JSON is refused. Start a new Claude Code session afterwards. Claude Code 2.1.345 or later hands the model of the agent to the hook.
+`<agent>` is the name of an agent tool that devflow knows (today `claude`); another name is refused with the names that exist, and `devflow help` lists them. For `claude`, it writes the hooks of devflow into `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `SessionEnd`), next to what the file holds already; a second run changes nothing. `--remove` takes only devflow's hooks out. A file that is not JSON is refused. Start a new Claude Code session afterwards. Claude Code 2.1.345 or later hands the model of the agent to the hook.
 
 ### `devflow session start` and `devflow session stop ["note"]`
 
@@ -176,6 +176,8 @@ Says whether GitHub is connected: *local only* (no tracker or no remote), *offli
 Run on the epic branch, connected. In order: stops if the remote moved; opens `pending` issues; pushes branches the remote lacks; closes the open issue of every task that the plan says is completed, whatever its `pr:` says (`pending (local …)`, `local (…)` or a pull request), and leaves an issue that is closed already alone; writes the numbers back as one commit that touches only the plan folder. A failing step stops the rest, what is done stays done, and the same command goes on.
 
 ## Agent rights and hooks
+
+Everything that belongs to one agent tool (its hook events, its answers, its files, its version) lies in the adapter of that tool; the rules of devflow know the tools only through the contract of an adapter (decision record 0009). Claude Code is the first adapter, and `setup claude` goes through it.
 
 ### `devflow rights show | grant <right> | revoke <right>`
 

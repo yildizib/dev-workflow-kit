@@ -1,7 +1,7 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod agents;
 mod brainstorm;
-mod claude;
 mod documents;
 mod epic;
 mod handover;
@@ -24,6 +24,7 @@ use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::core::agent::Event;
 use crate::core::message::is_tag;
 use crate::core::secrets::review::Reading;
 use crate::core::tasks::read_id;
@@ -31,7 +32,7 @@ use crate::formats::brainstorm::End;
 use documents::DocumentError;
 use secrets::SecretsError;
 
-const HELP: &str = "\
+const HELP_TEMPLATE: &str = "\
 devflow: a workflow tool for solo developers who build with an AI agent
 
 Usage: devflow <command>
@@ -97,8 +98,8 @@ Commands:
   sync status   Say whether GitHub is connected, what waits and where the plan and GitHub differ
   sync push [AI-<vendor>-<model>]
                 Carry what waits to GitHub and write the numbers back
-  setup claude [--remove]
-                Write the hooks of devflow into .claude/settings.json, or take only them out
+  setup <agent> [--remove]
+                Write the hooks of devflow for an agent tool ({agents}), or take only them out
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -156,14 +157,25 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit 
     dispatch(args, out, err).unwrap_or(Exit::Error)
 }
 
+/// The names of the agent tools that devflow knows, joined.
+fn agents_text(between: &str) -> String {
+    crate::adapters::agents::names().join(between)
+}
+
+/// The text of `devflow help`: the names of the agent tools come from the registry.
+fn help_text() -> String {
+    HELP_TEMPLATE.replace("{agents}", &agents_text(", "))
+}
+
 fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
     let Some((command, rest)) = args.split_first() else {
         return wrong_use(err, "no command given");
     };
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
+    let setup_words = format!("check or {}", agents_text(" or "));
     let seconds = match command.as_str() {
-        "setup" => "check or claude",
+        "setup" => setup_words.as_str(),
         "epic" => "start, check, update, review, verify, accept, close or cancel",
         "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
@@ -185,6 +197,24 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         command = format!("{command} {}", step.to_string_lossy());
         rest = after;
     }
+    // `setup <agent>` is one command for every adapter of the registry.
+    let mut agent_name = String::new();
+    if let Some(name) = command.strip_prefix("setup ")
+        && name != "check"
+    {
+        match crate::adapters::agents::find(name) {
+            Ok(_) => {
+                agent_name = name.to_owned();
+                command = "setup agent".to_owned();
+            }
+            Err(why) => {
+                return wrong_use(
+                    err,
+                    &format!("unknown command '{command}'. {}", why.trim_end_matches('.')),
+                );
+            }
+        }
+    }
     let known = matches!(
         command.as_str(),
         "help"
@@ -194,7 +224,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "-V"
             | "init"
             | "setup check"
-            | "setup claude"
+            | "setup agent"
             | "product start"
             | "product check"
             | "brainstorm new"
@@ -246,7 +276,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     let takes = match command.as_str() {
         // git names the file with the message.
         "hook commit-msg" | "brainstorm new" | "task start" | "sync push" | "rights grant"
-        | "rights revoke" | "setup claude" => 1,
+        | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
         // The IDs or the reason, in as many words as it takes.
         "brainstorm close" | "plan change" | "epic update" | "epic review" | "epic cancel"
@@ -399,18 +429,18 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
-        "setup claude" => {
+        "setup agent" => {
             let remove = match rest.first().map(|word| word.to_string_lossy().into_owned()) {
                 None => false,
                 Some(word) if word == "--remove" => true,
                 Some(word) => {
                     return wrong_use(
                         err,
-                        &format!("'setup claude' takes `--remove` or nothing, not '{word}'"),
+                        &format!("'setup {agent_name}' takes `--remove` or nothing, not '{word}'"),
                     );
                 }
             };
-            match claude::install(&std::env::current_dir()?, remove) {
+            match agents::install(&std::env::current_dir()?, &agent_name, remove) {
                 Ok(Ok(text)) => text,
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),
@@ -604,10 +634,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "hook post-tool-use" | "hook stop" | "hook session-start" | "hook session-end" => {
             let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
             let dir = std::env::current_dir()?;
-            let said = match command.as_str() {
-                "hook post-tool-use" => hook::post_tool_use(&dir, &event),
-                "hook stop" => hook::stop(&dir, &event),
-                "hook session-start" => hook::session_start(&dir, &event),
+            let said = match Event::of_hook(command.trim_start_matches("hook ")) {
+                Some(Event::AfterTool) => hook::post_tool_use(&dir, &event),
+                Some(Event::Stop) => hook::stop(&dir, &event),
+                Some(Event::SessionStart) => hook::session_start(&dir, &event),
                 _ => hook::session_end(&dir, &event),
             };
             write!(out, "{said}")?;
@@ -650,7 +680,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Err(error) => return failed(err, &error),
         },
         "--version" | "-V" => format!("devflow {}\n", env!("CARGO_PKG_VERSION")),
-        _ => HELP.to_owned(),
+        _ => help_text(),
     };
     out.write_all(text.as_bytes())?;
     out.flush()?;
@@ -752,7 +782,10 @@ mod tests {
     #[test]
     fn help_goes_to_stdout() {
         let (exit, out, err) = run_with(&["help"]);
-        assert_eq!((exit, out.as_str(), err.as_str()), (Exit::Passed, HELP, ""));
+        assert_eq!(
+            (exit, out.as_str(), err.as_str()),
+            (Exit::Passed, help_text().as_str(), "")
+        );
     }
 
     #[test]
@@ -767,6 +800,28 @@ mod tests {
         let (exit, out, err) = run_with(&["--version", "now"]);
         assert_eq!((exit, out.as_str()), (Exit::Error, ""));
         assert!(err.contains("'now'"), "{err}");
+    }
+
+    #[test]
+    fn e16_t05_c1_help_lists_the_agents_of_the_registry() {
+        let (_, out, _) = run_with(&["help"]);
+        assert!(out.contains("setup <agent> [--remove]"), "{out}");
+        for name in crate::adapters::agents::names() {
+            assert!(out.contains(name), "{name}");
+        }
+        assert!(!out.contains("{agents}"), "{out}");
+    }
+
+    #[test]
+    fn e16_t05_c1_an_agent_that_is_not_known_is_refused_with_the_names_that_are() {
+        let (exit, out, err) = run_with(&["setup", "mystery"]);
+        assert_eq!((exit, out.as_str()), (Exit::Error, ""));
+        assert!(err.contains("unknown command 'setup mystery'"), "{err}");
+        for name in crate::adapters::agents::names() {
+            assert!(err.contains(name), "{err}");
+        }
+        let (_, _, err) = run_with(&["setup"]);
+        assert!(err.contains("check or claude"), "{err}");
     }
 
     #[test]

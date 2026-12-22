@@ -2,29 +2,43 @@
 //! command writes is not for a hand: proofs, statuses, locked criteria, the kit, the rights and
 //! the hooks. What changes the checks or what the developer approved is asked.
 
-use super::steps::Decision;
+use super::adapter::Protected;
+use super::agent::{Decision, Edit};
 use crate::formats::config;
 use crate::formats::tasks::{self, Task};
 use crate::formats::terms::{EpicId, Status};
 
 /// One change of one file, as the file is now and as it would be.
-pub struct Change<'a> {
+struct Change<'a> {
     /// From the root of the project, with `/` between the folders, and without `.` or `..`.
-    pub path: &'a str,
+    path: &'a str,
     /// `None` for a file that is not there yet.
-    pub old: Option<&'a str>,
-    pub new: &'a str,
+    old: Option<&'a str>,
+    new: &'a str,
 }
 
-pub fn decide(change: &Change<'_>) -> Decision {
+/// Whether the agent may change a file by hand. `old` is the file as it is now, `None` for a
+/// file that is not there yet; the tool of the agent does not know it, the caller reads it.
+pub fn decide(edit: &Edit<'_>, old: Option<&str>, protected: &[Protected]) -> Decision {
+    judge(
+        &Change {
+            path: edit.file,
+            old,
+            new: edit.new_content,
+        },
+        protected,
+    )
+}
+
+fn judge(change: &Change<'_>, protected: &[Protected]) -> Decision {
     let deny = |what: &str| {
-        Decision::Deny(format!(
+        Decision::Block(format!(
             "{} is {what}; it is not edited by hand. {}",
             change.path, "A command of devflow writes it, or the developer does."
         ))
     };
     let parts: Vec<&str> = change.path.split('/').collect();
-    if let Some(what) = written_by_a_command(&parts, false) {
+    if let Some(what) = written_by_a_command(&parts, false, protected) {
         return deny(what);
     }
     match parts.as_slice() {
@@ -49,24 +63,27 @@ pub fn decide(change: &Change<'_>) -> Decision {
 
 /// What a command writes, and no hand: by its place alone, whatever is written. A path that
 /// could be anywhere (`from_anywhere`) is only judged by the places that no other file has.
-fn written_by_a_command(parts: &[&str], from_anywhere: bool) -> Option<&'static str> {
+fn written_by_a_command(
+    parts: &[&str],
+    from_anywhere: bool,
+    protected: &[Protected],
+) -> Option<&'static str> {
+    let of_a_tool = protected.iter().find(|file| {
+        (!from_anywhere || file.from_anywhere) && file.path.split('/').eq(parts.iter().copied())
+    });
     match parts {
         [".git", "hooks", ..] => Some("a git hook of devflow"),
         [".git", "devflow", ..] => Some("a record of devflow, such as the rights"),
-        [".claude", "settings.json" | "settings.local.json"] => {
-            Some("where the hooks of the agent are")
-        }
         [".devflow", "config.yml"] => None,
         [".devflow", ..] => Some("part of the kit"),
-        ["CLAUDE.md"] if !from_anywhere => Some("part of the kit"),
         ["docs", "plan", _, "proofs", _] => Some("a proof that devflow wrote"),
-        _ => None,
+        _ => of_a_tool.map(|file| file.what),
     }
 }
 
 /// What is written into a file by a redirection of the shell (`>` and `>>`). The content cannot
 /// be seen, so a file that a command writes is refused, and a file whose content decides is asked.
-pub fn redirect(path: &str) -> Decision {
+pub fn redirect(path: &str, protected: &[Protected]) -> Decision {
     if path.starts_with("/dev/") {
         return Decision::Allow;
     }
@@ -90,8 +107,8 @@ pub fn redirect(path: &str) -> Decision {
         false => vec![0],
     };
     for at in &starts {
-        if let Some(what) = written_by_a_command(&parts[*at..], from_anywhere) {
-            return Decision::Deny(format!(
+        if let Some(what) = written_by_a_command(&parts[*at..], from_anywhere, protected) {
+            return Decision::Block(format!(
                 "a redirection into {path} is refused: it is {what}; it is not edited by hand. A command of \
                  devflow writes it, or the developer does."
             ));
@@ -122,7 +139,7 @@ fn shared(change: &Change<'_>, start: &str, end: &str, project: &str) -> Decisio
         return Decision::Allow;
     }
     if block(old, start, end) != block(change.new, start, end) {
-        return Decision::Deny(format!(
+        return Decision::Block(format!(
             "{} has a part that devflow writes, between `{start}` and `{end}`; it is not edited by \
              hand. Change the text outside it, or let a command of devflow write it.",
             change.path
@@ -242,7 +259,7 @@ fn tasks_file(change: &Change<'_>, folder: &str) -> Decision {
 }
 
 fn denied(change: &Change<'_>, what: &str) -> Decision {
-    Decision::Deny(format!(
+    Decision::Block(format!(
         "{}, {what}. A status, a number and the criteria of a task that was started are written by \
          commands (`devflow task ...`) or changed by `devflow epic update`; they are not edited by hand.",
         change.path
@@ -278,12 +295,39 @@ fn hand_edit(before: &Task, after: &Task) -> Option<&'static str> {
 mod tests {
     use super::*;
 
+    /// The files of the tool that these tests are about (they come from its adapter in the
+    /// program; the core only gets the list).
+    const FILES_OF_A_TOOL: [Protected; 3] = [
+        Protected {
+            path: ".tool/settings.json",
+            what: "where the hooks of the agent are",
+            from_anywhere: true,
+        },
+        Protected {
+            path: ".tool/settings.local.json",
+            what: "where the hooks of the agent are",
+            from_anywhere: true,
+        },
+        Protected {
+            path: "TOOL.md",
+            what: "part of the kit",
+            from_anywhere: false,
+        },
+    ];
+
     fn decide_edit(path: &str, old: Option<&str>, new: &str) -> Decision {
-        decide(&Change { path, old, new })
+        decide(
+            &Edit {
+                file: path,
+                new_content: new,
+            },
+            old,
+            &FILES_OF_A_TOOL,
+        )
     }
 
     fn is_deny(decision: &Decision) -> bool {
-        matches!(decision, Decision::Deny(_))
+        matches!(decision, Decision::Block(_))
     }
 
     fn is_ask(decision: &Decision) -> bool {
@@ -315,11 +359,11 @@ Documents: none
             "docs/plan/E02-payment/proofs/epic.md",
             ".devflow/version",
             ".devflow/bin/devflow",
-            "CLAUDE.md",
+            "TOOL.md",
             ".git/hooks/pre-commit",
             ".git/devflow/rights",
             ".git/devflow/agent/s-1",
-            ".claude/settings.json",
+            ".tool/settings.json",
         ] {
             let decision = decide_edit(path, Some("a"), "b");
             assert!(is_deny(&decision), "{path}: {decision:?}");
@@ -433,12 +477,12 @@ Documents: none
             "examples/.devflow/version",
             "examples/.devflow/config.yml",
             "sub/AGENTS.md",
-            "sub/CLAUDE.md",
+            "sub/TOOL.md",
             "tests/.git/hooks/pre-commit",
             "docs/plan/E02-payment/proofs/more/T01.md",
             "docs/plan/E02-payment/notes/tasks.md",
             "docs/other/coding-standards.md",
-            "fixtures/.claude/settings.json",
+            "fixtures/.tool/settings.json",
         ] {
             assert_eq!(decide_edit(path, Some("a"), "b"), Decision::Allow, "{path}");
         }
@@ -469,6 +513,23 @@ Documents: none
         let agents = "<!-- devflow:start (x) -->\nOne agent.\n<!-- devflow:end -->\n";
         assert_eq!(
             decide_edit("AGENTS.md", Some(agents), agents),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn e16_t01_c2_an_edit_is_decided_for_the_neutral_edit_and_the_old_content() {
+        let edit = Edit {
+            file: ".git/hooks/pre-commit",
+            new_content: "exit 0\n",
+        };
+        assert!(matches!(decide(&edit, None, &[]), Decision::Block(_)));
+        let edit = Edit {
+            file: "src/main.rs",
+            new_content: "fn main() {}\n",
+        };
+        assert_eq!(
+            decide(&edit, Some("fn main() {\n}\n"), &[]),
             Decision::Allow
         );
     }

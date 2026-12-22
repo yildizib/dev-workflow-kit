@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::HookError;
+use crate::adapters::agents;
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::adapters::shell;
@@ -24,7 +25,9 @@ pub fn of_a_commit(
 ) -> Result<Vec<String>, HookError> {
     let is_pages = |branch: &String| branch.starts_with("pages/");
     if repository.branch.as_ref().is_some_and(is_pages)
-        || !staged.iter().any(|file| checks::is_code(file))
+        || !staged
+            .iter()
+            .any(|file| checks::is_code(file, &agents::guide_files()))
     {
         return Ok(Vec::new());
     }

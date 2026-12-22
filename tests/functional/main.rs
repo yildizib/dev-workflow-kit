@@ -1,5 +1,10 @@
 //! Functional tests: they run the real program.
 
+mod adapter_contract;
+// The rule of the architecture tests that the core names no tool; it runs here too, because
+// `devflow task verify` reads the results of the tests of this crate.
+#[path = "../architecture/agent_names.rs"]
+mod agent_names;
 mod brainstorm;
 mod claude_hooks;
 mod cli;

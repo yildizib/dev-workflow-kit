@@ -1,6 +1,7 @@
 //! The rules of devflow. No files, no processes, no clock.
 
-pub mod agent_hooks;
+pub mod adapter;
+pub mod agent;
 pub mod changes;
 pub mod checks;
 pub mod commit;

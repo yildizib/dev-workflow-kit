@@ -199,7 +199,7 @@ fn answered(
     if manual.is_empty() {
         return Ok(Ok(proof));
     }
-    if agent::is_running() || !terminal::is_interactive() {
+    if !agent::developer_is_here() {
         return Ok(Err(format!(
             "task {} has criteria that only the developer answers. Ask them to run `devflow task \
              finish` in a terminal of their own.",
