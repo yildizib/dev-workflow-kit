@@ -12,7 +12,11 @@ const TMUX: &str = r#"#!/bin/sh
 echo "tmux $*" >> "$STUB_LOG"
 for last; do :; done
 case "$*" in
-  *new-session*) sh -c "$last" ;;
+  *new-session*)
+    # A real server makes a socket file, and leaves it when it is killed.
+    mkdir -p "$TMUX_TMPDIR/tmux-$(id -u)"
+    : > "$TMUX_TMPDIR/tmux-$(id -u)/$2"
+    sh -c "$last" ;;
 esac
 "#;
 
@@ -93,6 +97,22 @@ impl Place {
         PathBuf::from(format!("{}-bin", self.dir.path().display()))
     }
 
+    /// Where the stand-in of tmux makes its socket files.
+    fn sockets(&self) -> PathBuf {
+        PathBuf::from(format!("{}-sockets", self.dir.path().display()))
+    }
+
+    /// The socket files that are left in it, from every user folder.
+    fn socket_files(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        for folder in fs::read_dir(self.sockets()).into_iter().flatten().flatten() {
+            for file in fs::read_dir(folder.path()).into_iter().flatten().flatten() {
+                found.push(file.file_name().to_string_lossy().into_owned());
+            }
+        }
+        found
+    }
+
     fn log(&self) -> PathBuf {
         PathBuf::from(format!("{}-stub.log", self.dir.path().display()))
     }
@@ -109,6 +129,7 @@ impl Place {
             .arg(format!("scripts/{script}"))
             .env("PATH", format!("{}:/usr/bin:/bin", self.bin().display()))
             .env("TMPDIR", &self.tmp)
+            .env("TMUX_TMPDIR", self.sockets())
             .env("STUB_LOG", self.log())
             .env("STUB_STDIN", self.stdin())
             .env("STUB_MODE", mode)
@@ -135,7 +156,7 @@ impl Place {
 
 impl Drop for Place {
     fn drop(&mut self) {
-        for path in [self.bin(), self.tmp.clone()] {
+        for path in [self.bin(), self.tmp.clone(), self.sockets()] {
             let _ = fs::remove_dir_all(path);
         }
         for path in [self.log(), self.stdin()] {
@@ -238,4 +259,27 @@ fn e11_t04_c3_both_scripts_exit_with_an_error_and_name_the_checks_that_failed() 
         assert!(text.contains("FAILED: lint,tests"), "{script}: {text}");
         assert!(!text.contains("every check passed"), "{script}: {text}");
     }
+}
+
+#[test]
+fn e14_t01_c1_the_macos_script_leaves_no_socket_file_whether_the_checks_pass_or_fail() {
+    for (mode, code) in [("pass", Some(0)), ("fail", Some(1))] {
+        let place = place("platform-macos-socket").unwrap();
+        let (found, text) = place.run("test-macos.sh", mode).unwrap();
+        assert_eq!(found, code, "{text}");
+        assert_eq!(place.socket_files(), Vec::<String>::new(), "{mode}");
+        assert_eq!(place.leftovers().unwrap(), Vec::<String>::new(), "{mode}");
+    }
+}
+
+#[test]
+fn e14_t01_c2_a_socket_file_that_stays_behind_is_seen_by_the_test() {
+    let place = place("platform-macos-seen").unwrap();
+    // Without the cleanup of the script, the stand-in leaves its file: the test must see it.
+    let (_, text) = place.run("test-macos.sh", "pass").unwrap();
+    assert!(!text.is_empty());
+    let folder = place.sockets().join("tmux-0");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("devflow-test-1"), "").unwrap();
+    assert_eq!(place.socket_files(), ["devflow-test-1"]);
 }
