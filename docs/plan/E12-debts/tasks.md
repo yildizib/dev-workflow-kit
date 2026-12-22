@@ -22,11 +22,11 @@ Out of scope: reopening an issue, other differences that `sync status` shows
 Documents: docs/commands.md (`sync push`), docs/plan/debts.md
 
 ## T02 verify-code
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#225 | branch: feature/E12-T02-verify-code | pr: | depends: none
 Goal: The result of the last `epic verify` says which code it is for, and `status` tells whether that is the code of now.
-- [ ] E12-T02-C1: A background run of `epic verify` writes the fingerprint of the code it ran on into its result.
-- [ ] E12-T02-C2: `devflow status` says that the last run is for the code of now, or that it is for older code and the verify has to run again.
-- [ ] E12-T02-C3: A result for older code is never called a proof that is written and ready to commit.
+- [x] E12-T02-C1: A background run of `epic verify` writes the fingerprint of the code it ran on into its result.
+- [x] E12-T02-C2: `devflow status` says that the last run is for the code of now, or that it is for older code and the verify has to run again.
+- [x] E12-T02-C3: A result for older code is never called a proof that is written and ready to commit.
 Out of scope: the proof of the epic, the lock and the log of the run
 Documents: docs/commands.md (`epic verify`), docs/plan/debts.md
 
