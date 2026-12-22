@@ -86,6 +86,8 @@ pub enum Request {
         path: Option<String>,
         change: Result<Change, &'static str>,
     },
+    /// A change of several files in one step (a patch): each as in `Edit`.
+    Edits(Vec<(Option<String>, Result<Change, &'static str>)>),
     SubAgent,
     /// A tool that only looks or organizes the work of the agent.
     Harmless,
@@ -125,6 +127,11 @@ pub trait Adapter {
     /// the tool has no version rule. It asks the tool, so it takes a process.
     fn version_line(&self) -> Option<(&'static str, String)>;
 
+    /// What the developer must know once the hooks are set up, when the tool does not run them
+    /// at once (a review, a trust); `None` when there is nothing to add.
+    fn hooks_note(&self) -> Option<&'static str> {
+        None
+    }
     /// Whether the tool can ask the developer. A tool that cannot has every ask turned into a block.
     fn can_ask(&self) -> bool;
 
@@ -132,6 +139,12 @@ pub trait Adapter {
     /// starts. `None` for a tool that sets no mark: then only the terminal tells the agent from the
     /// developer (decision record 0007).
     fn mark(&self) -> Option<&'static str>;
+
+    /// What a real session showed about the commands of a tool with no mark: that they do not
+    /// come from an interactive terminal (decision record 0007). `None` when it was not shown.
+    fn terminal_proof(&self) -> Option<&'static str> {
+        None
+    }
 
     /// The session and the model that the event of the tool names; `None` when it names none, or
     /// an empty one.
@@ -166,7 +179,8 @@ pub trait Adapter {
     /// is refused and never overwritten.
     fn add_hooks(&self, file: Option<&str>) -> Result<String, String>;
 
-    /// The hooks file without the hooks of devflow; whatever else it holds stays.
+    /// The hooks file without the hooks of devflow; whatever else it holds stays. An empty text
+    /// means that nothing else is in the file, and the file is taken away.
     fn remove_hooks(&self, file: &str) -> Result<String, String>;
 }
 
@@ -423,5 +437,10 @@ pub mod tests {
         ] {
             assert!(record.contains(word), "the record does not say '{word}'");
         }
+    }
+
+    #[test]
+    fn e17_t04_c4_a_tool_has_no_proof_of_its_terminal_until_a_real_session_gave_one() {
+        assert_eq!(marked_stand("tool", None).terminal_proof(), None);
     }
 }

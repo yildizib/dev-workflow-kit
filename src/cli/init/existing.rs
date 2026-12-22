@@ -3,8 +3,7 @@
 use std::fmt::Write;
 use std::fs;
 
-use super::{InitError, hooks, put_copy, switch_off_hooks, take_back, with_left};
-use crate::adapters::agents;
+use super::{InitError, Tools, hooks, put_copy, switch_off_hooks, take_back, with_left};
 use crate::adapters::git::{self, Repository};
 use crate::adapters::program::Copy;
 use crate::adapters::project_files;
@@ -18,7 +17,7 @@ struct Missing {
     start: Option<String>,
 }
 
-pub fn run(repository: &Repository) -> Result<String, InitError> {
+pub fn run(repository: &Repository, tools: &Tools) -> Result<String, InitError> {
     if !repository.is_clean()? {
         return Err(InitError::Changes);
     }
@@ -38,7 +37,9 @@ pub fn run(repository: &Repository) -> Result<String, InitError> {
     if is_there(repository, INSTALL, remote.as_deref())?.is_some() {
         return Err(InitError::HasBranch);
     }
-    let files = kit::new_project(&agents::guide_files());
+    let files = tools.files(&repository.root)?;
+    let hook_paths = tools.hook_paths();
+    let guides = tools.guides();
     let mut in_the_way = Vec::new();
     for file in &files {
         let path = repository.root.join(file.path);
@@ -61,7 +62,13 @@ pub fn run(repository: &Repository) -> Result<String, InitError> {
     let mut written = WrittenFiles::default();
     let copy = Copy::of(repository)?;
     let had_copy = copy.exists();
-    let result = set_up(repository, &missing, &files, &mut made, &mut written);
+    let result = set_up(
+        repository,
+        &missing,
+        (&files, &hook_paths, &guides),
+        &mut made,
+        &mut written,
+    );
     let result = result.and_then(|changed| {
         put_copy(&copy)?;
         switch_off_hooks(repository)?;
@@ -139,7 +146,7 @@ fn is_link_to_guide(repository: &Repository, path: &str) -> bool {
 fn set_up(
     repository: &Repository,
     missing: &[Missing],
-    files: &[kit::File],
+    (files, hook_paths, guides): (&[kit::File], &[&str], &[&'static str]),
     made: &mut Vec<String>,
     written: &mut WrittenFiles,
 ) -> Result<Vec<&'static str>, InitError> {
@@ -180,7 +187,17 @@ fn set_up(
             changed.push(file.path);
             continue;
         };
-        match kit::with_devflow(file.path, &text, &agents::guide_files()) {
+        // The text of a hooks file already holds what the file had.
+        if hook_paths.contains(&file.path) {
+            if file.text != text {
+                written
+                    .change(root, file.path, &file.text)
+                    .map_err(not_written)?;
+                changed.push(file.path);
+            }
+            continue;
+        }
+        match kit::with_devflow(file.path, &text, guides) {
             Some(Ok(new)) if new != text => {
                 written.change(root, file.path, &new).map_err(not_written)?;
                 changed.push(file.path);

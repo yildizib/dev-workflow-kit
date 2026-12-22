@@ -2,14 +2,17 @@
 //! A tool that fills the contract of `core::adapter` is added here with one line.
 
 pub mod claude;
+pub mod codex;
+pub mod json_hooks;
+pub mod opencode;
 
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::core::adapter::{self, Adapter, Protected, Who};
 
 /// Every adapter, in the order in which they are named in a message.
-fn all_adapters() -> [&'static dyn Adapter; 1] {
-    [&claude::Claude]
+fn all_adapters() -> [&'static dyn Adapter; 3] {
+    [&claude::Claude, &codex::Codex, &opencode::OpenCode]
 }
 
 /// Every adapter, in the order in which they are named in a message.
@@ -25,15 +28,12 @@ pub fn names() -> Vec<&'static str> {
         .collect()
 }
 
-/// The tool whose events `devflow hook` reads, until the hooks are found through the registry.
-const OF_HOOKS: &str = "claude";
-
-/// The adapter whose events `devflow hook` reads.
-pub fn of_hooks() -> &'static dyn Adapter {
-    // The name is one of the registry; a test says so.
-    match find(OF_HOOKS) {
-        Ok(adapter) => adapter,
-        Err(why) => unreachable!("{why}"),
+/// The adapter whose events `devflow hook` reads: the one that the hook of the tool names as its
+/// last word, and Claude Code when it names none (the hooks of before).
+pub fn of_hook(name: Option<&std::ffi::OsString>) -> Result<&'static dyn Adapter, String> {
+    match name {
+        Some(name) => find(&name.to_string_lossy()),
+        None => find("claude"),
     }
 }
 
@@ -122,7 +122,7 @@ mod tests {
             assert!(adapter.missing_hooks(None).is_ok());
             assert!(!adapter.hook_events().is_empty());
         }
-        assert_eq!(super::names(), ["claude"]);
+        assert_eq!(super::names(), ["claude", "codex", "opencode"]);
     }
 
     use super::*;
@@ -139,7 +139,10 @@ mod tests {
             unreachable!("an unknown agent is refused");
         };
         assert!(why.contains("'nothing'"), "{why}");
-        assert!(why.contains("the agents are: claude."), "{why}");
+        assert!(
+            why.contains("the agents are: claude, codex, opencode."),
+            "{why}"
+        );
     }
 
     #[test]

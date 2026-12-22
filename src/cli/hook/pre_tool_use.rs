@@ -18,8 +18,7 @@ use crate::core::tasks as task_rules;
 
 /// The answer for the event in `input`. An empty text means that devflow has no opinion, and
 /// the tool of the agent goes its own way.
-pub fn pre_tool_use(dir: &Path, input: &str) -> String {
-    let adapter = agents::of_hooks();
+pub fn pre_tool_use(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
     match decide(adapter, dir, input) {
         Some(decision) => adapter.decision_text(&adapter::without_ask(decision, adapter.can_ask())),
         None => String::new(),
@@ -66,18 +65,11 @@ fn decide(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<Decision> {
         ));
     }
     match request {
-        Request::Edit { path, change } => {
-            let (file, old, new) = match read_edit(&repository, path.as_deref(), change) {
-                Ok(Some(edit)) => edit,
-                Ok(None) => return None,
-                Err(decision) => return Some(decision),
-            };
-            let edit = Edit {
-                file: &file,
-                new_content: &new,
-            };
-            judge(&repository, &Tool::Edit(edit), old.as_deref())
-        }
+        Request::Edit { path, change } => decide_edit(&repository, path.as_deref(), change),
+        Request::Edits(list) => strictest(
+            list.into_iter()
+                .map(|(path, change)| decide_edit(&repository, path.as_deref(), change)),
+        ),
         Request::Harmless | Request::SubAgent => None,
         Request::Other(name) => judge(&repository, &Tool::Other(&name), None),
         Request::Shell(None) => ask("the command is missing in the event, so it is asked."),
@@ -85,6 +77,42 @@ fn decide(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<Decision> {
             judge(&repository, &Tool::Shell(Shell { command: &command }), None)
         }
     }
+}
+
+/// What the core decides for one file that the hand of the agent changes.
+fn decide_edit(
+    repository: &Repository,
+    path: Option<&str>,
+    change: Result<Change, &'static str>,
+) -> Option<Decision> {
+    let (file, old, new) = match read_edit(repository, path, change) {
+        Ok(Some(edit)) => edit,
+        Ok(None) => return None,
+        Err(decision) => return Some(decision),
+    };
+    let edit = Edit {
+        file: &file,
+        new_content: &new,
+    };
+    judge(repository, &Tool::Edit(edit), old.as_deref())
+}
+
+/// The strictest of several answers: a block, then an ask, then no opinion. A change that names
+/// no file is asked.
+fn strictest(decisions: impl Iterator<Item = Option<Decision>>) -> Option<Decision> {
+    let mut found: Option<Option<Decision>> = None;
+    for decision in decisions {
+        let weight = |one: &Option<Decision>| match one {
+            Some(Decision::Block(_)) => 2,
+            Some(_) => 1,
+            None => 0,
+        };
+        found = Some(match found {
+            Some(before) if weight(&before) >= weight(&decision) => before,
+            _ => decision,
+        });
+    }
+    found.unwrap_or_else(|| ask("the change names no file, so it is asked."))
 }
 
 /// What the core decides for the kind of tool; `old` is the file as it is now, for an edit.

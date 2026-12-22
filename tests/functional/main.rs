@@ -1,6 +1,8 @@
 //! Functional tests: they run the real program.
 
 mod adapter_contract;
+mod codex_hooks;
+mod opencode_hooks;
 // The rule of the architecture tests that the core names no tool; it runs here too, because
 // `devflow task verify` reads the results of the tests of this crate.
 #[path = "../architecture/agent_names.rs"]
@@ -31,6 +33,7 @@ mod hook_secrets;
 mod hook_tool;
 mod hooks;
 mod init;
+mod init_agents;
 mod init_existing;
 mod own_hooks;
 mod own_kit;

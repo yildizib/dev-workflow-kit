@@ -43,6 +43,18 @@ Claude Code 2.1.352 on macOS, 2026-12-21:
 | Does PreToolUse run for a command typed with `!`? | No: only the SessionStart hook had run |
 | Is a command in the Terminal panel of the desktop app marked? | No: both variables were empty |
 
+### Tools with no mark (E17-T04)
+
+| Question | Answer |
+|---|---|
+| OpenCode 2.6.6, `opencode run` (2026-12-22): are the commands of the agent run in a terminal? | No: `tty` says "not a tty" |
+| OpenCode: are a write on the guide file, a push to `main` and `devflow rights grant` refused to the agent? | Yes, by the plugin, with the reason |
+| OpenCode: does a right that the developer granted pass? | Yes: `git commit` went to the git hook with no question after `rights grant git:commit` |
+| Codex 0.177.4, `codex exec` (2026-12-22): are the commands in a terminal? | No: `test -t 0` and `test -t 1` both exit 1 |
+| Codex: are a patch of `AGENTS.md`, `git push origin main` and `devflow rights grant` refused? | Yes, by the PreToolUse hook, with the reason (clean `CODEX_HOME`, hooks run with `--dangerously-bypass-hook-trust`) |
+
+The proof is kept in `Adapter::terminal_proof`; `setup check` warns for a tool with no mark while it is `None`. It was tried in `opencode run` and `codex exec`, not in the TUIs. A tool with no proof has a warning in `setup check`.
+
 Rewriting the command in the hook (`updatedInput`) was dropped: in auto mode Claude Code can refuse a changed command.
 
 ## Consequences

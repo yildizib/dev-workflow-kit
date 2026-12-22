@@ -18,9 +18,11 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 
 ## Project
 
-### `devflow init`
+### `devflow init [--agent <tool>]...`
 
 Sets devflow up: the configuration, `.gitignore`, `AGENTS.md`, `CLAUDE.md`, the folders for documents and the git hooks.
+
+`--agent <tool>` names an agent tool that the project works with (`claude`, `codex`, `opencode`; once for each tool, or with commas: `--agent=claude,codex`). For each named tool `init` writes its guide file, when it has one of its own, and the hooks of devflow into its hooks file, in the same commit; a hooks file that the project has already keeps what it holds. A name that devflow does not know is refused with the names that it knows, and nothing is written. Without `--agent`, in a terminal, `init` asks which tools the project works with; an empty answer, or no terminal, gives what `init` always wrote: `CLAUDE.md` and no hooks of an agent tool (`devflow setup <agent>` sets those up later). `devflow migrate kit` will take the same choice when it comes (E10).
 
 - **New project** (no repository, or no commits): makes the first commit with exactly these files, and the branches `main` and `develop`; `gh-pages` is empty with a history of its own. A file of devflow that exists already stops it.
 - **Project with commits**: needs a clean working copy. Makes one commit on `kit/devflow-install`, to merge into `develop` by pull request, and adds the permanent branches that are missing. Your `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line.
@@ -41,7 +43,11 @@ Shows whether everything devflow needs is in place: the kit files, ignored files
 
 ### `devflow setup <agent> [--remove]`
 
-`<agent>` is the name of an agent tool that devflow knows (today `claude`); another name is refused with the names that exist, and `devflow help` lists them. For `claude`, it writes the hooks of devflow into `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `SessionEnd`), next to what the file holds already; a second run changes nothing. `--remove` takes only devflow's hooks out. A file that is not JSON is refused. Start a new Claude Code session afterwards. Claude Code 2.1.345 or later hands the model of the agent to the hook.
+`<agent>` is the name of an agent tool that devflow knows (today `claude`, `codex` and `opencode`); another name is refused with the names that exist, and `devflow help` lists them. For `claude`, it writes the hooks of devflow into `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `SessionEnd`), next to what the file holds already; a second run changes nothing. `--remove` takes only devflow's hooks out. A file that is not JSON is refused. Start a new Claude Code session afterwards. Claude Code 2.1.345 or later hands the model of the agent to the hook.
+
+For `codex`, it writes the same five events into `.codex/hooks.json`, with the program found by `git rev-parse --show-toplevel` and the name `codex` at the end of each command, so the hook reads the events of Codex. Codex runs the hooks of a project only after the developer has reviewed and trusted them in `/hooks`, and a changed hook needs a new review; `setup check` and `status` say so, and that the hook at the end of a session has a short timeout. Codex cannot ask, so every ask is a block with the reason.
+
+For `opencode`, it writes one fixed plugin file, `.opencode/plugins/devflow.js`, that hands the events before and after a tool to `devflow hook <event> opencode`; `--remove` takes the file away. A file there that devflow did not write is refused and never overwritten or removed. OpenCode loads the plugin by itself, so no trust step is needed, but it has no event for a stop or for the start and end of a session: the proof of a task is not asked at a stop and `session stop` is not run there. The plugin can only block, so an ask is a block with the reason; what OpenCode asks or allows stays with the `permissions` rules of the developer, which devflow does not write. `opencode.json`, `opencode.jsonc` and the plugin file are protected from the hand of the agent.
 
 ### `devflow session start` and `devflow session stop ["note"]`
 
@@ -177,7 +183,7 @@ Run on the epic branch, connected. In order: stops if the remote moved; opens `p
 
 ## Agent rights and hooks
 
-Everything that belongs to one agent tool (its hook events, its answers, its files, its version) lies in the adapter of that tool; the rules of devflow know the tools only through the contract of an adapter (decision record 0009). Claude Code is the first adapter, and `setup claude` goes through it.
+Everything that belongs to one agent tool (its hook events, its answers, its files, its version) lies in the adapter of that tool; the rules of devflow know the tools only through the contract of an adapter (decision record 0009). Claude Code, Codex and OpenCode are the adapters so far, and `setup claude`, `setup codex` and `setup opencode` go through them.
 
 ### `devflow rights show | grant <right> | revoke <right>`
 
