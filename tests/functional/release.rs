@@ -1,5 +1,6 @@
 //! `devflow release check` and `devflow release start`.
 
+use std::fs;
 use std::io;
 use std::process::Output;
 
@@ -38,8 +39,13 @@ fn release(dir: &TempDir, words: &[&str]) -> io::Result<(Option<i32>, String)> {
     Ok(said(&dir.devflow_with_name(dir.path(), &args)?))
 }
 
+const EPIC: &str = "# E02 payment\n\n## Epic criteria\n\n- A card is paid.\n- A card is refused when it is not valid.\n\n## Decisions\n";
+
 fn tagged(name: &str, plan: &str) -> io::Result<TempDir> {
     let dir = project(name, plan)?;
+    fs::create_dir_all(dir.path().join("docs/plan/E02-payment"))?;
+    fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), EPIC)?;
+    dir.commit_all()?;
     dir.git(&["tag", "v0.1.0"])?;
     Ok(dir)
 }
@@ -91,7 +97,9 @@ fn e09_t01_c2_start_cuts_the_release_branch_from_develop() {
         dir.git_answer(&["branch", "--show-current"]).unwrap(),
         "release/0.2.0"
     );
-    assert_eq!(dir.git_answer(&["rev-parse", "HEAD"]).unwrap(), develop);
+    // One commit on top of develop: the notes.
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD~1"]).unwrap(), develop);
+    assert!(text.contains("docs/releases/0.2.0.md"), "{text}");
     // The branch exists already.
     dir.git(&["checkout", "--quiet", "develop"]).unwrap();
     let (code, text) = release(&dir, &["start", "0.2.0"]).unwrap();
@@ -123,4 +131,38 @@ fn e09_t01_c2_start_refuses_a_bad_version_and_a_release_that_is_not_ready() {
     assert!(text.contains("the release is not ready"), "{text}");
     let branches = dir.git_answer(&["branch", "--list", "release/*"]).unwrap();
     assert!(branches.is_empty(), "{branches}");
+}
+
+#[test]
+fn e09_t02_c1_start_commits_the_notes_made_from_the_closed_epics() {
+    let dir = tagged("release-notes", READY).unwrap();
+    let (code, text) = release(&dir, &["start", "0.2.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let notes = fs::read_to_string(dir.path().join("docs/releases/0.2.0.md")).unwrap();
+    assert!(notes.starts_with("# Release 0.2.0: second\n"), "{notes}");
+    assert!(notes.contains("## E02 payment\n\nIt pays.\n"), "{notes}");
+    assert!(
+        notes.contains("- A card is paid.\n- A card is refused when it is not valid.\n"),
+        "{notes}"
+    );
+    assert!(
+        !notes.contains("E01"),
+        "an epic of another release is in the notes: {notes}"
+    );
+    let message = dir.git_answer(&["log", "-1", "--format=%s"]).unwrap();
+    assert_eq!(message, "Release 0.2.0: Write the release notes");
+    assert!(dir.git_answer(&["status", "--short"]).unwrap().is_empty());
+}
+
+#[test]
+fn e09_t02_c2_a_release_branch_refuses_a_commit_that_devflow_did_not_write() {
+    use crate::hook_branches::{assert_stopped, git, project};
+    let dir = project("release-hook").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "release/1.0.0"])
+        .unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    fs::write(dir.path().join("code.txt"), "x").unwrap();
+    dir.git(&["add", "code.txt"]).unwrap();
+    let output = git(&dir, &["commit", "--quiet", "--message=change"]).unwrap();
+    assert_stopped(&dir, &output, "takes no commit of your own", &head).unwrap();
 }

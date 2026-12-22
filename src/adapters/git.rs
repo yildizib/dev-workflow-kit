@@ -555,6 +555,16 @@ impl Repository {
         answer(&self.root, &["commit", "--quiet", "--message", message]).map(drop)
     }
 
+    /// Commits `files` as devflow itself: the hooks see `DEVFLOW_COMMIT`, which a release branch
+    /// takes as the one kind of direct commit it accepts.
+    pub fn commit_as_devflow(&self, files: &[&str], message: &str) -> Result<(), GitError> {
+        answer(&self.root, &[&["add", "--force", "--"], files].concat())?;
+        let args = ["commit", "--quiet", "--message", message];
+        let mut commit = command(&self.root, &args);
+        commit.env("DEVFLOW_COMMIT", "1");
+        succeed(commit, &args).map(drop)
+    }
+
     /// Goes back to `before`, a branch or a commit, and deletes the branches in `made`.
     /// The files must be as they were in the last commit; the index is brought back here.
     pub fn go_back(&self, before: &str, made: &[String]) -> Result<(), GitError> {
