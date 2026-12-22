@@ -176,6 +176,11 @@ impl Repository {
         self.brought(commit, &without)
     }
 
+    /// Every file that any commit up to `commit` brought: the whole history.
+    pub fn history_blobs(&self, commit: &str) -> Result<Vec<Blob>, GitError> {
+        self.brought(commit, &[])
+    }
+
     /// Every file that the commits after `from` up to `commit` bring, whatever a remote has.
     pub fn blobs_since(&self, commit: &str, from: &str) -> Result<Vec<Blob>, GitError> {
         self.brought(commit, &[from])

@@ -10,7 +10,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Product and plan](#product-and-plan): `product`, `brainstorm`, `plan`
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
-- [Release](#release): `release check`, `start`
+- [Release](#release): `release check`, `start`, `verify`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -178,6 +178,12 @@ Cuts `release/<version>` from `develop` and checks it out, when `check` is clean
 - Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end.
 - A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commit). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, not an agent that sets it by hand.
 - Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, and a working copy with changes.
+
+### `devflow release verify`
+The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen copy of the branch.
+- Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
+- Writes the proof into the git folder (`.git/devflow/release/<version>.md`), because the release branch takes no commit of its own. It holds the fingerprint of the code, each check with its result, the scan, and `Result: verified` or `Result: not verified: <what>`.
+- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (E13), and the QA runs again after that pull request is merged.
 
 ## GitHub
 
