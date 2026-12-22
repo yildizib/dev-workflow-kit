@@ -173,7 +173,7 @@ Says whether GitHub is connected: *local only* (no tracker or no remote), *offli
 
 ### `devflow sync push [AI-<vendor>-<model>]`
 
-Run on the epic branch, connected. In order: stops if the remote moved; opens `pending` issues; pushes branches the remote lacks; closes the issues of tasks merged here; writes the numbers back as one commit that touches only the plan folder. A failing step stops the rest, what is done stays done, and the same command goes on.
+Run on the epic branch, connected. In order: stops if the remote moved; opens `pending` issues; pushes branches the remote lacks; closes the open issue of every task that the plan says is completed, whatever its `pr:` says (`pending (local …)`, `local (…)` or a pull request), and leaves an issue that is closed already alone; writes the numbers back as one commit that touches only the plan folder. A failing step stops the rest, what is done stays done, and the same command goes on.
 
 ## Agent rights and hooks
 
