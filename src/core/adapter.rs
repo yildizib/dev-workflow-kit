@@ -86,6 +86,8 @@ pub enum Request {
         path: Option<String>,
         change: Result<Change, &'static str>,
     },
+    /// A change of several files in one step (a patch): each as in `Edit`.
+    Edits(Vec<(Option<String>, Result<Change, &'static str>)>),
     SubAgent,
     /// A tool that only looks or organizes the work of the agent.
     Harmless,
@@ -125,6 +127,11 @@ pub trait Adapter {
     /// the tool has no version rule. It asks the tool, so it takes a process.
     fn version_line(&self) -> Option<(&'static str, String)>;
 
+    /// What the developer must know once the hooks are set up, when the tool does not run them
+    /// at once (a review, a trust); `None` when there is nothing to add.
+    fn hooks_note(&self) -> Option<&'static str> {
+        None
+    }
     /// Whether the tool can ask the developer. A tool that cannot has every ask turned into a block.
     fn can_ask(&self) -> bool;
 

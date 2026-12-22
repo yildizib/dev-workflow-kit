@@ -13,12 +13,12 @@ that no test can prove E17-T01-C3 [manual]: ...
 -->
 
 ## T01 codex-adapter
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#247 | branch: feature/E17-T01-codex-adapter | pr: | depends: none
 Goal: Codex is held to the rights, proofs and bans of devflow through an adapter.
-- [ ] E17-T01-C1: The adapter reads the events of Codex and writes its answers in the format that the Codex of the day documents; where the model name comes from, and whether the hooks of a project need the trust of the developer, is checked against that version first and written in the guide for adapters.
-- [ ] E17-T01-C2: `devflow setup codex` writes the hooks of devflow into `.codex/hooks.json` beside what is there, and `--remove` takes only them out; a second run changes nothing, and a file that is not understood is refused.
-- [ ] E17-T01-C3: Codex cannot ask, so every ask is a block with the reason; the contract tests of E16 run the same events through the Codex adapter and expect the same decisions as for Claude Code.
-- [ ] E17-T01-C4: `devflow setup check` and `devflow status` report the hooks of Codex, and say that the developer must review and trust them and that the end of a session has a short timeout.
+- [x] E17-T01-C1: The adapter reads the events of Codex and writes its answers in the format that the Codex of the day documents; where the model name comes from, and whether the hooks of a project need the trust of the developer, is checked against that version first and written in the guide for adapters.
+- [x] E17-T01-C2: `devflow setup codex` writes the hooks of devflow into `.codex/hooks.json` beside what is there, and `--remove` takes only them out; a second run changes nothing, and a file that is not understood is refused.
+- [x] E17-T01-C3: Codex cannot ask, so every ask is a block with the reason; the contract tests of E16 run the same events through the Codex adapter and expect the same decisions as for Claude Code.
+- [x] E17-T01-C4: `devflow setup check` and `devflow status` report the hooks of Codex, and say that the developer must review and trust them and that the end of a session has a short timeout.
 Out of scope: OpenCode, a real session
 Documents: docs/agent-adapters.md, docs/commands.md (`setup`)
 

@@ -110,8 +110,13 @@ pub fn enforcement(repository: &Repository) -> Result<String, project_files::Fil
         .iter()
         .map(|adapter| format!("`devflow setup {}`", adapter.name()))
         .collect::<Vec<_>>();
+    let notes: String = set_up
+        .iter()
+        .filter_map(|adapter| Some((adapter.display_name(), adapter.hooks_note()?)))
+        .map(|(name, note)| format!("\n  {name}: {note}."))
+        .collect();
     let gates = "only the quality gates of the git hooks and of the devflow commands hold.";
-    Ok(match (set_up.is_empty(), not.is_empty()) {
+    let text = match (set_up.is_empty(), not.is_empty()) {
         (true, _) => format!(
             "Agent: the hooks of {} are not set up, so the rights are enforced in no tool ({} sets them up). Only the quality gates of the git hooks and of the devflow commands hold.",
             and(&not_names),
@@ -127,5 +132,6 @@ pub fn enforcement(repository: &Repository) -> Result<String, project_files::Fil
             and(&not_names),
             setups.join(" or ")
         ),
-    })
+    };
+    Ok(format!("{text}{notes}"))
 }

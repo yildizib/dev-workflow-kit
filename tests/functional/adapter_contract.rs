@@ -150,6 +150,27 @@ fn decide(
             Decision::Allow => None,
             other => Some(other),
         },
+        Request::Edits(list) => {
+            let mut strictest: Option<Decision> = None;
+            for (path, change) in list {
+                let (Some(path), Ok(change)) = (path, change) else {
+                    return Err("a change that cannot be seen".to_owned());
+                };
+                let said = edits::decide(
+                    &Edit {
+                        file: &path,
+                        new_content: &change.apply(None),
+                    },
+                    None,
+                    protected,
+                );
+                let blocked = matches!(strictest, Some(Decision::Block(_)));
+                if !blocked && said != Decision::Allow {
+                    strictest = Some(said);
+                }
+            }
+            strictest
+        }
         Request::SubAgent => agent::decide_without_shell_or_edit(&Tool::SubAgent),
         Request::Harmless => None,
         other => return Err(format!("not a request of the scenarios: {other:?}")),
@@ -159,6 +180,12 @@ fn decide(
 fn claude(tool: &str, input: &str) -> String {
     format!(
         "{{\"session_id\":\"s-1\",\"model\":\"m\",\"tool_name\":\"{tool}\",\"tool_input\":{input}}}"
+    )
+}
+
+fn codex(tool: &str, input: &str) -> String {
+    format!(
+        "{{\"session_id\":\"s-1\",\"model\":\"m\",\"turn_id\":\"t\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"{tool}\",\"tool_input\":{input}}}"
     )
 }
 
@@ -273,4 +300,90 @@ fn e16_t06_c2_a_tool_that_cannot_ask_has_every_ask_turned_into_a_block() {
         adapter::without_ask(ask, Plain.can_ask()),
         Decision::Block(_)
     ));
+}
+
+#[test]
+fn e17_t01_c3_codex_gives_the_same_decisions_as_claude_code_for_the_same_events() {
+    let claude_code = agents::find("claude").unwrap();
+    let codex_tool = agents::find("codex").unwrap();
+    let protected = adapter::protected_files(&[claude_code, codex_tool]);
+    let patch = |file: &str| {
+        format!(r#"{{"command":"*** Begin Patch\n*** Add File: {file}\n+x\n*** End Patch\n"}}"#)
+    };
+    let events = [
+        (
+            claude("Bash", r#"{"command":"git status"}"#),
+            codex("Bash", r#"{"command":"git status"}"#),
+            "allow",
+        ),
+        (
+            claude("Bash", r#"{"command":"git push origin work"}"#),
+            codex("Bash", r#"{"command":"git push origin work"}"#),
+            "ask",
+        ),
+        (
+            claude("Bash", r#"{"command":"git push --force origin feature/x"}"#),
+            codex("Bash", r#"{"command":"git push --force origin feature/x"}"#),
+            "block",
+        ),
+        (claude("Task", "{}"), codex("spawn_agent", "{}"), "block"),
+        (claude("Task", "{}"), codex("Agent", "{}"), "block"),
+        (
+            claude("TodoWrite", "{}"),
+            codex("update_plan", "{}"),
+            "allow",
+        ),
+        (
+            claude("Write", r#"{"file_path":"src/a.rs","content":"x"}"#),
+            codex("apply_patch", &patch("src/a.rs")),
+            "allow",
+        ),
+        (
+            claude(
+                "Write",
+                r#"{"file_path":".codex/hooks.json","content":"{}"}"#,
+            ),
+            codex("apply_patch", &patch(".codex/hooks.json")),
+            "block",
+        ),
+        (
+            claude(
+                "Write",
+                r#"{"file_path":".claude/settings.json","content":"{}"}"#,
+            ),
+            codex("apply_patch", &patch(".claude/settings.json")),
+            "block",
+        ),
+    ];
+    for (in_claude, in_codex, expected) in events {
+        let said = decide(claude_code, &in_claude, &protected).unwrap();
+        let also = decide(codex_tool, &in_codex, &protected).unwrap();
+        assert_eq!(word(&said), expected, "claude: {in_claude}");
+        assert_eq!(word(&also), expected, "codex: {in_codex}");
+    }
+}
+
+#[test]
+fn e17_t01_c3_a_patch_of_several_files_is_as_strict_as_its_strictest_file() {
+    let codex_tool = agents::find("codex").unwrap();
+    let protected = adapter::protected_files(&[codex_tool]);
+    let two = codex(
+        "apply_patch",
+        r#"{"command":"*** Begin Patch\n*** Add File: src/a.rs\n+x\n*** Add File: .codex/hooks.json\n+{}\n*** End Patch\n"}"#,
+    );
+    assert_eq!(
+        word(&decide(codex_tool, &two, &protected).unwrap()),
+        "block"
+    );
+}
+
+#[test]
+fn e17_t01_c3_codex_cannot_ask_so_an_ask_is_a_block_and_it_says_deny() {
+    let codex_tool = agents::find("codex").unwrap();
+    assert!(!codex_tool.can_ask());
+    let ask = Decision::Ask("why".to_owned());
+    let turned = adapter::without_ask(ask, codex_tool.can_ask());
+    assert!(matches!(turned, Decision::Block(_)));
+    let text = codex_tool.decision_text(&turned);
+    assert!(text.contains("\"permissionDecision\":\"deny\""), "{text}");
 }

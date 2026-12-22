@@ -211,10 +211,10 @@ fn e07_t07_c2_status_says_that_rights_are_not_enforced_without_an_adapter() {
     let dir = project("claude-status").unwrap();
     let (code, text) = run(&dir, &["status"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains("Agent: the hooks of Claude Code are not set up, so the rights are enforced in no tool (`devflow setup claude` sets them up)."), "{text}");
+    assert!(text.contains("Agent: the hooks of Claude Code and Codex are not set up, so the rights are enforced in no tool (`devflow setup claude` or `devflow setup codex` sets them up)."), "{text}");
     run(&dir, &["setup", "claude"]).unwrap();
     let (_, text) = run(&dir, &["status"]).unwrap();
-    assert!(text.contains("Agent: the hooks of Claude Code are in place, so the rights are enforced there. In a tool without an adapter they are not:"), "{text}");
+    assert!(text.contains("Agent: the hooks of Claude Code are in place, so the rights are enforced there; those of Codex are not set up (`devflow setup codex` sets them up), and in a tool without an adapter the rights are not enforced either:"), "{text}");
     assert!(
         text.contains("only the quality gates of the git hooks and of the devflow commands hold."),
         "{text}"
@@ -237,7 +237,7 @@ fn e16_t05_c3_status_names_the_adapters_whose_hooks_are_set_up_or_not() {
     let dir = project("adapter-status").unwrap();
     let (_, text) = run(&dir, &["status"]).unwrap();
     assert!(
-        text.contains("rights are enforced in no tool (`devflow setup claude` sets them up)"),
+        text.contains("rights are enforced in no tool (`devflow setup claude` or `devflow setup codex` sets them up)"),
         "{text}"
     );
     run(&dir, &["setup", "claude"]).unwrap();
@@ -259,5 +259,5 @@ fn e16_t05_c1_setup_runs_the_adapter_with_that_name_and_refuses_others() {
     );
     let (code, text) = run(&dir, &["setup", "mystery"]).unwrap();
     assert_ne!(code, Some(0), "{text}");
-    assert!(text.contains("the agents are: claude"), "{text}");
+    assert!(text.contains("the agents are: claude, codex"), "{text}");
 }

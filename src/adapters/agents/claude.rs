@@ -1,10 +1,11 @@
 //! Claude Code, the first adapter. What is specific to it and does not need a file lies here:
 //! its tool names, the files it protects and the hooks that it reads.
 
+use crate::adapters::agents::json_hooks;
 use crate::core::adapter::{Adapter, Change, Incoming, Kind, Protected, Replacement, Request, Who};
 use crate::core::agent::{Decision, Event};
 pub mod hooks;
-use crate::formats::json::{self, Json};
+use crate::formats::json::Json;
 
 pub struct Claude;
 
@@ -195,64 +196,23 @@ impl Adapter for Claude {
     }
 
     fn who(&self, event: &Json) -> Option<Who> {
-        let text = |name: &str| {
-            let found = event.get(name).and_then(Json::as_str);
-            found.map(str::trim).filter(|text| !text.is_empty())
-        };
-        Some(Who {
-            session: text("session_id")?.to_owned(),
-            model: text("model")?.to_owned(),
-        })
+        json_hooks::who(event)
     }
 
     fn read(&self, input: &str) -> Result<Incoming, String> {
-        let event = json::read(input)?;
-        let text = |name: &str| {
-            let found = event.get(name).and_then(Json::as_str);
-            found.map(str::trim).filter(|text| !text.is_empty())
-        };
-        Ok(Incoming {
-            folder: text("cwd").map(str::to_owned),
-            who: self.who(&event),
-            request: text("tool_name").map(|tool| self.request(tool, event.get("tool_input"))),
-            stopped_before: matches!(event.get("stop_hook_active"), Some(Json::Bool(true))),
-        })
+        json_hooks::read(input, |tool, input| self.request(tool, input))
     }
 
     fn decision_text(&self, decision: &Decision) -> String {
-        let (word, why) = match decision {
-            Decision::Allow => (
-                "allow",
-                "devflow: the step is within the rights that were granted.",
-            ),
-            Decision::Ask(why) => ("ask", why.as_str()),
-            Decision::Block(why) => ("deny", why.as_str()),
-        };
-        format!(
-            "{{\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"{word}\",\"permissionDecisionReason\":\"{}\"}}}}\n",
-            json::escape(why)
-        )
+        json_hooks::decision_text(decision)
     }
 
     fn context_text(&self, event: Event, text: &str) -> String {
-        let name = match event {
-            Event::SessionStart => "SessionStart",
-            Event::SessionEnd => "SessionEnd",
-            Event::BeforeTool => "PreToolUse",
-            Event::AfterTool => "PostToolUse",
-            Event::Stop => "Stop",
-        };
-        format!(
-            "{{\"hookSpecificOutput\":{{\"hookEventName\":\"{name}\",\"additionalContext\":\"{}\"}}}}\n",
-            json::escape(text)
-        )
+        json_hooks::context_text(event, text)
     }
 
     fn hold_back_text(&self, reason: &str) -> String {
-        format!(
-            "{{\"decision\":\"block\",\"reason\":\"{}\"}}\n",
-            json::escape(reason)
-        )
+        json_hooks::hold_back_text(reason)
     }
 
     fn kind_of(&self, tool: &str) -> Kind {

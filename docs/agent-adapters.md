@@ -19,6 +19,7 @@ An adapter fills the trait `Adapter` in `src/core/adapter.rs`. The trait has no 
 | `guide_file` | the guide that the tool reads, when it has one of its own |
 | `hooks_file`, `add_hooks`, `remove_hooks`, `missing_hooks`, `hook_events` | where the hooks of devflow live in the tool, and how they are added, taken away and checked. A file that is not understood is refused and never overwritten |
 | `version_line` | what is said of the version of the tool, when it has a rule for it |
+| `hooks_note` | what the developer must know once the hooks are set up, when the tool does not run them at once (a review, a trust); `status` says it. The default is nothing |
 
 ## How to add one
 
@@ -27,3 +28,24 @@ An adapter fills the trait `Adapter` in `src/core/adapter.rs`. The trait has no 
 3. Prove the mark: run the tool in a real session and check that a command of the agent carries the mark, or, for a tool without a mark, that its commands do not come from an interactive terminal (a `[manual]` criterion).
 4. Run the contract tests (`tests/functional/adapter_contract.rs`) with the new adapter in the list of tools: the same events must give the same decisions as for Claude Code. `Plain` in that file is the smallest adapter there is, and the example to copy.
 5. Run `cargo test --test architecture`: no file of `src/core` may name the tool, its files, its variables or its tools.
+
+## The adapters so far
+
+### Claude Code
+
+Events as JSON on the standard input, answers as JSON on the standard output (`hookSpecificOutput.permissionDecision` is `allow`, `ask` or `deny`). Hooks in `.claude/settings.json`; the program is found by `$CLAUDE_PROJECT_DIR`. It can ask, and it sets the mark `CLAUDE_CODE_CHILD_SESSION`. The model comes in the event (`model`) from Claude Code 2.1.345 on.
+
+### Codex
+
+Checked on 2026-12-22 against the hooks page of Codex (`learn.chatgpt.com/docs/hooks`); both the page and the tool change, so check it again when something does not work.
+
+- **Where the hooks live.** `.codex/hooks.json` of a project (or `[hooks]` in `.codex/config.toml`). `setup codex` writes the file; both are protected files.
+- **Trust.** The hooks of a project are not managed hooks: the developer reviews and trusts them in `/hooks`, Codex records the hash, and a changed hook needs a new review. Until then they do not run, so the rights are not enforced. `status` and `setup check` say it.
+- **Events and answers.** The common fields are those of Claude Code: `session_id`, `cwd`, `hook_event_name`, `tool_name`, `tool_input`. Codex adds `turn_id`. The answers have the same shape (`permissionDecision: "deny"`, `additionalContext`, `{"decision":"block"}` for `Stop`), so the adapter shares the code of Claude Code (`json_hooks`).
+- **Where the model comes from.** The event names it (`model`, a Codex extension of the common fields). An event without it names nobody, and the hook asks, which is a block.
+- **Tools.** `Bash` is a shell command (`tool_input.command`); `apply_patch` is a change of files (`tool_input.command` holds the patch, which may name several files, and the hook judges each: the strictest answer holds); `spawn_agent` and `Agent` start another agent; `update_plan` only organizes. A tool that the adapter does not know is asked, and so blocked. A move in a patch, and a hunk that only adds, cannot be placed, so they are asked too. Hosted tools such as web search have no hooks.
+- **No ask.** `permissionDecision: "ask"` is not supported: Codex reports the hook as failed and runs the tool. So every ask is turned into a deny. An allow is no answer at all, because Codex documents `allow` only with a rewritten input.
+- **No mark.** Codex sets no variable for the commands it starts. The steps that only the developer may run rest on the terminal alone (decision record 0007); a real session has to show that they hold (E17-T04).
+- **Fails open.** An error, a timeout or an unreadable answer of a hook lets the tool run. The hook of the end of a session has a short timeout in the examples of Codex.
+- **The hook knows its tool.** The command that `setup codex` writes ends with `codex`: `devflow hook pre-tool-use codex`. Without a name the hook reads the events of Claude Code.
+
