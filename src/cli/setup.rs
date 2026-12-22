@@ -80,6 +80,17 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
             super::agents::state(&repository, adapter)
                 .map_err(|error| SetupError::Output(io::Error::other(error.to_string())))?
         )?;
+        if adapter.mark().is_none() {
+            start(out, "agent terminal")?;
+            match adapter.terminal_proof() {
+                Some(proof) => writeln!(out, "{proof}")?,
+                None => writeln!(
+                    out,
+                    "warning: {} sets no mark, and it is not shown that its commands do not come from an interactive terminal, so a step of the developer may not be refused to the agent",
+                    adapter.display_name()
+                )?,
+            }
+        }
         if let Some((label, line)) = adapter.version_line() {
             start(out, label)?;
             writeln!(out, "{line}")?;

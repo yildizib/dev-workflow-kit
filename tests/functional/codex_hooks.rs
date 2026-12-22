@@ -203,3 +203,29 @@ fn e17_t01_c1_a_hook_that_names_no_known_tool_is_refused() {
         "{text}"
     );
 }
+
+#[test]
+fn e17_t04_c4_setup_check_shows_the_proof_of_a_tool_with_no_mark_and_warns_when_there_is_none() {
+    let dir = project("terminal-proof").unwrap();
+    let (_, text) = run(&dir, &["setup", "check"]).unwrap();
+    let after = |name: &str| {
+        let at = text.find(name).expect(&text);
+        let rest = &text[at..];
+        let end = rest[1..].find("  Agent ").map_or(rest.len(), |at| at + 1);
+        rest[..end].to_owned()
+    };
+    // Both tools were shown in a real session: the evidence stands in place of a warning.
+    for (agent, tool) in [("Agent Codex", "Codex"), ("Agent OpenCode", "OpenCode")] {
+        let part = after(agent);
+        assert!(
+            part.contains(&format!("shown in a real session of {tool}"))
+                && !part.contains("warning:"),
+            "{part}"
+        );
+    }
+    // Claude Code sets a mark and needs neither.
+    assert!(
+        !after("Agent Claude Code").contains("agent terminal"),
+        "{text}"
+    );
+}

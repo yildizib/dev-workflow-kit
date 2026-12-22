@@ -140,6 +140,12 @@ pub trait Adapter {
     /// developer (decision record 0007).
     fn mark(&self) -> Option<&'static str>;
 
+    /// What a real session showed about the commands of a tool with no mark: that they do not
+    /// come from an interactive terminal (decision record 0007). `None` when it was not shown.
+    fn terminal_proof(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The session and the model that the event of the tool names; `None` when it names none, or
     /// an empty one.
     fn who(&self, event: &Json) -> Option<Who>;
@@ -431,5 +437,10 @@ pub mod tests {
         ] {
             assert!(record.contains(word), "the record does not say '{word}'");
         }
+    }
+
+    #[test]
+    fn e17_t04_c4_a_tool_has_no_proof_of_its_terminal_until_a_real_session_gave_one() {
+        assert_eq!(marked_stand("tool", None).terminal_proof(), None);
     }
 }

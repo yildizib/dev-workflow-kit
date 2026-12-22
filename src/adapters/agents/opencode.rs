@@ -150,6 +150,12 @@ impl Adapter for OpenCode {
         false
     }
 
+    fn terminal_proof(&self) -> Option<&'static str> {
+        Some(
+            "shown in a real session of OpenCode 2.6.6 (`opencode run`) on 2026-12-22: `tty` there says \"not a tty\", and the steps of the developer were refused to the agent",
+        )
+    }
+
     fn mark(&self) -> Option<&'static str> {
         None
     }
