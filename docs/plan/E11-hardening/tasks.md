@@ -58,9 +58,9 @@ Out of scope: more trackers
 Documents: docs/plan/debts.md, docs/commands.md (no change: no command changes)
 
 ## T06 verify-marker
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#216 | branch: feature/E11-T06-verify-marker | pr: | depends: none
 Goal: The mark of the background run of `epic verify` stays with the run and does not pass to what the run starts.
-- [ ] E11-T06-C1: The check commands that a run of `epic verify` starts, and the tests they run, do not see the variable that marks the run.
+- [x] E11-T06-C1: The check commands that a run of `epic verify` starts, and the tests they run, do not see the variable that marks the run.
 - [ ] E11-T06-C2 [epic]: Every functional test is green when it runs inside a run of `epic verify`, on the frozen copy, so that `epic verify` of a test project is a call of its own and not the run of the outer one.
 Out of scope: other variables, a new command
 Documents: docs/commands.md (no change: the behaviour is the one it describes)

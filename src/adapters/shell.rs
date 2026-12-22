@@ -5,6 +5,8 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 
+use super::background;
+
 #[derive(Debug)]
 pub struct Finished {
     pub status: ExitStatus,
@@ -38,6 +40,8 @@ pub fn run(dir: &Path, command: &str, files: &[OsString]) -> io::Result<Finished
     for name in OF_A_HOOK {
         shell.env_remove(name);
     }
+    // The mark of a background run belongs to the run, not to the commands it starts.
+    shell.env_remove(background::EPIC_VERIFY_RUN);
     let mut child = shell.spawn()?;
     // It holds our writing ends of the pipe; the reader sees no end while they are open.
     drop(shell);
