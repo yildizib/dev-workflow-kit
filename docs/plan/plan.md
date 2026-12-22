@@ -61,6 +61,12 @@ Goal: An epic is reviewed, tested, accepted and merged into `develop`, by pull r
 Out of scope: releases
 Notes: Commands: `epic review`, `verify`, `accept`, `close`, `cancel`.
 
+### E11 hardening
+status: planned | depends: E08
+Goal: The GitHub write commands are proven against a real GitHub, the debts of E08 are paid, and the commands are tested on macOS and Linux.
+Out of scope: releases, new commands
+Notes: Runs before the release 0.1.0 is cut by hand. Tasks: T01 try `epic close`, `epic cancel` and the `gh` write commands against a throwaway private repository; T02 `epic cancel` makes the docs branch that carries the plan folder to `develop` and deletes the branches; T03 `epic verify` runs in the background; T04 command tests on macOS in an isolated tmux session and on Linux in Docker; T05 switch on `trackers: github` for this project, only after T01 is green. Pays the three debts of E08 in `docs/plan/debts.md`.
+
 ## Release 0.2.0: releases
 
 Must have:
@@ -68,7 +74,7 @@ Must have:
 - a release carries the compiled program, and git never does
 
 ### E09 release
-status: planned | depends: E08
+status: planned | depends: E11
 Goal: A release or a hotfix reaches `main` after the full QA.
 Out of scope: publishing pages
 Notes: Commands: `release`, `fix`. Packs only compiled files, built from the tag in a clean copy, and attaches them to the release with their checksums. Decides for which platforms.
@@ -97,3 +103,4 @@ Parts of the product document that no epic covers so far:
 
 - 2026-12-21: hooks on a branch without the kit added to E03; the `.gitignore` groups of other languages added to E10. Both came up in E02, approved by the developer.
 - 2026-12-21: the package of a release added to E09 and to release 0.1.0, because no epic covered it (asked by the developer).
+- 2026-12-22: epic E11 hardening added before E09, which now depends on it. It pays the debts of E08, proves the GitHub write commands against a real GitHub and adds tests on macOS and Linux (asked by the developer).
