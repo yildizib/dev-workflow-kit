@@ -22,7 +22,7 @@ Out of scope: switching on `trackers: github` here (T05)
 Documents: docs/commands.md (the proof of the GitHub commands)
 
 ## T02 epic-cancel-complete
-status: verified | issue: pending | branch: feature/E11-T02-epic-cancel-complete | pr: | depends: T01
+status: completed | issue: pending | branch: feature/E11-T02-epic-cancel-complete | pr: local (7335870) | depends: T01
 Goal: `epic cancel --approved` finishes the cancellation without work by hand.
 - [x] E11-T02-C1: `devflow epic cancel --approved "<reason>"` makes a `docs/` branch from `develop` that carries the plan folder and the change of `plan.md`, and says which branch it made.
 - [x] E11-T02-C2: It deletes the epic branch and the branches of its finished tasks, here and on the remote, only after the `docs/` branch is made; a branch with unmerged commits is kept and named.
