@@ -1,0 +1,58 @@
+# E11 hardening: tasks
+
+<!-- One part like this for each task. A task takes about a day at most. A criterion that only a
+functional or screen test of the whole epic can prove is written E11-T01-C2 [epic]: ..., and one
+that no test can prove E11-T01-C3 [manual]: ...
+
+    ## T01 name
+    status: planned | issue: | branch: | pr: | depends: none
+    Goal: what is there when the task is done
+    - [ ] E11-T01-C1: what is true then
+    Out of scope: what is left out
+    Documents: what the task changes in them, or none
+-->
+
+## T01 github-proof
+status: planned | issue: | branch: | pr: | depends: none
+Goal: The `gh` write commands of devflow are tried against a real GitHub without touching this repository.
+- [ ] E11-T01-C1: `scripts/github-proof.sh <owner/repo>` runs the steps of `task finish`, `epic close` and `epic cancel` that write to GitHub (open and merge a pull request with a merge commit, close an issue as not planned) in the given repository, and prints what each step did.
+- [ ] E11-T01-C2: The script refuses the repository this project pushes to, and a repository that is not private.
+- [ ] E11-T01-C3 [manual]: The developer ran it against a throwaway private repository and every step worked; a difference that was found is corrected or written into `docs/plan/debts.md`.
+Out of scope: switching on `trackers: github` here (T05)
+Documents: docs/commands.md (the proof of the GitHub commands)
+
+## T02 epic-cancel-complete
+status: planned | issue: | branch: | pr: | depends: T01
+Goal: `epic cancel --approved` finishes the cancellation without work by hand.
+- [ ] E11-T02-C1: `devflow epic cancel --approved "<reason>"` makes a `docs/` branch from `develop` that carries the plan folder and the change of `plan.md`, and says which branch it made.
+- [ ] E11-T02-C2: It deletes the epic branch and the branches of its finished tasks, here and on the remote, only after the `docs/` branch is made; a branch with unmerged commits is kept and named.
+- [ ] E11-T02-C3: A failing step changes nothing, and the same command goes on.
+Out of scope: merging the `docs/` branch (the developer's pull request)
+Documents: docs/commands.md (`epic cancel`)
+
+## T03 verify-background
+status: planned | issue: | branch: | pr: | depends: none
+Goal: `epic verify` runs in the background, as the product document says.
+- [ ] E11-T03-C1: `devflow epic verify` starts the medium QA on the frozen copy in the background and returns at once; a second start while one runs is refused.
+- [ ] E11-T03-C2: `devflow status` says that the run is going on, and shows the result when it is done.
+- [ ] E11-T03-C3: A run that stops half way writes no green proof, and the next `epic verify` starts anew.
+Out of scope: a new command to read the run
+Documents: docs/commands.md (`epic verify`)
+
+## T04 platform-tests
+status: planned | issue: | branch: | pr: | depends: none
+Goal: The commands are tested on macOS and on Linux without touching the developer's own machine state.
+- [ ] E11-T04-C1: `scripts/test-macos.sh` runs every check command in a new tmux session with its own temporary home and git configuration, and ends the session.
+- [ ] E11-T04-C2: `scripts/test-linux.sh` runs the same in a Docker container from a copy of the source, and leaves nothing behind.
+- [ ] E11-T04-C3: Both scripts exit non-zero when a check fails, and name it.
+- [ ] E11-T04-C4 [manual]: The developer saw both scripts green on the final code of the epic.
+Out of scope: the packages of the release, other Linux platforms
+Documents: AGENTS.md of the project (the two scripts), docs/commands.md (none)
+
+## T05 trackers-on
+status: planned | issue: | branch: | pr: | depends: T01, T02, T03, T04
+Goal: This project carries its work to GitHub.
+- [ ] E11-T05-C1: `.devflow/config.yml` has `trackers: github`, and `devflow setup check` and `devflow sync status` show GitHub as connected.
+- [ ] E11-T05-C2: The three debts of E08 are removed from `docs/plan/debts.md`.
+Out of scope: more trackers
+Documents: docs/commands.md (none), docs/plan/debts.md
