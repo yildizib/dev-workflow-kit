@@ -23,7 +23,7 @@ Out of scope: OpenCode, a real session
 Documents: docs/agent-adapters.md, docs/commands.md (`setup`)
 
 ## T02 opencode-adapter
-status: verified | issue: github#249 | branch: feature/E17-T02-opencode-adapter | pr: | depends: T01
+status: completed | issue: github#249 | branch: feature/E17-T02-opencode-adapter | pr: #250 (8addbd3) | depends: T01
 Goal: OpenCode is held to the rights, proofs and bans of devflow through an adapter.
 - [x] E17-T02-C1: `devflow setup opencode` writes one fixed plugin file in `.opencode/plugins/` that hands the events before and after a tool to `devflow hook`, and `--remove` takes it away; a second run changes nothing, and a file there that devflow did not write is refused. OpenCode 2 has no event for a stop or for the start and end of a session, so the guide says what is not held there.
 - [x] E17-T02-C2: The adapter reads the events of the plugin and writes its answers, with the session and the model name of the OpenCode of the day; a block stops the tool call with the reason.
