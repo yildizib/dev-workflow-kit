@@ -52,7 +52,7 @@ Out of scope: other tools, the names of the commands
 Documents: docs/commands.md, docs/architecture/adr/0006-code-structure.md
 
 ## T05 setup-by-agent
-status: verified | issue: github#241 | branch: feature/E16-T05-setup-by-agent | pr: | depends: T04
+status: completed | issue: github#241 | branch: feature/E16-T05-setup-by-agent | pr: #242 (1824220) | depends: T04
 Goal: `setup`, `setup check` and `status` know the agents only through the registry.
 - [x] E16-T05-C1: `devflow setup <agent> [--remove]` runs the setup of the adapter with that name; `devflow help` lists the names from the registry; an unknown name is refused with the names that exist.
 - [x] E16-T05-C2: `devflow setup check` reports each registered adapter in its own part (hooks, version, what is missing), and the part of Claude Code says what it said before.
