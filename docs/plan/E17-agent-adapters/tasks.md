@@ -13,7 +13,7 @@ that no test can prove E17-T01-C3 [manual]: ...
 -->
 
 ## T01 codex-adapter
-status: verified | issue: github#247 | branch: feature/E17-T01-codex-adapter | pr: | depends: none
+status: completed | issue: github#247 | branch: feature/E17-T01-codex-adapter | pr: #248 (a36c523) | depends: none
 Goal: Codex is held to the rights, proofs and bans of devflow through an adapter.
 - [x] E17-T01-C1: The adapter reads the events of Codex and writes its answers in the format that the Codex of the day documents; where the model name comes from, and whether the hooks of a project need the trust of the developer, is checked against that version first and written in the guide for adapters.
 - [x] E17-T01-C2: `devflow setup codex` writes the hooks of devflow into `.codex/hooks.json` beside what is there, and `--remove` takes only them out; a second run changes nothing, and a file that is not understood is refused.
