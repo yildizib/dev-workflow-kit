@@ -33,6 +33,7 @@ mod hook_secrets;
 mod hook_tool;
 mod hooks;
 mod init;
+mod init_agents;
 mod init_existing;
 mod own_hooks;
 mod own_kit;
