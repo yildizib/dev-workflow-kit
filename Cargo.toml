@@ -1,0 +1,17 @@
+[package]
+name = "devflow"
+version = "0.1.0"
+edition = "2024"
+description = "A workflow tool for solo developers who build a product with an AI coding agent"
+repository = "https://github.com/yildizib/dev-workflow-kit"
+publish = false
+
+# No dependencies of any kind: docs/architecture/adr/0001-rust-standard-library-only.md
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+expect_used = "deny"
+panic = "deny"
+unwrap_used = "deny"

@@ -1,0 +1,794 @@
+//! The command line: finds the command, runs it and gives the exit code.
+
+mod brainstorm;
+mod claude;
+mod documents;
+mod epic;
+mod handover;
+mod hook;
+mod hooks;
+mod init;
+mod plan;
+mod product;
+mod rights;
+mod secrets;
+mod session;
+mod setup;
+mod show;
+mod status;
+mod sync;
+mod task;
+
+use std::ffi::OsString;
+use std::fmt::Display;
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+use crate::core::message::is_tag;
+use crate::core::secrets::review::Reading;
+use crate::core::tasks::read_id;
+use crate::formats::brainstorm::End;
+use documents::DocumentError;
+use secrets::SecretsError;
+
+const HELP: &str = "\
+devflow: a workflow tool for solo developers who build with an AI agent
+
+Usage: devflow <command>
+
+Commands:
+  help          Show this text
+  init          Set devflow up in this project
+  product start Write docs/product.md with a question for every part
+  product check [--approved]
+                Show what is missing in it, or record that the developer approved it
+  brainstorm new <topic>
+                Write the file of a topic that has to be thought through
+  brainstorm list
+                Show the open and the closed topics
+  brainstorm close <topic> planned <epic IDs>
+  brainstorm close <topic> dropped <reason>
+                Write down how a topic ended
+  plan new      Write the first plan; the product must be approved
+  plan check [--approved]
+                Look for mistakes in the plan and its documents, or record that the
+                developer approved it
+  plan show     Show the releases with their epics, status and dependencies
+  plan change [--approved <reason>]
+                Show what differs from the approved plan, or record that the developer
+                approved it
+  epic start <ID>
+                Open an epic: its branch and the files for its tasks
+  epic start --approved [AI-<vendor>-<model>]
+                Commit the plan of the epic, which the developer approved
+  epic check    Look for mistakes in the documents of the open epic
+  epic update [--cancel <task ID>] [--approved <reason>]
+                Show what differs from the approved tasks, or record that the developer
+                approved it
+  task start <ID>
+                Open a task: its branch, with its criteria locked
+  task block <reason>
+                Write down what the task of this branch waits for
+  task unblock  Go on with it
+  task verify   Run the checks of the task and write the proof of its criteria
+  epic review   Show what a review of the epic has to read
+  epic review clean
+  epic review finding open|fixed|debt <what>
+                Write the review of the epic into its review proof
+  epic cancel [--approved <reason>]
+                Show what the open epic made, or record that the developer cancelled it
+  epic close    Merge the accepted epic into develop, close its issue and delete its branch
+  epic accept   The developer accepts the verified epic (in a terminal of their own)
+  epic verify   Run the checks on a frozen copy of the epic and write the proof of the epic
+  task review   Show what a review of the task has to read
+  task review clean
+  task review finding open|fixed|debt <what>
+                Write the review into the proof
+  task finish   Check the task once more and merge it into the branch of its epic
+  task clean    List and delete what the finished tasks left: their branches and the
+                temporary files
+  task next     Name the task that comes next
+  session start Show where the work stopped, compare it with the real state, and name the next step
+  session stop [<note>]
+                Write docs/session.md; the agent adds a note of what no script knows
+  rights show   Show what the agent may do without asking, and what no right opens
+  rights grant|revoke <group>[:<right>]
+                Let the agent do a kind of step without asking; only the developer can
+  sync status   Say whether GitHub is connected, what waits and where the plan and GitHub differ
+  sync push [AI-<vendor>-<model>]
+                Carry what waits to GitHub and write the numbers back
+  setup claude [--remove]
+                Write the hooks of devflow into .claude/settings.json, or take only them out
+  setup check   Check the files of devflow and run every check command once
+  status        Show the branch, the releases, the epics and the open tasks
+  secrets scan  Search the staged content for passwords, tokens and private data
+  secrets review
+                Show the staged changes to read them, and record the result
+  secrets allow <finding> <reason>
+                Release a false alarm; only the developer can
+  hook <name>   Check a commit or a push, or answer an event of the agent's tool; the hooks call it
+  --version     Show the version
+";
+
+/// How a command ended, as the caller of the program sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    Passed,
+    /// A gate found something that is not in order.
+    Refused,
+    /// Wrong use, or an error of devflow itself.
+    Error,
+}
+
+impl From<Exit> for ExitCode {
+    fn from(exit: Exit) -> Self {
+        match exit {
+            Exit::Passed => Self::SUCCESS,
+            Exit::Refused => Self::from(1),
+            Exit::Error => Self::from(2),
+        }
+    }
+}
+
+/// Runs the command in `args` as the project wants it: with the devflow of the project.
+pub fn start(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit {
+    // These two are about the program that was called, and work also when the copy does not.
+    let about_itself = args.first().is_none_or(|command| {
+        ["help", "--help", "-h", "--version", "-V"].contains(&&*command.to_string_lossy())
+    });
+    let is_off = std::env::var_os(handover::SWITCH).is_some_and(|value| value == "off");
+    if !about_itself && !is_off {
+        let handed_over = match std::env::current_dir() {
+            Ok(dir) => handover::run(&dir, args, err),
+            // The command itself reports this.
+            Err(_) => Ok(()),
+        };
+        if let Err(error) = handed_over {
+            return failed(err, &error).unwrap_or(Exit::Error);
+        }
+    }
+    run(args, out, err)
+}
+
+/// Runs the command in `args` (without the program name).
+pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit {
+    // Output that cannot be written is an error: a result nobody saw is not a pass.
+    dispatch(args, out, err).unwrap_or(Exit::Error)
+}
+
+fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
+    let Some((command, rest)) = args.split_first() else {
+        return wrong_use(err, "no command given");
+    };
+    let mut command = command.to_string_lossy().into_owned();
+    let mut rest = rest;
+    let seconds = match command.as_str() {
+        "setup" => "check or claude",
+        "epic" => "start, check, update, review, verify, accept, close or cancel",
+        "task" => "start, block, unblock, verify, review, finish, clean or next",
+        "plan" => "new, check, show or change",
+        "product" => "start or check",
+        "brainstorm" => "new, list or close",
+        "secrets" => "scan, review or allow",
+        "hook" => {
+            "pre-commit, commit-msg, pre-push, pre-tool-use, post-tool-use, stop, session-start or session-end"
+        }
+        "sync" => "status or push",
+        "rights" => "show, grant or revoke",
+        "session" => "start or stop",
+        _ => "",
+    };
+    if !seconds.is_empty() {
+        let Some((step, after)) = rest.split_first() else {
+            return wrong_use(err, &format!("'{command}' needs a second word: {seconds}"));
+        };
+        command = format!("{command} {}", step.to_string_lossy());
+        rest = after;
+    }
+    let known = matches!(
+        command.as_str(),
+        "help"
+            | "--help"
+            | "-h"
+            | "--version"
+            | "-V"
+            | "init"
+            | "setup check"
+            | "setup claude"
+            | "product start"
+            | "product check"
+            | "brainstorm new"
+            | "brainstorm list"
+            | "brainstorm close"
+            | "plan new"
+            | "plan check"
+            | "plan show"
+            | "plan change"
+            | "epic start"
+            | "epic check"
+            | "epic update"
+            | "epic review"
+            | "epic verify"
+            | "epic accept"
+            | "epic close"
+            | "epic cancel"
+            | "task start"
+            | "task block"
+            | "task unblock"
+            | "task verify"
+            | "task review"
+            | "task finish"
+            | "task clean"
+            | "task next"
+            | "sync status"
+            | "sync push"
+            | "session start"
+            | "session stop"
+            | "rights show"
+            | "rights grant"
+            | "rights revoke"
+            | "status"
+            | "secrets scan"
+            | "secrets review"
+            | "secrets allow"
+            | "hook pre-commit"
+            | "hook commit-msg"
+            | "hook pre-push"
+            | "hook pre-tool-use"
+            | "hook post-tool-use"
+            | "hook stop"
+            | "hook session-start"
+            | "hook session-end"
+    );
+    if !known {
+        return wrong_use(err, &format!("unknown command '{command}'"));
+    }
+    let takes = match command.as_str() {
+        // git names the file with the message.
+        "hook commit-msg" | "brainstorm new" | "task start" | "sync push" | "rights grant"
+        | "rights revoke" | "setup claude" => 1,
+        "epic start" => 2,
+        // The IDs or the reason, in as many words as it takes.
+        "brainstorm close" | "plan change" | "epic update" | "epic review" | "epic cancel"
+        | "task block" | "task review" | "session stop" => usize::MAX,
+        "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
+            1
+        }
+        "secrets review" => 3,
+        // The remote, by its name and its address.
+        "secrets allow" | "hook pre-push" => 2,
+        _ => 0,
+    };
+    if let Some(extra) = rest.get(takes) {
+        let extra = extra.to_string_lossy();
+        return wrong_use(
+            err,
+            &format!("'{command}' takes no such argument: '{extra}'"),
+        );
+    }
+    let text = match command.as_str() {
+        "product start" => match product::start(&std::env::current_dir()?, out) {
+            Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
+        "product check" => {
+            let is_approved = !rest.is_empty();
+            match product::check(&std::env::current_dir()?, is_approved, out) {
+                Ok(exit) => return Ok(exit),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "plan check" => {
+            let is_approved = !rest.is_empty();
+            match plan::check(&std::env::current_dir()?, is_approved, out) {
+                Ok(exit) => return Ok(exit),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "plan new" | "plan show" | "plan change" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let result = match command.as_str() {
+                "plan new" => plan::new(&dir),
+                "plan change" if words.is_empty() => plan::change(&dir, None),
+                "plan change" => {
+                    // One line, also when the reason has more.
+                    let reason = words[1..].join(" ");
+                    let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let has_reason = reason.contains(|c: char| c.is_alphanumeric());
+                    if words[0] != "--approved" || !has_reason {
+                        let message = "it is `devflow plan change`, and after the approval `devflow \
+                                       plan change --approved <reason>`";
+                        return wrong_use(err, message);
+                    }
+                    plan::change(&dir, Some(&reason))
+                }
+                _ => plan::show(&dir),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "epic check" => match epic::check(&std::env::current_dir()?, out) {
+            Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
+        "epic update" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            // One line, also when the reason has more.
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let (cancel, words) = match &words[..] {
+                ["--cancel", id, rest @ ..] => match read_id(id) {
+                    Ok(id) => (Some(id), rest),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                words => (None, words),
+            };
+            let reason = match words {
+                [] => None,
+                ["--approved", reason @ ..]
+                    if reason
+                        .iter()
+                        .any(|word| word.contains(char::is_alphanumeric)) =>
+                {
+                    Some(reason.join(" "))
+                }
+                _ => {
+                    let message = "it is `devflow epic update`, with `--cancel <task ID>` to \
+                                   cancel a task, and after the approval with `--approved \
+                                   <reason>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match epic::update(&dir, cancel, reason.as_deref()) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "epic start" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let result = match words.iter().map(|word| &**word).collect::<Vec<_>>()[..] {
+                ["--approved"] => epic::approve(&dir, None),
+                ["--approved", tag] if is_tag(tag) => epic::approve(&dir, Some(tag)),
+                [id] if id != "--approved" => match id.parse() {
+                    Ok(id) => epic::start(&dir, id),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                _ => {
+                    let message = "it is `devflow epic start <ID>`, and after the approval \
+                                   `devflow epic start --approved [AI-<vendor>-<model>]`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "task start" | "task block" | "task unblock" | "task finish" | "task clean"
+        | "task next" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            // One line, also when the reason has more.
+            let words = words.join(" ");
+            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+            let result = match command.as_str() {
+                "task start" => match read_id(&words) {
+                    Ok((epic, task)) => task::start(&dir, epic, task),
+                    Err(message) => return wrong_use(err, &message),
+                },
+                "task block" if !words.contains(|c: char| c.is_alphanumeric()) => {
+                    return wrong_use(err, "it is `devflow task block <reason>`");
+                }
+                "task block" => task::block(&dir, &words),
+                "task finish" => task::finish(&dir),
+                "task clean" => task::clean(&dir, out),
+                "task next" => task::next(&dir),
+                _ => task::unblock(&dir),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "setup claude" => {
+            let remove = match rest.first().map(|word| word.to_string_lossy().into_owned()) {
+                None => false,
+                Some(word) if word == "--remove" => true,
+                Some(word) => {
+                    return wrong_use(
+                        err,
+                        &format!("'setup claude' takes `--remove` or nothing, not '{word}'"),
+                    );
+                }
+            };
+            match claude::install(&std::env::current_dir()?, remove) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "session start" | "session stop" => {
+            let dir = std::env::current_dir()?;
+            // The notes of the agent: one line, whatever the words are.
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let note = words
+                .join(" ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let result = match command.as_str() {
+                "session start" => session::start(&dir),
+                _ => session::stop(&dir, &note),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "rights show" | "rights grant" | "rights revoke" => {
+            let dir = std::env::current_dir()?;
+            let word = rest.first().map(|word| word.to_string_lossy().into_owned());
+            let result = match (command.as_str(), word) {
+                ("rights show", _) => rights::show(&dir),
+                (_, None) => {
+                    return wrong_use(
+                        err,
+                        &format!("it is `devflow {command} <group>` or `<group>:<right>`"),
+                    );
+                }
+                (_, Some(word)) => rights::change(&dir, command == "rights grant", &word),
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "sync push" => {
+            let tag = rest.first().map(|word| word.to_string_lossy().into_owned());
+            match sync::push(&std::env::current_dir()?, tag.as_deref()) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "sync status" => match sync::status(&std::env::current_dir()?) {
+            Ok(Ok(text)) => text,
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "epic review" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let result = match &words[..] {
+                [] => epic::show_review(&dir),
+                ["clean"] => epic::record_review(&dir, epic::Reading::Clean),
+                ["finding", state, what @ ..] if !what.is_empty() => match state.parse() {
+                    Ok(state) => {
+                        let what = what.join(" ");
+                        epic::record_review(&dir, epic::Reading::Finding(state, &what))
+                    }
+                    Err(message) => return wrong_use(err, &message),
+                },
+                _ => {
+                    let message = "it is `devflow epic review`, then `devflow epic review clean` \
+                                   or `devflow epic review finding open|fixed|debt <what>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "task review" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let result = match &words[..] {
+                [] => task::show_review(&dir),
+                ["clean"] => task::record_review(&dir, task::Reading::Clean),
+                ["finding", state, what @ ..] if !what.is_empty() => match state.parse() {
+                    Ok(state) => {
+                        let what = what.join(" ");
+                        task::record_review(&dir, task::Reading::Finding(state, &what))
+                    }
+                    Err(message) => return wrong_use(err, &message),
+                },
+                _ => {
+                    let message = "it is `devflow task review`, then `devflow task review clean` \
+                                   or `devflow task review finding open|fixed|debt <what>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "epic cancel" => {
+            let dir = std::env::current_dir()?;
+            let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+            let words = words.join(" ");
+            let words: Vec<&str> = words.split_whitespace().collect();
+            let result = match &words[..] {
+                [] => epic::cancel(&dir, None),
+                ["--approved", reason @ ..]
+                    if reason
+                        .iter()
+                        .any(|word| word.contains(char::is_alphanumeric)) =>
+                {
+                    epic::cancel(&dir, Some(&reason.join(" ")))
+                }
+                _ => {
+                    let message = "it is `devflow epic cancel`, and after the approval \
+                                   `devflow epic cancel --approved <reason>`";
+                    return wrong_use(err, message);
+                }
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "epic close" => match epic::close(&std::env::current_dir()?) {
+            Ok(Ok(text)) => text,
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "epic accept" => match epic::accept(&std::env::current_dir()?) {
+            Ok(Ok(text)) => text,
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "epic verify" => match epic::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "task verify" => match task::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "setup check" => match setup::check(&std::env::current_dir()?, out) {
+            Ok(exit) => return Ok(exit),
+            Err(error) => return failed(err, &error),
+        },
+        _ if command.starts_with("brainstorm ") => {
+            let Some(result) = about_a_topic(&command, rest)? else {
+                return wrong_use(
+                    err,
+                    "it is `devflow brainstorm new <topic>`, `devflow brainstorm list`, and \
+                     `devflow brainstorm close <topic> planned <epic IDs>` or \
+                     `... <topic> dropped <reason>`",
+                );
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        _ if command.starts_with("secrets ") => {
+            let Some(result) = about_secrets(&command, rest)? else {
+                return wrong_use(
+                    err,
+                    "it is `devflow secrets review`, then `devflow secrets review <id> clean` or \
+                     `... <id> finding <what>`, and `devflow secrets allow <finding> <reason>`",
+                );
+            };
+            match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<SecretsError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "hook pre-commit" => return hooked(hook::pre_commit(&std::env::current_dir()?, out), err),
+        "hook post-tool-use" | "hook stop" | "hook session-start" | "hook session-end" => {
+            let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
+            let dir = std::env::current_dir()?;
+            let said = match command.as_str() {
+                "hook post-tool-use" => hook::post_tool_use(&dir, &event),
+                "hook stop" => hook::stop(&dir, &event),
+                "hook session-start" => hook::session_start(&dir, &event),
+                _ => hook::session_end(&dir, &event),
+            };
+            write!(out, "{said}")?;
+            return Ok(Exit::Passed);
+        }
+        "hook pre-tool-use" => {
+            // Claude Code gives the event on the standard input and reads the answer from the
+            // standard output; a decision is no failure, so the exit code stays 0.
+            let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
+            write!(
+                out,
+                "{}",
+                hook::pre_tool_use(&std::env::current_dir()?, &event)
+            )?;
+            return Ok(Exit::Passed);
+        }
+        "hook pre-push" => {
+            let Some(remote) = rest.first() else {
+                return wrong_use(err, "'hook pre-push' needs the name of the remote");
+            };
+            let dir = std::env::current_dir()?;
+            let pushed = io::read_to_string(io::stdin().lock())?;
+            // git leaves its own output free for programs that read it.
+            let result = hook::pre_push(&dir, &remote.to_string_lossy(), &pushed, err);
+            return hooked(result, err);
+        }
+        "hook commit-msg" => {
+            let Some(file) = rest.first() else {
+                return wrong_use(err, "'hook commit-msg' needs the file with the message");
+            };
+            let result = hook::commit_msg(&std::env::current_dir()?, file.as_ref());
+            return hooked(result, err);
+        }
+        "init" => match init::run(&std::env::current_dir()?) {
+            Ok(text) => text,
+            Err(error) => return failed(err, &error),
+        },
+        "status" => match status::text(&std::env::current_dir()?) {
+            Ok(text) => text,
+            Err(error) => return failed(err, &error),
+        },
+        "--version" | "-V" => format!("devflow {}\n", env!("CARGO_PKG_VERSION")),
+        _ => HELP.to_owned(),
+    };
+    out.write_all(text.as_bytes())?;
+    out.flush()?;
+    Ok(Exit::Passed)
+}
+
+/// `None` when the words after the command do not fit.
+fn about_secrets(command: &str, rest: &[OsString]) -> io::Result<Option<secrets::Answer>> {
+    let dir = std::env::current_dir()?;
+    let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+    let words: Vec<&str> = words.iter().map(|word| &**word).collect();
+    Ok(Some(match (command, &words[..]) {
+        ("secrets scan", []) => secrets::scan(&dir),
+        ("secrets review", []) => secrets::show(&dir),
+        ("secrets review", [id, "clean"]) => secrets::review(&dir, id, Reading::Clean),
+        ("secrets review", [id, "finding", what]) if !what.trim().is_empty() => {
+            secrets::review(&dir, id, Reading::Finding((*what).to_owned()))
+        }
+        ("secrets allow", [finding, reason]) => secrets::allow(&dir, finding, reason),
+        _ => return Ok(None),
+    }))
+}
+
+/// `None` when the words after the command do not fit.
+fn about_a_topic(command: &str, rest: &[OsString]) -> io::Result<Option<documents::Answer>> {
+    let dir = std::env::current_dir()?;
+    let words: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+    let words: Vec<&str> = words
+        .iter()
+        .flat_map(|word| word.split_whitespace())
+        .collect();
+    let end = match (command, &words[..]) {
+        ("brainstorm new", [topic]) => return Ok(Some(brainstorm::new(&dir, topic))),
+        ("brainstorm list", []) => return Ok(Some(brainstorm::list(&dir))),
+        ("brainstorm close", [_, "planned", ids @ ..]) => {
+            let ids = ids.iter().flat_map(|word| word.split(','));
+            let ids = ids.filter(|id| !id.is_empty()).map(str::parse);
+            let mut ids: Vec<_> = match ids.collect() {
+                Ok(ids) => ids,
+                Err(_) => return Ok(None),
+            };
+            ids.sort_unstable();
+            ids.dedup();
+            End::Planned(ids)
+        }
+        ("brainstorm close", [_, "dropped", reason @ ..]) => End::Dropped(reason.join(" ")),
+        _ => return Ok(None),
+    };
+    let is_empty = match &end {
+        End::Planned(ids) => ids.is_empty(),
+        End::Dropped(reason) => !reason.contains(|c: char| c.is_alphanumeric()),
+    };
+    Ok((!is_empty).then(|| brainstorm::close(&dir, words[0], &end)))
+}
+
+/// Shows why a gate stops the step.
+fn hooked<E: Display>(result: Result<Vec<String>, E>, err: &mut dyn Write) -> io::Result<Exit> {
+    let reasons = match result {
+        Ok(reasons) => reasons,
+        Err(error) => return failed(err, &error),
+    };
+    for reason in &reasons {
+        writeln!(err, "devflow: {reason}")?;
+    }
+    Ok(match reasons.is_empty() {
+        true => Exit::Passed,
+        false => Exit::Refused,
+    })
+}
+
+fn failed(err: &mut dyn Write, error: &dyn Display) -> io::Result<Exit> {
+    writeln!(err, "devflow: {error}")?;
+    Ok(Exit::Error)
+}
+
+fn wrong_use(err: &mut dyn Write, message: &str) -> io::Result<Exit> {
+    writeln!(
+        err,
+        "devflow: {message}. Run `devflow help` to see the commands."
+    )?;
+    Ok(Exit::Error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_with(args: &[&str]) -> (Exit, String, String) {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let exit = run(&args, &mut out, &mut err);
+        (
+            exit,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        )
+    }
+
+    #[test]
+    fn help_goes_to_stdout() {
+        let (exit, out, err) = run_with(&["help"]);
+        assert_eq!((exit, out.as_str(), err.as_str()), (Exit::Passed, HELP, ""));
+    }
+
+    #[test]
+    fn no_command_is_wrong_use() {
+        let (exit, out, err) = run_with(&[]);
+        assert_eq!((exit, out.as_str()), (Exit::Error, ""));
+        assert!(err.contains("no command given"), "{err}");
+    }
+
+    #[test]
+    fn an_extra_argument_is_refused() {
+        let (exit, out, err) = run_with(&["--version", "now"]);
+        assert_eq!((exit, out.as_str()), (Exit::Error, ""));
+        assert!(err.contains("'now'"), "{err}");
+    }
+
+    #[test]
+    fn setup_needs_a_known_second_word() {
+        for (args, expected) in [
+            (&["setup"][..], "'setup' needs a second word"),
+            (&["setup", "now"], "unknown command 'setup now'"),
+            (
+                &["setup", "check", "all"],
+                "'setup check' takes no such argument",
+            ),
+        ] {
+            let (exit, out, err) = run_with(args);
+            assert_eq!((exit, out.as_str()), (Exit::Error, ""));
+            assert!(err.contains(expected), "{err}");
+        }
+    }
+
+    #[test]
+    fn output_that_cannot_be_written_is_an_error() {
+        let mut full: &mut [u8] = &mut [];
+        let exit = run(&["help".into()], &mut full, &mut Vec::new());
+        assert_eq!(exit, Exit::Error);
+    }
+}

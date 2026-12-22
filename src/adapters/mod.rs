@@ -1,0 +1,13 @@
+//! What connects devflow to other programs and to files.
+
+pub mod agent;
+pub mod background;
+pub mod git;
+pub mod github;
+pub mod hooks;
+pub mod program;
+pub mod project_files;
+pub mod shell;
+pub mod temporary;
+pub mod terminal;
+pub mod written_files;

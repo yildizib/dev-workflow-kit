@@ -1,0 +1,327 @@
+//! `devflow epic verify`: the medium QA on a frozen copy and the proof of the epic.
+
+use std::fs;
+use std::io;
+
+use crate::repository::TempDir;
+use crate::task_finish::{finish, verify};
+use crate::task_start::{TASKS, run};
+use crate::task_verify::{CONFIG, change, read, started_with, tests};
+
+const PROOF: &str = "docs/plan/E02-payment/proofs/epic.md";
+const GREEN: [(&str, &str); 2] = [
+    ("a::e02_t01_c1_refuses", "ok"),
+    ("a::e02_t01_c2_shows", "ok"),
+];
+
+/// An epic with one task, which is finished and cleaned. The checkout is on the epic branch.
+fn finished(name: &str) -> io::Result<TempDir> {
+    let one = TASKS.split("## T02").next().unwrap_or(TASKS);
+    let dir = started_with(name, &tests(&GREEN), one)?;
+    verify(&dir)?;
+    let (code, text) = finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = run(&dir, &["task", "clean"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(dir)
+}
+
+/// Runs `epic verify`, which starts the checks in the background, and waits until the run is over.
+/// Gives the exit and the text as the run in the foreground did: what the command said, then what
+/// the run wrote. A command that refused to start gives what it said.
+pub fn verified(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    let (code, started) = run(dir, &["epic", "verify"])?;
+    if code != Some(0) {
+        return Ok((code, started));
+    }
+    let folder = dir.path().join(".git/devflow");
+    wait_for_the_end(&folder)?;
+    let log = fs::read_to_string(folder.join("epic-verify.log"))?;
+    let result = fs::read_to_string(folder.join("epic-verify.result"))?;
+    let code = match result.lines().next() {
+        Some("passed") => Some(0),
+        _ => Some(1),
+    };
+    Ok((code, format!("{started}{log}")))
+}
+
+/// Waits, for two minutes at most, until the lock of the run is gone.
+pub fn wait_for_the_end(folder: &std::path::Path) -> io::Result<()> {
+    for _ in 0..2400 {
+        if !folder.join("epic-verify.lock").exists() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err(io::Error::other("the run did not end in two minutes"))
+}
+
+fn epic_verify(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    verified(dir)
+}
+
+#[test]
+fn e08_t02_c1_every_check_runs_on_a_frozen_copy_and_a_failure_is_named() {
+    let dir = finished("epic-verify-copy").unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(".git/devflow/epic"), "{text}");
+    for check in [
+        "format",
+        "lint",
+        "build",
+        "tests",
+        "architecture",
+        "functional",
+        "end_to_end",
+    ] {
+        assert!(text.contains(check), "{check}: {text}");
+    }
+    assert!(text.contains("Epic E02 payment is verified"), "{text}");
+    let proof = read(&dir, PROOF).unwrap();
+    assert!(
+        proof.contains("Written by `devflow epic verify`"),
+        "{proof}"
+    );
+    // What a check writes in the copy stays out of the project.
+    assert_eq!(
+        dir.git_answer(&["status", "--porcelain"])
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+
+    // A check that fails is named, and nothing is called verified.
+    let broken = CONFIG.replace("lint: sh check.sh lint", "lint: false");
+    change(&dir, ".devflow/config.yml", &broken).unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("not verified: lint failed"), "{text}");
+    assert!(read(&dir, PROOF).unwrap().contains("| lint | failed |"));
+}
+
+#[test]
+fn e08_t02_c1_the_tests_of_every_criterion_run_again_on_the_final_code() {
+    let dir = finished("epic-verify-again").unwrap();
+    let proof = |dir: &TempDir| read(dir, PROOF).unwrap();
+    epic_verify(&dir).unwrap();
+    let text = proof(&dir);
+    assert!(text.contains("| E02-T01-C1 |"), "{text}");
+    assert!(text.contains("a::e02_t01_c1_refuses"), "{text}");
+
+    // The code of the task was green once; now a test of it is red.
+    let red = tests(&[
+        ("a::e02_t01_c1_refuses", "FAILED"),
+        ("a::e02_t01_c2_shows", "ok"),
+    ]);
+    change(&dir, "tests.sh", &red).unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("failed: a::e02_t01_c1_refuses"), "{text}");
+    assert!(text.contains("E02-T01-C1 is red"), "{text}");
+}
+
+#[test]
+fn e08_t02_c2_an_epic_criterion_must_turn_green() {
+    let dir = finished("epic-verify-epic").unwrap();
+    let none = tests(&[("a::e02_t01_c1_refuses", "ok"), ("other", "ok")]);
+    change(&dir, "tests.sh", &none).unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("E02-T01-C2 [epic] is empty"), "{text}");
+    change(&dir, "tests.sh", &tests(&GREEN)).unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(read(&dir, PROOF).unwrap().contains("| E02-T01-C2 [epic] |"));
+}
+
+#[test]
+fn e08_t02_c2_the_coverage_of_the_changed_code_must_reach_the_threshold() {
+    let dir = finished("epic-verify-coverage").unwrap();
+    let config = CONFIG.replace("coverage: sh check.sh coverage", "coverage: sh cov.sh");
+    let config = format!("{config}results:\n  coverage: lcov.info\n");
+    change(&dir, ".devflow/config.yml", &config).unwrap();
+    let report = |reached: u32| {
+        format!(
+            "printf 'SF:%s/check.sh\\nLF:10\\nLH:{reached}\\nend_of_record\\n' \"$PWD\" > lcov.info\n"
+        )
+    };
+    change(&dir, "cov.sh", &report(5)).unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("the tests reach 50.0% of the code the epic changed"),
+        "{text}"
+    );
+    change(&dir, "cov.sh", &report(9)).unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF).unwrap();
+    assert!(proof.contains("the tests reach 9 of 10 lines"), "{proof}");
+}
+
+#[test]
+fn e08_t02_c3_the_proof_has_the_fingerprint_and_a_demo_to_follow() {
+    let dir = finished("epic-verify-demo").unwrap();
+    epic_verify(&dir).unwrap();
+    let proof = read(&dir, PROOF).unwrap();
+    let code = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    assert!(!code.is_empty());
+    for line in [
+        "# E02 payment: proof",
+        "Fingerprint: ",
+        "| E02-T01-C1 | A wrong card is refused. |",
+        "| E02-T01-C2 [epic] | The card is shown. | a::e02_t01_c2_shows | green |",
+        "## Demo",
+        "1. `git switch epic/E02-payment`",
+        "2. Build it: `sh check.sh build`",
+        "- E02-T01-C2 [epic]: The card is shown.: green",
+        "- build: passed",
+        "The review of the epic is not complete: the epic has no review",
+    ] {
+        assert!(proof.contains(line), "{line}\n{proof}");
+    }
+    // After the review, the demo says so.
+    run(&dir, &["epic", "review", "clean"]).unwrap();
+    dir.commit_all().unwrap();
+    epic_verify(&dir).unwrap();
+    let proof = read(&dir, PROOF).unwrap();
+    assert!(
+        proof.contains("The review of the epic is complete for this code."),
+        "{proof}"
+    );
+}
+
+#[test]
+fn e08_t02_c4_only_committed_code_of_a_finished_epic_is_verified() {
+    let dir = finished("epic-verify-gate").unwrap();
+    std::fs::write(dir.path().join("more.sh"), "echo\n").unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("not committed"), "{text}");
+    let open = started_with("epic-verify-open", &tests(&GREEN), TASKS).unwrap();
+    let (code, text) = epic_verify(&open).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("not the branch of the open epic"), "{text}");
+}
+
+/// Makes the lint check wait until the file `gate` exists, so that a test decides when the run is
+/// over. The file lies next to the project, not in it.
+fn gated(dir: &TempDir) -> io::Result<String> {
+    let gate = format!("{}-gate", dir.path().display());
+    let wait = format!("lint: while [ ! -e {gate} ]; do sleep 0.05; done");
+    change(
+        dir,
+        ".devflow/config.yml",
+        &CONFIG.replace("lint: sh check.sh lint", &wait),
+    )?;
+    Ok(gate)
+}
+
+fn folder(dir: &TempDir) -> std::path::PathBuf {
+    dir.path().join(".git/devflow")
+}
+
+#[test]
+fn e11_t03_c1_the_verify_starts_in_the_background_and_a_second_start_is_refused() {
+    let dir = finished("epic-verify-background").unwrap();
+    let gate = gated(&dir).unwrap();
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("run in the background"), "{text}");
+    // The command is back while the check still waits, so there is no proof yet.
+    assert!(read(&dir, PROOF).is_err());
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("has gone on for"), "{text}");
+    fs::write(&gate, "").unwrap();
+    wait_for_the_end(&folder(&dir)).unwrap();
+    assert!(read(&dir, PROOF).unwrap().contains("verified"));
+    let _ = fs::remove_file(&gate);
+}
+
+#[test]
+fn e11_t03_c2_the_status_says_that_the_run_goes_on_and_shows_the_result() {
+    let dir = finished("epic-verify-status").unwrap();
+    let gate = gated(&dir).unwrap();
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (_, text) = run(&dir, &["status"]).unwrap();
+    assert!(
+        text.contains("Epic verify: the checks have been running for"),
+        "{text}"
+    );
+    fs::write(&gate, "").unwrap();
+    wait_for_the_end(&folder(&dir)).unwrap();
+    let (_, text) = run(&dir, &["status"]).unwrap();
+    assert!(
+        text.contains("Epic verify: the last run is done: verified."),
+        "{text}"
+    );
+    let _ = fs::remove_file(&gate);
+}
+
+#[test]
+fn e11_t03_c3_a_run_that_is_killed_writes_no_proof_and_the_next_one_starts_anew() {
+    let dir = finished("epic-verify-killed").unwrap();
+    let gate = gated(&dir).unwrap();
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    // The run writes its process number into the lock when it starts.
+    let lock = folder(&dir).join("epic-verify.lock");
+    let pid = loop {
+        let text = fs::read_to_string(&lock).unwrap();
+        if let Some(pid) = text
+            .strip_prefix("running ")
+            .and_then(|t| t.split(' ').nth(1))
+        {
+            break pid.to_owned();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &pid])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    // The lock goes with the process; the status finds a run that stopped half way.
+    let said = loop {
+        let (_, text) = run(&dir, &["status"]).unwrap();
+        if text.contains("stopped half way") {
+            break text;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert!(said.contains("wrote no proof"), "{said}");
+    assert!(read(&dir, PROOF).is_err(), "a killed run leaves no proof");
+
+    fs::write(&gate, "").unwrap();
+    let (code, text) = run(&dir, &["epic", "verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("starts anew"), "{text}");
+    wait_for_the_end(&folder(&dir)).unwrap();
+    assert!(read(&dir, PROOF).unwrap().contains("verified"));
+    let _ = fs::remove_file(&gate);
+}
+
+#[test]
+fn e11_t06_c2_an_epic_verify_inside_a_run_of_epic_verify_is_a_call_of_its_own() {
+    let outer = finished("epic-verify-outer").unwrap();
+    let inner = finished("epic-verify-inner").unwrap();
+    // A check of the outer run calls `epic verify` of another project, as a test does when it runs
+    // inside the frozen copy. It must start a run of its own and not take the outer one for itself.
+    let call = format!(
+        "lint: cd {} && {} epic verify | grep -q 'run in the background'",
+        inner.path().display(),
+        env!("CARGO_BIN_EXE_devflow"),
+    );
+    let config = CONFIG.replace("lint: sh check.sh lint", &call);
+    change(&outer, ".devflow/config.yml", &config).unwrap();
+    let (code, text) = verified(&outer).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Epic E02 payment is verified"), "{text}");
+    // The call of the check started a run in the inner project; it ends on its own.
+    wait_for_the_end(&folder(&inner)).unwrap();
+    assert!(read(&inner, PROOF).unwrap().contains("verified"));
+}

@@ -1,0 +1,190 @@
+//! `devflow hook pre-tool-use` before the agent changes a file. The events are given as text.
+
+use std::fs;
+use std::io;
+
+use crate::hook_tool::{event, quoted, try_answer};
+use crate::repository::TempDir;
+use crate::task_verify::{GREEN, PROOF, started, tests};
+
+const TASKS: &str = "docs/plan/E02-payment/tasks.md";
+
+fn project(name: &str) -> io::Result<TempDir> {
+    let dir = started(name, &tests(&GREEN))?;
+    fs::write(
+        dir.path().join("docs/coding-standards.md"),
+        "# Coding standards\n\nStatus: accepted (2026-12-21)\n\n- one\n",
+    )?;
+    fs::write(
+        dir.path().join("AGENTS.md"),
+        "<!-- devflow:start (x) -->\nOne agent.\n<!-- devflow:end -->\n\nMy part.\n",
+    )?;
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+fn path(dir: &TempDir, file: &str) -> String {
+    dir.path().join(file).display().to_string()
+}
+
+fn write(dir: &TempDir, file: &str, content: &str) -> io::Result<(String, String)> {
+    let input = format!(
+        "{{\"file_path\":{},\"content\":{}}}",
+        quoted(&path(dir, file)),
+        quoted(content)
+    );
+    try_answer(dir, &event(dir, "Write", &input, Some("claude-opus-5-5")))
+}
+
+fn edit(dir: &TempDir, file: &str, from: &str, to: &str) -> io::Result<(String, String)> {
+    let input = format!(
+        "{{\"file_path\":{},\"old_string\":{},\"new_string\":{}}}",
+        quoted(&path(dir, file)),
+        quoted(from),
+        quoted(to)
+    );
+    try_answer(dir, &event(dir, "Edit", &input, Some("claude-opus-5-5")))
+}
+
+#[test]
+fn e07_t04_c1_what_a_command_writes_is_denied_to_a_hand() {
+    let dir = project("edit-deny").unwrap();
+    let (word, why) = edit(
+        &dir,
+        TASKS,
+        "A wrong card is refused.",
+        "A card is refused.",
+    )
+    .unwrap();
+    assert_eq!(
+        (word.as_str(), why.contains("criteria")),
+        ("deny", true),
+        "{why}"
+    );
+    let (word, _) = edit(&dir, TASKS, "- [ ] E02-T01-C1", "- [x] E02-T01-C1").unwrap();
+    assert_eq!(word, "deny");
+    let (word, _) = edit(&dir, TASKS, "status: in_progress", "status: completed").unwrap();
+    assert_eq!(word, "deny");
+    let (word, why) = write(&dir, PROOF, "# a proof").unwrap();
+    assert_eq!(word, "deny", "{why}");
+    assert!(why.contains("a proof that devflow wrote"), "{why}");
+    for file in [
+        ".devflow/version",
+        ".git/hooks/pre-commit",
+        ".git/devflow/rights",
+        "CLAUDE.md",
+        ".claude/settings.json",
+    ] {
+        let (word, why) = write(&dir, file, "x").unwrap();
+        assert_eq!(word, "deny", "{file}: {why}");
+    }
+    let (word, why) = edit(&dir, "AGENTS.md", "One agent.", "Many agents.").unwrap();
+    assert_eq!(word, "deny", "{why}");
+    // A changed edit by several steps at once.
+    let multi = format!(
+        "{{\"file_path\":{},\"edits\":[{{\"old_string\":\"A payment is made.\",\"new_string\":\"x\"}},{{\"old_string\":\"status: in_progress\",\"new_string\":\"status: verified\"}}]}}",
+        quoted(&path(&dir, TASKS))
+    );
+    let (word, _) = try_answer(
+        &dir,
+        &event(&dir, "MultiEdit", &multi, Some("claude-opus-5-5")),
+    )
+    .unwrap();
+    assert_eq!(word, "deny");
+    // A name that leads there by `..` is the same file.
+    let sneaky = format!("{}/src/../.devflow/version", dir.path().display());
+    let input = format!("{{\"file_path\":{},\"content\":\"x\"}}", quoted(&sneaky));
+    let (word, _) =
+        try_answer(&dir, &event(&dir, "Write", &input, Some("claude-opus-5-5"))).unwrap();
+    assert_eq!(word, "deny");
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".devflow/version")).unwrap(),
+        concat!(env!("CARGO_PKG_VERSION"), "\n")
+    );
+}
+
+#[test]
+fn e07_t04_c2_a_change_of_a_check_or_of_what_was_approved_is_asked() {
+    let dir = project("edit-ask").unwrap();
+    let config = ".devflow/config.yml";
+    let (word, why) = edit(&dir, config, "lint: sh check.sh lint", "lint: true").unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(
+        why.contains("the command of `lint` changes or goes"),
+        "{why}"
+    );
+    let (word, _) = edit(
+        &dir,
+        config,
+        "dependency_scan: none",
+        "dependency_scan: none\n  screen: no screens",
+    )
+    .unwrap();
+    assert_eq!(word, "ask");
+    let (word, why) = edit(&dir, "docs/coding-standards.md", "- one", "- two").unwrap();
+    assert_eq!(word, "ask", "{why}");
+    let (word, why) = edit(&dir, "AGENTS.md", "My part.", "Other part.").unwrap();
+    assert_eq!(word, "ask", "{why}");
+    // A command that is filled in where there is none, and lines beside the checks, are free.
+    let (word, _) = edit(
+        &dir,
+        config,
+        "dependency_scan: none",
+        "dependency_scan: none\ntemporary:\n  - tmp/",
+    )
+    .unwrap();
+    assert_eq!(word, "none");
+}
+
+#[test]
+fn e07_t04_c3_every_other_edit_is_left_alone() {
+    let dir = project("edit-free").unwrap();
+    for file in [
+        "src/main.rs",
+        "README.md",
+        "docs/plan/E02-payment/epic.md",
+        "sub/AGENTS.md",
+        "examples/.devflow/version",
+        "src/docs/plan/E02-payment/proofs/T01.md",
+        "fixtures/.git/hooks/pre-commit",
+    ] {
+        let (word, why) = write(&dir, file, "x").unwrap();
+        assert_eq!((word.as_str(), why.as_str()), ("none", ""), "{file}");
+    }
+    // The criteria of a task that is only planned may be written, and so may a note.
+    let (word, why) = edit(
+        &dir,
+        TASKS,
+        "- [ ] E02-T02-C1: A payment is made.",
+        "- [ ] E02-T02-C1: A payment is made at once.",
+    )
+    .unwrap();
+    assert_eq!((word.as_str(), why.as_str()), ("none", ""));
+    // A file outside the project is no business of devflow.
+    let outside = TempDir::new("edit-outside").unwrap();
+    let input = format!(
+        "{{\"file_path\":{},\"content\":\"x\"}}",
+        quoted(
+            &outside
+                .path()
+                .join(".devflow/version")
+                .display()
+                .to_string()
+        )
+    );
+    let (word, _) =
+        try_answer(&dir, &event(&dir, "Write", &input, Some("claude-opus-5-5"))).unwrap();
+    assert_eq!(word, "none");
+    // Without a path the hook cannot see what is changed, and asks.
+    let (word, _) = try_answer(
+        &dir,
+        &event(
+            &dir,
+            "Write",
+            "{\"content\":\"x\"}",
+            Some("claude-opus-5-5"),
+        ),
+    )
+    .unwrap();
+    assert_eq!(word, "ask");
+}

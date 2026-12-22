@@ -1,0 +1,179 @@
+//! A temporary folder with git, away from the git configuration of the user.
+
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+pub struct TempDir {
+    path: PathBuf,
+    parent: PathBuf,
+}
+
+impl TempDir {
+    /// `name` must be unique among the tests; they run side by side.
+    pub fn new(name: &str) -> io::Result<Self> {
+        // git answers with the real path; the temporary folder of macOS is a link.
+        let parent = std::env::temp_dir().canonicalize()?;
+        let path = parent.join(format!("devflow-{}-{name}", std::process::id()));
+        fs::create_dir(&path)?;
+        Ok(Self { path, parent })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn git(&self, args: &[&str]) -> io::Result<()> {
+        let output = self.command("git", &self.path).args(args).output()?;
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        Ok(())
+    }
+
+    /// Commits everything that is not ignored, without the hooks.
+    pub fn commit_all(&self) -> io::Result<()> {
+        self.git(&["add", "--all"])?;
+        let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+        self.git(
+            &[
+                &name[..],
+                &["commit", "--quiet", "--no-verify", "--message=all"],
+            ]
+            .concat(),
+        )
+    }
+
+    /// What `git` answers, without the line end.
+    pub fn git_answer(&self, args: &[&str]) -> io::Result<String> {
+        let output = self.command("git", &self.path).args(args).output()?;
+        assert!(output.status.success(), "git {args:?}: {output:?}");
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .trim_end()
+            .to_owned())
+    }
+
+    /// Like `devflow`, with a name for commits.
+    pub fn devflow_with_name(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
+        let mut command = self.command(env!("CARGO_BIN_EXE_devflow"), dir);
+        for who in ["AUTHOR", "COMMITTER"] {
+            command
+                .env(format!("GIT_{who}_NAME"), "Test")
+                .env(format!("GIT_{who}_EMAIL"), "test@example.com");
+        }
+        command.args(args).output()
+    }
+
+    /// The command `devflow` with these arguments, in the folder of the project, not started yet.
+    pub fn devflow_command(&self, args: &[&str]) -> Command {
+        let mut command = self.command(env!("CARGO_BIN_EXE_devflow"), &self.path);
+        for who in ["AUTHOR", "COMMITTER"] {
+            command
+                .env(format!("GIT_{who}_NAME"), "Test")
+                .env(format!("GIT_{who}_EMAIL"), "test@example.com");
+        }
+        command.args(args);
+        command
+    }
+
+    pub fn devflow(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
+        self.command(env!("CARGO_BIN_EXE_devflow"), dir)
+            .args(args)
+            .output()
+    }
+
+    /// Runs devflow with a name for commits in a terminal of its own, in which `typed` is typed.
+    pub fn devflow_in_terminal(&self, args: &[&str], typed: &str) -> io::Result<Output> {
+        self.in_terminal(args, typed, "")
+    }
+
+    /// The same with the mark that the commands of an agent have.
+    pub fn devflow_in_terminal_as_agent(&self, args: &[&str], typed: &str) -> io::Result<Output> {
+        self.in_terminal(args, typed, "1")
+    }
+
+    fn in_terminal(&self, args: &[&str], typed: &str, mark: &str) -> io::Result<Output> {
+        let program = env!("CARGO_BIN_EXE_devflow");
+        let mut command = self.command("script", &self.path);
+        // The two systems have two programs with this name.
+        if cfg!(target_os = "macos") {
+            command.args(["-q", "/dev/null", program]).args(args);
+        } else {
+            let line = format!("'{program}' {}", args.join(" "));
+            command.args(["-q", "-e", "-c", &line, "/dev/null"]);
+        }
+        for who in ["AUTHOR", "COMMITTER"] {
+            command
+                .env(format!("GIT_{who}_NAME"), "Test")
+                .env(format!("GIT_{who}_EMAIL"), "test@example.com");
+        }
+        let mut child = command
+            .env("CLAUDE_CODE_CHILD_SESSION", mark)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        // It stays open until the end: a closed one would be the end of the typed text too.
+        let mut input = child.stdin.take();
+        if let Some(input) = &mut input {
+            input.write_all(typed.as_bytes())?;
+        }
+        let output = child.wait_with_output();
+        drop(input);
+        output
+    }
+
+    /// Writes an executable script with its folder. A child process writes it: a file that this
+    /// process holds open could not be run while another test starts a process.
+    pub fn script(&self, path: &str, text: &str) -> io::Result<()> {
+        let write = r#"mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1" && chmod 755 "$1""#;
+        let status = self
+            .command("sh", &self.path)
+            .args(["-c", write, "sh", path, text])
+            .status()?;
+        assert!(status.success(), "{path}: {status}");
+        Ok(())
+    }
+
+    /// Makes a script the copy of devflow, with the note that devflow itself put it there.
+    pub fn trusted_copy(&self, text: &str) -> io::Result<()> {
+        let path = ".devflow/bin/devflow";
+        self.script(path, text)?;
+        let hash = self.git_answer(&["hash-object", "--no-filters", path])?;
+        fs::write(self.path.join(".git/devflow/program"), hash)
+    }
+
+    /// A command in `dir` that sees nothing of the settings of the user.
+    pub fn command(&self, program: &str, dir: &Path) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            // Never find a repository above the temporary folder.
+            .env("GIT_CEILING_DIRECTORIES", &self.parent);
+        // Set when the tests are started by a git hook.
+        for name in [
+            "DEVFLOW_HANDOVER",
+            "CLAUDE_CODE_CHILD_SESSION",
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_PREFIX",
+            "GIT_AUTHOR_NAME",
+            "GIT_AUTHOR_EMAIL",
+            "GIT_COMMITTER_NAME",
+            "GIT_COMMITTER_EMAIL",
+            "EMAIL",
+        ] {
+            command.env_remove(name);
+        }
+        command
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        // A folder that stays behind must not hide the result of the test.
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}

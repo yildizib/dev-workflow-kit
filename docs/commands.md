@@ -1,0 +1,252 @@
+# devflow commands
+
+Reference for every command. The [README](../README.md) is the overview; the design is in [devflow-product-plan.md](devflow-product-plan.md).
+
+Exit codes: `0` passed, `1` something is not in order, `2` wrong use or an error of devflow itself.
+
+Some steps belong to the developer alone: they need a terminal of their own, and a command of an agent is refused. They are marked **developer**.
+
+- [Project](#project): `init`, `status`, `setup check`, `setup claude`, `session`
+- [Product and plan](#product-and-plan): `product`, `brainstorm`, `plan`
+- [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
+- [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
+- [GitHub](#github): `sync status`, `sync push`
+- [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
+- [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
+- [Configuration](#configuration): `.devflow/config.yml`
+- [Criteria and proofs](#criteria-and-proofs)
+
+## Project
+
+### `devflow init`
+
+Sets devflow up: the configuration, `.gitignore`, `AGENTS.md`, `CLAUDE.md`, the folders for documents and the git hooks.
+
+- **New project** (no repository, or no commits): makes the first commit with exactly these files, and the branches `main` and `develop`; `gh-pages` is empty with a history of its own. A file of devflow that exists already stops it.
+- **Project with commits**: needs a clean working copy. Makes one commit on `kit/devflow-install`, to merge into `develop` by pull request, and adds the permanent branches that are missing. Your `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line.
+- Refuses a project that has devflow or a plan already. Never pushes. On failure it takes everything back.
+- Every project runs its own copy of devflow in `.devflow/bin/` (ignored by git); `.devflow/version` names its version. The installed `devflow` hands every command except `help` and `--version` to that copy, and puts it back after a clone when the versions agree. Only a copy that devflow made counts: its hash is kept in `.git/devflow/program`.
+- The git hooks lie in `.git/hooks`. A clone brings none; the first devflow command there switches them on. A hook of your own stays; devflow shows the lines to add. To give an install up, delete its branch and the hooks `pre-commit`, `commit-msg` and `pre-push`.
+
+### `devflow status`
+
+Shows the branch, the code fingerprint, the releases with their epics, the tasks of the open epic, whether the rights are enforced, and the next step. Works from any folder of the repository and changes nothing.
+
+- The code fingerprint changes only with code; `docs/`, `AGENTS.md` and `CLAUDE.md` do not count. A `verified` task shows as `in_progress` again when its code no longer matches its proof.
+- An epic that says `completed` while its branch is not merged into `develop` is reported.
+
+### `devflow setup check`
+
+Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, the agent hooks and the version of Claude Code. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
+
+### `devflow setup claude [--remove]`
+
+Writes the hooks of devflow into `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `SessionEnd`), next to what the file holds already; a second run changes nothing. `--remove` takes only devflow's hooks out. A file that is not JSON is refused. Start a new Claude Code session afterwards. Claude Code 2.1.345 or later hands the model of the agent to the hook.
+
+### `devflow session start` and `devflow session stop ["note"]`
+
+`stop` writes `docs/session.md` (ignored by git, overwritten at every stop) so that a new session continues from one file: branch, open epic and task, what was done and what is left, where the work stopped, the state of the checks, what waits for the developer, and the next step as one command. A note is added at the end; a stop without a note keeps the notes of this session.
+
+`start` reads the file, compares it with the real state, shows the differences (the real state wins), the notes, `devflow status` and the next step. Without a file the facts are rebuilt from git and the plan.
+
+## Product and plan
+
+### `devflow product start` and `devflow product check [--approved]`
+
+`start` writes `docs/product.md` with a question for every part (user, problem, first release, out of scope, success measure, critical core); it never overwrites. `check` names every empty part. `check --approved` records `Status: accepted (<date>)` once the developer has approved a complete file.
+
+### `devflow brainstorm`
+
+One file per topic that must be thought through before planning.
+
+- `brainstorm new <topic>` writes `docs/brainstorm/<date>-<topic>.md`.
+- `brainstorm list` shows open topics with their open questions, and closed ones with their end.
+- `brainstorm close <topic> planned E04, E05` or `brainstorm close <topic> dropped "<reason>"` writes the end. The epics must be in the plan, and no question may be open.
+
+### `devflow plan new | show | check [--approved] | change [--approved "<reason>"]`
+
+- `new` writes the first plan `docs/plan/plan.md` once the product is approved; `E01` is always the skeleton.
+- `show` lists releases with epics, status and dependencies.
+- `check` names every mistake in the plan and the documents it stands on: lines it does not understand, wrong or doubled IDs, missing goals or limits, missing or circular dependencies, coding standards without a decision record in force, changes of the approved plan without a log line, references that do not exist. `check --approved` records the approval.
+- `change` (on a `docs/` branch) shows what differs from the plan on `develop`; `change --approved "<reason>"` writes it into `## Change log`. A completed or cancelled epic does not change any more.
+
+## Epic
+
+One epic is open at a time. Its branch is `epic/E03-<name>`; its files are in `docs/plan/E03-<name>/` (`epic.md`, `tasks.md`, `proofs/`).
+
+### `devflow epic start <ID>` and `devflow epic start --approved [AI-<vendor>-<model>]`
+
+`start` opens the epic: the plan on `develop` must be approved, the epics it depends on completed, and no other epic open. It makes the branch from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. `--approved` records the developer's approval of the tasks and criteria (`Status: accepted (<date>)`) and makes the plan of the epic the first commit. With GitHub connected it opens the epic issue (`Issue: github#<n>`, otherwise `Issue: pending`).
+
+### `devflow epic check`
+
+Names every mistake in the documents of the open epic: missing goal, limits or criteria, wrong names, doubled IDs, dependencies on missing tasks, circular dependencies, a criterion of a started task that differs from the approved one, an unapproved started task, a cancelled task without a reason.
+
+### `devflow epic update [--cancel <task ID>] [--approved "<reason>"]`
+
+The way to change the tasks of an open epic. The agent edits `tasks.md`; the command shows what differs from the approved tasks and which proofs drop. `--approved` writes the date, tasks and reason into the change log of `epic.md`. A changed criterion loses its tick and proof row. `--cancel` cancels a task. A completed or cancelled task does not change.
+
+### `devflow epic review [clean | finding open|fixed|debt <what>]`
+
+The required review of the whole epic, after the last task. Works on the checked-out epic branch, with every task closed and the cleanup done.
+
+- Without arguments it shows what to read: `git diff develop...HEAD`, the epic criteria, the out-of-scope list, the coding standards.
+- `clean` records that nothing was found; `finding` records a finding. A finding ends as `fixed` or `debt` (a debt is added to `docs/plan/debts.md`).
+- The note is `proofs/epic-review.md`, for the fingerprint of the code that was read. A review of older code is marked outdated. The code must be committed.
+
+### `devflow epic verify`
+
+The medium QA. Runs every configured check, the slow ones too, on a frozen copy of the committed content in `.git/devflow/epic` (kept between runs; `setup` runs when the copy is new). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
+
+Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
+
+**It runs in the background.** The command looks at the epic, starts a copy of devflow apart from the terminal and returns at once; closing the terminal does not end the run. What the run writes is in `.git/devflow/epic-verify.log`. `devflow status` says that the checks go on, and when they are done it says whether the epic is verified. A second `epic verify` while one runs is refused. A run that was killed, or lost with the computer, writes no proof: `devflow status` says it stopped half way, and the next `epic verify` starts anew. The proof file is written only when the run reaches its end.
+
+### `devflow epic accept` (developer)
+
+Shows the demo, asks each `[manual]` criterion that is still open, then asks whether the epic is accepted; only `yes` counts. Refuses an epic without a proof for this code, with a proof that is not green, or without a review for this code. The acceptance is written into the proof for the fingerprint; `epic verify` writes the proof anew and so takes it away when the code changed.
+
+### `devflow epic close`
+
+Merges the accepted epic into `develop` as one unit. Needs the epic branch checked out, everything committed, and a review, a proof and an acceptance that are all for this code; otherwise it names what to run again, in order.
+
+1. `develop` is merged into the epic branch when it moved (a conflict is taken back and nothing changes). If that brings code, review, verify and accept are asked again.
+2. `E03: Set the epic to completed` is the last commit of the epic and touches only `docs/plan/plan.md`.
+3. With GitHub connected the branch is pushed, a pull request into `develop` is opened and merged with a merge commit, and `develop` here takes it over. Without GitHub the merge commit is made here; push `develop` afterwards.
+4. The epic issue is closed and the epic branch is deleted, here and on the remote.
+
+A close that stops after step 2 leaves an epic that says `completed` without its merge; `status` says so and the same command goes on without opening a second pull request.
+
+### `devflow epic cancel [--approved "<reason>"]`
+
+Without arguments it shows what the open epic made: merged tasks, open tasks, its branches and its issues. It changes nothing. When work is merged already, it says so: if that work should stay, do not cancel; cancel the remaining tasks with `epic update --cancel <task ID>` and close the epic normally with the smaller scope.
+
+`--approved "<reason>"` records the developer's decision. It needs the epic branch checked out, everything committed, and a branch `develop`. The open tasks and the epic become `cancelled`, and the reason goes into the change log of `epic.md`. Merged tasks keep their status.
+
+1. A branch `docs/<epic ID>-cancelled` is made from `develop`, and one commit on it holds the plan folder (`epic.md`, `tasks.md`) and the change of `plan.md`. The epic branch itself is never merged, so this branch is how the record of why reaches `develop`: push it and open a pull request. A commit that the hooks stop leaves everything as it was, and the same command goes on after what they say is done. A `docs/` branch with that name already is not overwritten.
+2. With GitHub connected the open issues are closed as not planned.
+3. Only then are branches deleted, here and on the remote: the epic branch, and the branch of a task of the epic when the epic branch holds all its commits. A task branch with commits that the epic branch does not have is kept and named. The last commit of the epic branch is printed, with the `git branch` command that brings it back. A branch that cannot be deleted is kept and named; the cancellation is recorded by then.
+
+## Task
+
+A task has the branch `feature/E03-T02-<name>`, made from the epic branch.
+
+### `devflow task start <ID>`, `task block <reason>`, `task unblock`
+
+`start` needs the approved tasks, no other open task, and every dependency completed; from then on its criteria are locked. With GitHub connected it opens the task issue (`issue: github#<n>`, otherwise `pending`). `block` sets the task to `blocked` with a reason; `unblock` takes both back. A blocked task still counts as the open one.
+
+### `devflow task verify`
+
+Runs `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture` for a committed task and writes `proofs/T02.md`: per criterion the tests that carry its ID and their result, and the fingerprint. `[epic]` and `[manual]` criteria stay open. Only when everything is green are the criteria ticked and the task `verified`.
+
+### `devflow task review [clean | finding open|fixed|debt <what>]`
+
+An optional review of one task; the note goes into its proof and is marked outdated when the code changes. Required for every task with `values: task_review: required`.
+
+### `devflow task finish`
+
+Merges the task into its epic branch as one commit, plus a second commit that records the status. It trusts neither hooks nor status and checks again: the proof is there, written by devflow on this computer, for exactly this code, every criterion green; the branch has the newest epic; no secret came in; every document named under `Documents:` changed or says why not (`README (no change: the command stays)`). `[manual]` criteria are asked in the terminal (developer). A failing step leaves both branches as they were.
+
+With GitHub connected it pushes both branches, opens and merges a pull request (one commit bound to the pushed head), brings the commit here and closes the task issue; `pr:` then says `#12 (a1b2c3d)`. A failed GitHub step changes nothing here, and the same command goes on. Without GitHub the squash commit is made here (`pr: pending (local …)` with `trackers: github`, else `pr: local (…)`).
+
+### `devflow task clean`
+
+Lists, then deletes what the finished tasks left: their branches (here and on the remote) and the `temporary:` paths of the configuration. A branch with unmerged commits and a path outside the project are kept and named. No new task starts before the list is empty.
+
+### `devflow task next`
+
+Names what comes next: the open task, the cleanup, the first task that waits for no other, or that the epic is ready to close.
+
+## GitHub
+
+A project is carried to GitHub only when `.devflow/config.yml` has `trackers: github`. devflow starts `gh` with an argument list, keeps no token and sends nothing itself. The local files stay the source.
+
+### `scripts/github-proof.sh <owner/repo>`
+
+Tries the `gh` write commands of devflow against a real GitHub, with the same arguments as `src/adapters/github.rs`: a pull request merged with `--squash` (one parent, as `task finish`) and with `--merge` (two parents, as `epic close`), an issue closed, and an issue closed as not planned (as `epic cancel`). It checks what GitHub did after each step and stops at the first difference.
+
+Use a private repository made for it, and delete it afterwards (`gh repo delete <owner/repo> --yes`). The script refuses a repository that is not private, one that cannot be read, and any repository this project pushes to.
+
+### `devflow sync status`
+
+Says whether GitHub is connected: *local only* (no tracker or no remote), *offline* (`gh` missing, not logged in, or no answer; work goes on here and what needs GitHub is recorded as pending), or *connected*. For a project with a tracker it also shows what waits and where the plan and GitHub differ (an issue closed by hand, a pull request merged on GitHub). Differences are only shown, never taken over. It changes nothing.
+
+### `devflow sync push [AI-<vendor>-<model>]`
+
+Run on the epic branch, connected. In order: stops if the remote moved; opens `pending` issues; pushes branches the remote lacks; closes the issues of tasks merged here; writes the numbers back as one commit that touches only the plan folder. A failing step stops the rest, what is done stays done, and the same command goes on.
+
+## Agent rights and hooks
+
+### `devflow rights show | grant <right> | revoke <right>`
+
+Rights are what the developer lets the agent do without asking. A right belongs to a kind of step, not a tool: `issue` (`open`, `update`, `close`), `pull-request` (`open`, `update`, `close`, `merge`), `git` (`commit`, `push`, `pull`), `cleanup` (`delete`). `grant git` or `grant git:push` grants a group or one right (developer, typed `yes`). The rights are in `.git/devflow/rights`: not committed, not shared.
+
+`show` also lists what no right opens: the steps that are always the developer's (tags, releases, merging into `main` and `gh-pages`, approving tasks, accepting, closing or cancelling an epic, manual criteria, plan changes, check commands, releasing a secret finding, the rights) and those always blocked (force push, direct commits and pushes to `main`, `develop`, `gh-pages`, skipped hooks, hand edits of rights, proofs, locked criteria, the kit and the hooks).
+
+### The hooks of Claude Code
+
+`devflow hook <event>` is called by Claude Code, not by you. Every answer is in the format of Claude Code and never fails a session.
+
+- **`pre-tool-use`** decides every tool. A step that needs a proof (push, pull request, `task finish`) is **stopped** without it, naming the missing check. What is always blocked is **denied**; what is always the developer's is **asked**; a granted right lets a step **pass**; a missing right makes the agent **ask**. Commands that cannot be taken apart (`$(...)`, backticks, `$VAR`, here documents, pipes into a shell, unknown programs), unknown tools and unreadable events are asked, never allowed. Starting another agent is denied. It also writes the model name to `.git/devflow/agent/<session id>` for the commit tag.
+- **Blocked ways round:** switching git hooks off (`git -c core.hooksPath=…`, `git config core.hooksPath`, `GIT_CONFIG_*`), another writing `git config` (asked), entering a permanent branch and committing or pushing in one command line, `git push` of `HEAD` on a permanent branch, and redirections (`>`, `>>`) into files that a command writes (denied) or whose content decides (asked).
+- **File edits** (`Edit`, `Write`, `MultiEdit`) are judged by file and content. *Denied*: proofs, the status, issue, branch and pull request of a task, locked criteria, `.devflow/` except the configuration, `CLAUDE.md`, the devflow part of `AGENTS.md` and `.gitignore`, git hooks, `.git/devflow/`, `.claude/settings.json`. *Asked*: changing or removing a command of `.devflow/config.yml`, marking a check not applicable, changing a value, the approved coding standards, the project part of `AGENTS.md`. Everything else is left alone.
+- **`session-start`** runs `session start` and hands its text to the agent; **`session-end`** runs `session stop` when the agent did not; **`post-tool-use`** names the next step after a pull request, `task finish` or `sync push`; **`stop`** tells the agent once when the task of the branch has work but no valid proof.
+
+## Git hooks and secrets
+
+### `devflow hook pre-commit | commit-msg | pre-push`
+
+Called by git.
+
+- **Branches:** every commit and merge on `main`, `develop` and `gh-pages` is stopped; on an epic branch only `docs/plan/` and a merge of `develop` pass; a staged file that `.gitignore` names is stopped everywhere.
+- **Messages:** on a task branch `E03-T02: …`, on an epic or fix branch `E03: …`; `docs/`, `pages/`, `kit/`, `release/` branches and merges need no ID. A commit of the AI agent names its model on its own line, such as `AI-Anthropic-claude-opus-5-5`.
+- **Checks:** `format`, `lint`, `unused_imports`, `compile` on the staged files (given as `"$@"`; in a copy in `.git/devflow/staged` when other changes exist). A commit of documents only runs none.
+- **Push:**
+
+  | Branch | What a push needs |
+  |---|---|
+  | `main`, `develop`, `gh-pages` | Refused, also forced and deletion. Only the first push is accepted. |
+  | `feature/`, `hotfix/` | The secret scan and the task-level checks; not repeated when the commit holds a green proof for exactly this code. |
+  | `docs/` | The secret scan and `plan check`. |
+  | `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
+  | other | Refused, with the command that renames the branch. |
+
+  The scan reads every new commit, tags included.
+
+### `devflow secrets scan | review | allow`
+
+`scan` reads the whole staged content, code and documents alike: tokens of known services, private keys, secret files, passwords in addresses, values with telling names, random-looking text of 24 characters or more, card numbers, IBANs and private email addresses. A finding names file, line, column, kind and at most four characters; the secret is never shown. `${VAR}` references and examples such as `changeme` are no findings. It misses plain-word passwords and some random keys.
+
+`review` is how the agent reads its own staged changes before it commits (`secrets review`, then `secrets review <id> clean` or `finding "<file>:<line> <what>"`); the record holds for exactly this staged content. A commit made by hand needs no reading.
+
+`allow <file>:<line>:<col> "<reason>"` releases a false alarm (developer); it is written to `.devflow/allowed-secrets` and staged. `allow review "<reason>"` releases a finding of the agent for what is staged now.
+
+## Configuration
+
+`.devflow/config.yml` takes plain values only; a command that needs quotes goes into a script.
+
+```yaml
+setup: npm ci                 # optional, runs first
+checks:
+  lint: npx eslint .
+  tests: npm test
+not_applicable:
+  screen: a command-line tool has no screens
+results:
+  tests: reports/junit.xml    # a JUnit report; without it the output of `cargo test` is read
+  coverage: coverage/lcov.info
+temporary:
+  - tmp/                      # what `task clean` may delete
+trackers: github
+values:
+  coverage_threshold: 80
+  task_review: required
+```
+
+The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage`, `dependency_scan`. Every check needs a command or a reason under `not_applicable`.
+
+## Criteria and proofs
+
+A test proves a criterion when its name carries the ID, such as `e03_t02_c1_refuses_an_invalid_card` or `E03-T02-C1: refuses an invalid card`. The criterion is green when all these tests passed, red when one failed, empty when none ran; a skipped test counts as not run. A report that breaks off, or that the command did not write anew, is refused.
+
+Proofs are written only by devflow, are valid for the exact code they ran on, and are sealed in `.git/devflow/proofs`; a hand-edited proof is not trusted.

@@ -1,0 +1,52 @@
+# devflow:start (written by devflow; your own lines go outside this block)
+.devflow/bin/
+docs/session.md
+docs/logs/
+
+# Agent tools: the files of one machine
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
+.codex/log/
+.codex/auth.json
+.opencode/node_modules/
+.opencode/*.lock
+
+# Node.js
+node_modules/
+.npm/
+.pnpm-store/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build output
+dist/
+build/
+out/
+target/
+
+# Caches and reports
+.cache/
+coverage/
+test-results/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# System and editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+# devflow:end

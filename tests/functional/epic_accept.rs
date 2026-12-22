@@ -1,0 +1,185 @@
+//! `devflow epic accept`: only the developer accepts an epic, for the code that was verified.
+
+use std::fs;
+use std::io;
+use std::process::Output;
+
+use crate::repository::TempDir;
+use crate::task_finish::{finish, verify};
+use crate::task_start::{TASKS, run};
+use crate::task_verify::{change, read, started_with, tests};
+
+const GREEN: [(&str, &str); 2] = [
+    ("a::e02_t01_c1_refuses", "ok"),
+    ("a::e02_t01_c2_shows", "ok"),
+];
+
+const PROOF: &str = "docs/plan/E02-payment/proofs/epic.md";
+
+fn said(output: &Output) -> (Option<i32>, String) {
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&text).into_owned(),
+    )
+}
+
+fn accept(dir: &TempDir, typed: &str) -> io::Result<(Option<i32>, String)> {
+    Ok(said(&dir.devflow_in_terminal(&["epic", "accept"], typed)?))
+}
+
+/// An epic with one task, finished and cleaned; `manual` makes its second criterion one that only
+/// the developer answers.
+fn finished(name: &str, manual: bool) -> io::Result<TempDir> {
+    let one = TASKS.split("## T02").next().unwrap_or(TASKS);
+    let one = if manual {
+        one.replace("C2 [epic]: The card", "C2 [manual]: The card")
+    } else {
+        one.to_owned()
+    };
+    let dir = started_with(name, &tests(&GREEN), &one)?;
+    verify(&dir)?;
+    if manual {
+        let output = dir.devflow_in_terminal(&["task", "finish"], "yes\n")?;
+        assert_eq!(said(&output).0, Some(0), "{output:?}");
+    } else {
+        assert_eq!(finish(&dir)?.0, Some(0));
+    }
+    assert_eq!(run(&dir, &["task", "clean"])?.0, Some(0));
+    Ok(dir)
+}
+
+/// The epic is verified and reviewed, and both are committed.
+fn ready(name: &str, manual: bool) -> io::Result<TempDir> {
+    let dir = finished(name, manual)?;
+    let (code, text) = crate::epic_verify::verified(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = run(&dir, &["epic", "review", "clean"])?;
+    assert_eq!(code, Some(0), "{text}");
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+#[test]
+fn e08_t03_c2_only_the_developer_in_a_terminal_accepts() {
+    let dir = ready("accept-who", false).unwrap();
+    let before = read(&dir, PROOF).unwrap();
+    let (code, text) = run(&dir, &["epic", "accept"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("in a terminal of their own"), "{text}");
+    let output = dir
+        .devflow_in_terminal_as_agent(&["epic", "accept"], "yes\n")
+        .unwrap();
+    let (code, text) = said(&output);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("only the developer accepts"), "{text}");
+    for typed in ["no\n", "y\n", "\n"] {
+        let (code, text) = accept(&dir, typed).unwrap();
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("was not accepted"), "{text}");
+        assert_eq!(read(&dir, PROOF).unwrap(), before);
+    }
+    let (code, text) = accept(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("## Demo"), "the demo is shown: {text}");
+    assert!(text.contains("is accepted for the code"), "{text}");
+    let proof = read(&dir, PROOF).unwrap();
+    let code = proof
+        .lines()
+        .find_map(|line| line.strip_prefix("Fingerprint: "));
+    let accepted = proof
+        .lines()
+        .find_map(|line| line.strip_prefix("Accepted code: "));
+    assert!(code.is_some() && code == accepted, "{proof}");
+}
+
+#[test]
+fn e08_t03_c3_an_epic_without_a_current_review_or_a_green_proof_is_not_accepted() {
+    let dir = finished("accept-gate", false).unwrap();
+    let (code, text) = accept(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("has no proof"), "{text}");
+    crate::epic_verify::verified(&dir).unwrap();
+    dir.commit_all().unwrap();
+    let (code, text) = accept(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("the epic has no review"), "{text}");
+
+    // The proof is for other code.
+    run(&dir, &["epic", "review", "clean"]).unwrap();
+    change(&dir, "more.sh", "echo\n").unwrap();
+    let (code, text) = accept(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("is for other code"), "{text}");
+
+    // A red proof is not accepted.
+    let red = tests(&[
+        ("a::e02_t01_c1_refuses", "FAILED"),
+        ("a::e02_t01_c2_shows", "ok"),
+    ]);
+    change(&dir, "tests.sh", &red).unwrap();
+    crate::epic_verify::verified(&dir).unwrap();
+    dir.commit_all().unwrap();
+    run(&dir, &["epic", "review", "clean"]).unwrap();
+    let (code, text) = accept(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("is not green"), "{text}");
+}
+
+#[test]
+fn e08_t03_c3_new_code_takes_the_acceptance_away() {
+    let dir = ready("accept-new-code", false).unwrap();
+    assert_eq!(accept(&dir, "yes\n").unwrap().0, Some(0));
+    dir.commit_all().unwrap();
+    change(&dir, "more.sh", "echo\n").unwrap();
+    crate::epic_verify::verified(&dir).unwrap();
+    assert!(!read(&dir, PROOF).unwrap().contains("Accepted code"));
+    dir.commit_all().unwrap();
+    let (code, text) = accept(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("the review is for other code"), "{text}");
+}
+
+#[test]
+fn e08_t03_c1_a_manual_criterion_that_the_developer_answered_is_not_asked_again() {
+    let dir = ready("accept-manual", true).unwrap();
+    let proof = read(&dir, PROOF).unwrap();
+    assert!(
+        proof.contains("| E02-T01-C2 [manual] | The card is shown. |  | yes |"),
+        "{proof}"
+    );
+    let (code, text) = accept(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains("Is this so?"), "{text}");
+}
+
+#[test]
+fn e08_t03_c1_a_manual_criterion_that_is_still_open_is_asked() {
+    let dir = ready("accept-open", true).unwrap();
+    // As if the answer were missing: the proof is as devflow wrote it, with the row open.
+    let file = dir.path().join(PROOF);
+    let proof = fs::read_to_string(&file).unwrap();
+    fs::write(&file, proof.replace("|  | yes |", "|  | open |")).unwrap();
+    let hash = dir.git_answer(&["hash-object", PROOF]).unwrap();
+    let seal = dir.path().join(".git/devflow/proofs/E02-epic");
+    fs::write(&seal, hash.trim()).unwrap();
+    dir.commit_all().unwrap();
+    for typed in ["no\n", "yes\nno\n"] {
+        let (code, text) = accept(&dir, typed).unwrap();
+        assert_eq!(code, Some(1), "{text}");
+        assert!(
+            text.contains("E02-T01-C2 [manual]: The card is shown."),
+            "{text}"
+        );
+    }
+    let (code, text) = accept(&dir, "yes\nyes\n").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF).unwrap();
+    let row = "| E02-T01-C2 [manual] | The card is shown. | answer of the developer on ";
+    assert!(
+        proof
+            .lines()
+            .any(|line| line.starts_with(row) && line.ends_with(" | yes |")),
+        "{proof}"
+    );
+}

@@ -1,0 +1,25 @@
+# The checks of this project: docs/devflow-product-plan.md, section 13.
+# `devflow setup check` runs every command once.
+
+checks:
+  format: cargo fmt --check
+  lint: cargo clippy --all-targets -- -D warnings
+  unused_imports: cargo clippy --all-targets -- -D unused_imports
+  compile: cargo check --all-targets
+  build: cargo build --release
+  tests: cargo test --lib --bins --test functional
+  architecture: cargo test --test architecture
+  functional: cargo test --test functional
+  end_to_end: cargo test
+  coverage: sh scripts/coverage.sh
+
+results:
+  coverage: target/coverage/lcov.info
+
+# Carries the work to GitHub as well as keeping it local.
+trackers: github
+
+# Decided by the developer on 2026-12-21.
+not_applicable:
+  screen: a command-line tool has no screens
+  dependency_scan: there are no dependencies, and a test keeps it so

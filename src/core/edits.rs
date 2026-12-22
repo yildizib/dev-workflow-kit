@@ -1,0 +1,475 @@
+//! Whether the agent may change a file by hand (product document, sections 9 and 10). What a
+//! command writes is not for a hand: proofs, statuses, locked criteria, the kit, the rights and
+//! the hooks. What changes the checks or what the developer approved is asked.
+
+use super::steps::Decision;
+use crate::formats::config;
+use crate::formats::tasks::{self, Task};
+use crate::formats::terms::{EpicId, Status};
+
+/// One change of one file, as the file is now and as it would be.
+pub struct Change<'a> {
+    /// From the root of the project, with `/` between the folders, and without `.` or `..`.
+    pub path: &'a str,
+    /// `None` for a file that is not there yet.
+    pub old: Option<&'a str>,
+    pub new: &'a str,
+}
+
+pub fn decide(change: &Change<'_>) -> Decision {
+    let deny = |what: &str| {
+        Decision::Deny(format!(
+            "{} is {what}; it is not edited by hand. {}",
+            change.path, "A command of devflow writes it, or the developer does."
+        ))
+    };
+    let parts: Vec<&str> = change.path.split('/').collect();
+    if let Some(what) = written_by_a_command(&parts, false) {
+        return deny(what);
+    }
+    match parts.as_slice() {
+        [".devflow", "config.yml"] => config_file(change),
+        ["AGENTS.md"] => shared(
+            change,
+            "<!-- devflow:start",
+            "<!-- devflow:end",
+            "the project part of AGENTS.md",
+        ),
+        [".gitignore"] => shared(
+            change,
+            "# devflow:start",
+            "# devflow:end",
+            "the part of .gitignore that the developer owns",
+        ),
+        ["docs", "coding-standards.md"] => standards(change),
+        ["docs", "plan", folder, "tasks.md"] => tasks_file(change, folder),
+        _ => Decision::Allow,
+    }
+}
+
+/// What a command writes, and no hand: by its place alone, whatever is written. A path that
+/// could be anywhere (`from_anywhere`) is only judged by the places that no other file has.
+fn written_by_a_command(parts: &[&str], from_anywhere: bool) -> Option<&'static str> {
+    match parts {
+        [".git", "hooks", ..] => Some("a git hook of devflow"),
+        [".git", "devflow", ..] => Some("a record of devflow, such as the rights"),
+        [".claude", "settings.json" | "settings.local.json"] => {
+            Some("where the hooks of the agent are")
+        }
+        [".devflow", "config.yml"] => None,
+        [".devflow", ..] => Some("part of the kit"),
+        ["CLAUDE.md"] if !from_anywhere => Some("part of the kit"),
+        ["docs", "plan", _, "proofs", _] => Some("a proof that devflow wrote"),
+        _ => None,
+    }
+}
+
+/// What is written into a file by a redirection of the shell (`>` and `>>`). The content cannot
+/// be seen, so a file that a command writes is refused, and a file whose content decides is asked.
+pub fn redirect(path: &str) -> Decision {
+    if path.starts_with("/dev/") {
+        return Decision::Allow;
+    }
+    let from_anywhere = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                // Above the place where it starts, a relative path leaves the project.
+                if parts.pop().is_none() && !from_anywhere {
+                    return Decision::Allow;
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    // An absolute path can lead to the project from any depth.
+    let starts: Vec<usize> = match from_anywhere {
+        true => (0..parts.len()).collect(),
+        false => vec![0],
+    };
+    for at in &starts {
+        if let Some(what) = written_by_a_command(&parts[*at..], from_anywhere) {
+            return Decision::Deny(format!(
+                "a redirection into {path} is refused: it is {what}; it is not edited by hand. A command of \
+                 devflow writes it, or the developer does."
+            ));
+        }
+    }
+    for at in &starts {
+        let decides = match &parts[*at..] {
+            [".devflow", "config.yml"] | ["docs", "coding-standards.md"] => true,
+            ["docs", "plan", _, "tasks.md"] => true,
+            ["AGENTS.md" | ".gitignore"] => !from_anywhere,
+            _ => false,
+        };
+        if decides {
+            return Decision::Ask(format!(
+                "a redirection into {path} changes a file whose content decides, and a redirection \
+                 hides the content; use the editor of the agent, so that the change can be seen."
+            ));
+        }
+    }
+    Decision::Allow
+}
+
+/// A file with a part that devflow writes and a part of the project: the first is never edited
+/// by hand, the second is asked.
+fn shared(change: &Change<'_>, start: &str, end: &str, project: &str) -> Decision {
+    let old = change.old.unwrap_or_default();
+    if old == change.new {
+        return Decision::Allow;
+    }
+    if block(old, start, end) != block(change.new, start, end) {
+        return Decision::Deny(format!(
+            "{} has a part that devflow writes, between `{start}` and `{end}`; it is not edited by \
+             hand. Change the text outside it, or let a command of devflow write it.",
+            change.path
+        ));
+    }
+    Decision::Ask(format!(
+        "{} changes {project}; the developer decides.",
+        change.path
+    ))
+}
+
+/// The lines from the one with `start` to the one with `end`, both included.
+fn block<'a>(text: &'a str, start: &str, end: &str) -> Vec<&'a str> {
+    let lines = text.lines().skip_while(|line| !line.starts_with(start));
+    let mut found = Vec::new();
+    for line in lines {
+        found.push(line);
+        if line.starts_with(end) {
+            break;
+        }
+    }
+    found
+}
+
+/// The coding standards that were approved change only with the developer.
+fn standards(change: &Change<'_>) -> Decision {
+    let old = change.old.unwrap_or_default();
+    let is_approved = old.lines().any(|line| line.starts_with("Status: accepted"));
+    match old == change.new || !is_approved {
+        true => Decision::Allow,
+        false => Decision::Ask(format!(
+            "{} was approved; a change of it is the developer's to decide.",
+            change.path
+        )),
+    }
+}
+
+/// A command that is there may not be changed or taken away; one that is missing may be filled in.
+fn config_file(change: &Change<'_>) -> Decision {
+    let Some(old) = change.old else {
+        return Decision::Allow;
+    };
+    if old == change.new {
+        return Decision::Allow;
+    }
+    let (Ok(before), Ok(after)) = (
+        config::read(change.path, old),
+        config::read(change.path, change.new),
+    ) else {
+        return Decision::Ask(format!(
+            "{} could not be read before or after the change, so it is asked.",
+            change.path
+        ));
+    };
+    let ask = |what: &str| {
+        Decision::Ask(format!(
+            "{}: {what}; only the developer decides that, so that no check is emptied to get green.",
+            change.path
+        ))
+    };
+    if before
+        .setup
+        .as_ref()
+        .is_some_and(|setup| after.setup.as_ref() != Some(setup))
+    {
+        return ask("the command that sets up a copy changes or goes");
+    }
+    for (check, command) in &before.commands {
+        if !command.is_empty() && after.commands.get(check) != Some(command) {
+            return ask(&format!(
+                "the command of `{}` changes or goes",
+                check.name()
+            ));
+        }
+    }
+    for (check, reason) in &after.not_applicable {
+        if before.not_applicable.get(check) != Some(reason) {
+            return ask(&format!("`{}` is marked as not applicable", check.name()));
+        }
+    }
+    if before.values != after.values {
+        return ask("a value that a project may change is changed");
+    }
+    Decision::Allow
+}
+
+/// The statuses and the numbers of a task are written by commands, and the criteria of a task
+/// that was started are locked. Before it starts, its plan is free.
+fn tasks_file(change: &Change<'_>, folder: &str) -> Decision {
+    let Some(old) = change.old else {
+        return Decision::Allow;
+    };
+    let Some(epic) = folder
+        .split('-')
+        .next()
+        .and_then(|id| id.parse::<EpicId>().ok())
+    else {
+        return Decision::Allow;
+    };
+    let (before, _) = tasks::read_all(epic, old);
+    let (after, _) = tasks::read_all(epic, change.new);
+    for task in &before {
+        let Some(now) = after.iter().find(|other| other.id == task.id) else {
+            if task.status == Status::Planned {
+                continue;
+            }
+            return denied(
+                change,
+                &format!("task {} is gone, or its lines cannot be read", task.id),
+            );
+        };
+        if let Some(what) = hand_edit(task, now) {
+            return denied(change, &format!("task {}: {what}", task.id));
+        }
+    }
+    Decision::Allow
+}
+
+fn denied(change: &Change<'_>, what: &str) -> Decision {
+    Decision::Deny(format!(
+        "{}, {what}. A status, a number and the criteria of a task that was started are written by \
+         commands (`devflow task ...`) or changed by `devflow epic update`; they are not edited by hand.",
+        change.path
+    ))
+}
+
+/// What differs in a way that only a command may change.
+fn hand_edit(before: &Task, after: &Task) -> Option<&'static str> {
+    if before.status != after.status {
+        return Some("the status is changed");
+    }
+    if before.issue != after.issue || before.branch != after.branch || before.pr != after.pr {
+        return Some("the issue, the branch or the pull request is changed");
+    }
+    if before.blocked != after.blocked {
+        return Some("the reason of a blocked task is changed");
+    }
+    if before.status != Status::Planned {
+        let key = |task: &Task| {
+            let criteria = task.criteria.iter();
+            criteria
+                .map(|c| (c.number, c.proof, c.ticked, c.text.clone()))
+                .collect::<Vec<_>>()
+        };
+        if key(before) != key(after) {
+            return Some("a criterion that is locked is changed, ticked or taken away");
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decide_edit(path: &str, old: Option<&str>, new: &str) -> Decision {
+        decide(&Change { path, old, new })
+    }
+
+    fn is_deny(decision: &Decision) -> bool {
+        matches!(decision, Decision::Deny(_))
+    }
+
+    fn is_ask(decision: &Decision) -> bool {
+        matches!(decision, Decision::Ask(_))
+    }
+
+    const TASKS: &str = "\
+# E02 payment: tasks
+
+## T01 card
+status: in_progress | issue: github#1 | branch: feature/E02-T01-card | pr: | depends: none
+Goal: A card is saved.
+- [ ] E02-T01-C1: A wrong card is refused.
+Out of scope: deleting it
+Documents: none
+
+## T02 bank
+status: planned | issue: | branch: | pr: | depends: none
+Goal: The bank is asked.
+- [ ] E02-T02-C1: A payment is made.
+Out of scope: refunds
+Documents: none
+";
+
+    #[test]
+    fn e07_t04_c1_what_a_command_writes_is_not_edited_by_hand() {
+        for path in [
+            "docs/plan/E02-payment/proofs/T01.md",
+            "docs/plan/E02-payment/proofs/epic.md",
+            ".devflow/version",
+            ".devflow/bin/devflow",
+            "CLAUDE.md",
+            ".git/hooks/pre-commit",
+            ".git/devflow/rights",
+            ".git/devflow/agent/s-1",
+            ".claude/settings.json",
+        ] {
+            let decision = decide_edit(path, Some("a"), "b");
+            assert!(is_deny(&decision), "{path}: {decision:?}");
+            // A file that is not there yet counts too.
+            assert!(is_deny(&decide_edit(path, None, "b")), "{path}");
+        }
+        // The locked criteria and the statuses of tasks.
+        let edit = |from: &str, to: &str| {
+            decide_edit(
+                "docs/plan/E02-payment/tasks.md",
+                Some(TASKS),
+                &TASKS.replacen(from, to, 1),
+            )
+        };
+        for (from, to) in [
+            (
+                "- [ ] E02-T01-C1: A wrong card is refused.",
+                "- [ ] E02-T01-C1: A card is refused.",
+            ),
+            ("- [ ] E02-T01-C1", "- [x] E02-T01-C1"),
+            ("- [ ] E02-T01-C1: A wrong card is refused.\n", ""),
+            ("status: in_progress", "status: verified"),
+            ("status: planned", "status: in_progress"),
+            ("issue: github#1", "issue: github#2"),
+            ("pr: |", "pr: #4 (abc1234) |"),
+            (
+                "## T01 card\nstatus: in_progress | issue: github#1 | branch: feature/E02-T01-card | pr: | depends: none\nGoal: A card is saved.\n- [ ] E02-T01-C1: A wrong card is refused.\nOut of scope: deleting it\nDocuments: none\n\n",
+                "",
+            ),
+        ] {
+            assert!(is_deny(&edit(from, to)), "{from} -> {to}");
+        }
+        // The block of devflow in the files that are shared.
+        let agents = "<!-- devflow:start (x) -->\nOne agent.\n<!-- devflow:end -->\n\nMy part.\n";
+        let changed = agents.replace("One agent.", "Many agents.");
+        assert!(is_deny(&decide_edit("AGENTS.md", Some(agents), &changed)));
+        let ignored = "# devflow:start (x)\n/target\n# devflow:end\n.mine\n";
+        assert!(is_deny(&decide_edit(
+            ".gitignore",
+            Some(ignored),
+            &ignored.replace("/target", "")
+        )));
+    }
+
+    #[test]
+    fn e07_t04_c2_what_changes_the_checks_or_what_was_approved_is_asked() {
+        let config = "checks:\n  lint: cargo clippy\n  tests: cargo test\n  build:\nnot_applicable:\n  screen: no screens\nvalues:\n  coverage_threshold: 80\n";
+        let edit = |to: &str| decide_edit(".devflow/config.yml", Some(config), to);
+        for changed in [
+            config.replace("cargo clippy", "true"),
+            config.replace("  lint: cargo clippy\n", ""),
+            config.replace("not_applicable:\n", "not_applicable:\n  coverage: none\n"),
+            config.replace("coverage_threshold: 80", "coverage_threshold: 81"),
+            "checks:\n lint\n".to_owned(),
+        ] {
+            let decision = edit(&changed);
+            assert!(is_ask(&decision), "{changed}\n{decision:?}");
+        }
+        // A setup that is new is a command that is filled in.
+        assert_eq!(
+            edit(&config.replace("checks:\n", "setup: make\nchecks:\n")),
+            Decision::Allow
+        );
+        // A command may be filled in where there is none, and other lines are free.
+        assert_eq!(
+            edit(&config.replace("  build:\n", "  build: cargo build\n")),
+            Decision::Allow
+        );
+        assert_eq!(
+            edit(&format!("{config}temporary:\n  - tmp/\n")),
+            Decision::Allow
+        );
+        assert_eq!(
+            decide_edit(".devflow/config.yml", None, config),
+            Decision::Allow
+        );
+
+        let agents = "<!-- devflow:start (x) -->\nOne agent.\n<!-- devflow:end -->\n\nMy part.\n";
+        assert!(is_ask(&decide_edit(
+            "AGENTS.md",
+            Some(agents),
+            &agents.replace("My part.", "Other part.")
+        )));
+        let standards = "# Coding standards\n\nStatus: accepted (2026-12-21).\n\n- one\n";
+        assert!(is_ask(&decide_edit(
+            "docs/coding-standards.md",
+            Some(standards),
+            &standards.replace("one", "two")
+        )));
+        let draft = standards.replace("accepted (2026-12-21)", "draft");
+        assert_eq!(
+            decide_edit(
+                "docs/coding-standards.md",
+                Some(&draft),
+                &draft.replace("one", "two")
+            ),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn e07_t04_c3_every_other_edit_is_allowed_also_in_a_folder_of_the_same_name_elsewhere() {
+        for path in [
+            "src/main.rs",
+            "README.md",
+            "docs/plan/plan.md",
+            "docs/plan/E02-payment/epic.md",
+            "docs/product.md",
+            // The same names, not at the place that counts.
+            "src/docs/plan/E02-payment/proofs/T01.md",
+            "examples/.devflow/version",
+            "examples/.devflow/config.yml",
+            "sub/AGENTS.md",
+            "sub/CLAUDE.md",
+            "tests/.git/hooks/pre-commit",
+            "docs/plan/E02-payment/proofs/more/T01.md",
+            "docs/plan/E02-payment/notes/tasks.md",
+            "docs/other/coding-standards.md",
+            "fixtures/.claude/settings.json",
+        ] {
+            assert_eq!(decide_edit(path, Some("a"), "b"), Decision::Allow, "{path}");
+        }
+        // What does not touch the locked parts of a tasks file is free: a task that is only
+        // planned, a new task, the goal of a task.
+        let path = "docs/plan/E02-payment/tasks.md";
+        let planned = TASKS.replace(
+            "- [ ] E02-T02-C1: A payment is made.",
+            "- [ ] E02-T02-C1: A payment is made and shown.",
+        );
+        assert_eq!(decide_edit(path, Some(TASKS), &planned), Decision::Allow);
+        let more = format!(
+            "{TASKS}\n## T03 report\nstatus: planned | issue: | branch: | pr: | depends: none\nGoal: g\n- [ ] E02-T03-C1: c\nOut of scope: o\nDocuments: none\n"
+        );
+        assert_eq!(decide_edit(path, Some(TASKS), &more), Decision::Allow);
+        let goal = TASKS.replace("A card is saved.", "A card is kept.");
+        assert_eq!(decide_edit(path, Some(TASKS), &goal), Decision::Allow);
+        assert_eq!(
+            decide_edit(
+                path,
+                Some(TASKS),
+                &TASKS.replace("## T02 bank", "## T02 bank account")
+            ),
+            Decision::Allow
+        );
+        assert_eq!(decide_edit(path, None, TASKS), Decision::Allow);
+        // The part outside the block of a shared file is asked, never denied, and no change is free.
+        let agents = "<!-- devflow:start (x) -->\nOne agent.\n<!-- devflow:end -->\n";
+        assert_eq!(
+            decide_edit("AGENTS.md", Some(agents), agents),
+            Decision::Allow
+        );
+    }
+}
