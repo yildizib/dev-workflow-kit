@@ -10,6 +10,7 @@ mod hooks;
 mod init;
 mod plan;
 mod product;
+mod release;
 mod rights;
 mod secrets;
 mod session;
@@ -93,6 +94,10 @@ Commands:
   session start Show where the work stopped, compare it with the real state, and name the next step
   session stop [<note>]
                 Write docs/session.md; the agent adds a note of what no script knows
+  release check [<version>]
+                Say which epics keep a release from starting, and show its must-have list
+  release start <version>
+                Cut release/<version> from develop when the release is ready
   rights show   Show what the agent may do without asking, and what no right opens
   rights grant|revoke <group>[:<right>]
                 Let the agent do a kind of step without asking; only the developer can
@@ -187,6 +192,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             "pre-commit, commit-msg, pre-push, pre-tool-use, post-tool-use, stop, session-start or session-end"
         }
         "sync" => "status or push",
+        "release" => "check or start",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -255,6 +261,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "sync push"
             | "session start"
             | "session stop"
+            | "release check"
+            | "release start"
             | "rights show"
             | "rights grant"
             | "rights revoke"
@@ -280,6 +288,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "hook session-start" | "hook session-end" | "brainstorm new" | "task start"
         | "sync push" | "rights grant" | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
+        "release check" => 1,
+        "release start" => 1,
         // The IDs or the reason, in as many words as it takes.
         "init" | "brainstorm close" | "plan change" | "epic update" | "epic review"
         | "epic cancel" | "task block" | "task review" | "session stop" => usize::MAX,
@@ -338,6 +348,23 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 _ => plan::show(&dir),
             };
             match result {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "release check" => {
+            let version = rest.first().map(|word| word.to_string_lossy().into_owned());
+            match release::check(&std::env::current_dir()?, version.as_deref(), out) {
+                Ok(exit) => return Ok(exit),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "release start" => {
+            let Some(version) = rest.first().map(|word| word.to_string_lossy().into_owned()) else {
+                return wrong_use(err, "it is `devflow release start <version>`, as 1.2.0");
+            };
+            match release::start(&std::env::current_dir()?, &version) {
                 Ok(Ok(text)) => text,
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),
