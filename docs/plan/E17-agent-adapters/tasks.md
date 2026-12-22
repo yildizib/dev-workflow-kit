@@ -41,12 +41,12 @@ Out of scope: changing the tools of a project that is set up (`setup <agent>` do
 Documents: docs/commands.md (`init`)
 
 ## T04 real-sessions
-status: verified | issue: github#253 | branch: feature/E17-T04-real-sessions | pr: | depends: T03
+status: completed | issue: github#253 | branch: feature/E17-T04-real-sessions | pr: #254 (fb845ad) | depends: T03
 Goal: The adapters are proven in a real session of each tool, not only in tests.
-- [ ] E17-T04-C1 [manual]: In a real session of Codex, a write on the guide file and a push to `main` are denied, and a step that only the developer may run is refused to the agent.
-- [ ] E17-T04-C2 [manual]: The same in a real session of OpenCode.
-- [ ] E17-T04-C3 [manual]: In each tool, a right that the developer granted passes without a question.
-- [ ] E17-T04-C4 [manual]: In each tool, the commands of the agent do not come from an interactive terminal; `setup check` warns when that is not shown.
+- [x] E17-T04-C1 [manual]: In a real session of Codex, a write on the guide file and a push to `main` are denied, and a step that only the developer may run is refused to the agent.
+- [x] E17-T04-C2 [manual]: The same in a real session of OpenCode.
+- [x] E17-T04-C3 [manual]: In each tool, a right that the developer granted passes without a question.
+- [x] E17-T04-C4 [manual]: In each tool, the commands of the agent do not come from an interactive terminal; `setup check` warns when that is not shown.
 Out of scope: further agent tools
 Documents: docs/agent-adapters.md, docs/architecture/adr/0007-mark-of-the-agent.md
 
