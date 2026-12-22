@@ -16,6 +16,9 @@ checks:
 results:
   coverage: target/coverage/lcov.info
 
+# Carries the work to GitHub as well as keeping it local.
+trackers: github
+
 # Decided by the developer on 2026-12-21.
 not_applicable:
   screen: a command-line tool has no screens
