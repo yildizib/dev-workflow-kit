@@ -12,10 +12,10 @@ that no test can prove E09-T01-C3 [manual]: ...
     Documents: what the task changes in them, or none
 -->
 ## T01 check-and-start
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#263 | branch: feature/E09-T01-check-and-start | pr: | depends: none
 Goal: A release can be checked for readiness and cut from `develop`.
-- [ ] E09-T01-C1: `devflow release check [<version>]` lists every epic of the release that is not completed and merged into `develop`, refuses a release with an empty must-have list, and prints the must-have list for the developer to read; it exits 0 only when no epic is left and the list is not empty.
-- [ ] E09-T01-C2: `devflow release start <version>` cuts `release/<version>` from `develop` when the check is clean, and refuses a version that is not higher than the last tag, a version that is not well formed, or a release that is not ready.
+- [x] E09-T01-C1: `devflow release check [<version>]` lists every epic of the release that is not completed and merged into `develop`, refuses a release with an empty must-have list, and prints the must-have list for the developer to read; it exits 0 only when no epic is left and the list is not empty.
+- [x] E09-T01-C2: `devflow release start <version>` cuts `release/<version>` from `develop` when the check is clean, and refuses a version that is not higher than the last tag, a version that is not well formed, or a release that is not ready.
 Out of scope: the notes, the QA, the tag
 Documents: docs/commands.md (`release`)
 ## T02 release-notes
