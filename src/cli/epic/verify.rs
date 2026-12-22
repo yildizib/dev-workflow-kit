@@ -52,7 +52,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         Ok(Err(reason)) => ("stopped", reason.clone()),
         Err(error) => ("stopped", error.to_string()),
     };
-    slot.end(held, exit, &summary)?;
+    slot.end(held, exit, &code, &summary)?;
     result.map(|answer| answer.map(|(exit, _)| exit))
 }
 
@@ -106,6 +106,7 @@ fn start(
 }
 
 /// What `devflow status` says about the background run of the verify; nothing when there was none.
+/// A result counts only for the code it ran on.
 pub fn standing(repository: &Repository) -> Result<String, DocumentError> {
     let slot = slot(repository)?;
     let log = slot.log().display().to_string();
@@ -120,14 +121,33 @@ pub fn standing(repository: &Repository) -> Result<String, DocumentError> {
              verify` starts it anew.\n",
             elapsed(seconds)
         ),
-        Standing::Done { exit, summary } => match exit.as_str() {
+        Standing::Done { note, .. } if note.is_empty() => {
+            "Epic verify: the last run did not say which code it ran on, so it says nothing \
+             about the code of now. `devflow epic verify` runs it again.\n"
+                .to_owned()
+        }
+        Standing::Done { note, .. } if review::code(repository)?.as_deref() != Ok(&note) => {
+            let short = &note[..note.len().min(12)];
+            match review::code(repository)? {
+                Ok(_) => format!(
+                    "Epic verify: the last run is for older code ({short}), so it says nothing \
+                     about the code of now. `devflow epic verify` runs it again.\n"
+                ),
+                Err(_) => format!(
+                    "Epic verify: the last run is for the code {short}, and the code of now has \
+                     changes that are not committed, so the two cannot be compared.\n"
+                ),
+            }
+        }
+        Standing::Done { exit, summary, .. } => match exit.as_str() {
             "passed" => format!(
-                "Epic verify: the last run is done: {summary}. The proof is written; commit it.\n"
+                "Epic verify: the last run is for the code of now and is done: {summary}. The \
+                 proof is written; commit it.\n"
             ),
             "refused" => format!(
-                "Epic verify: the last run is done: {summary}. The results are in the proof; \
-                 what they say becomes tasks or is corrected, then `devflow epic verify` runs \
-                 again.\n"
+                "Epic verify: the last run is for the code of now and is done: {summary}. The \
+                 results are in the proof; what they say becomes tasks or is corrected, then \
+                 `devflow epic verify` runs again.\n"
             ),
             _ => format!(
                 "Epic verify: the last run stopped without a proof: {summary}. What it wrote is \
