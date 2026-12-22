@@ -19,6 +19,7 @@ An adapter fills the trait `Adapter` in `src/core/adapter.rs`. The trait has no 
 | `guide_file` | the guide that the tool reads, when it has one of its own |
 | `hooks_file`, `add_hooks`, `remove_hooks`, `missing_hooks`, `hook_events` | where the hooks of devflow live in the tool, and how they are added, taken away and checked. A file that is not understood is refused and never overwritten |
 | `version_line` | what is said of the version of the tool, when it has a rule for it |
+| `terminal_proof` | what a real session showed about the commands of a tool with no mark: that they do not come from an interactive terminal. `setup check` prints it, or a warning when it is `None` (the default) |
 | `hooks_note` | what the developer must know once the hooks are set up, when the tool does not run them at once (a review, a trust); `status` says it. The default is nothing |
 
 ## How to add one

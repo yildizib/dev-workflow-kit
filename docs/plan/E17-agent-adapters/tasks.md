@@ -41,7 +41,7 @@ Out of scope: changing the tools of a project that is set up (`setup <agent>` do
 Documents: docs/commands.md (`init`)
 
 ## T04 real-sessions
-status: planned | issue: | branch: | pr: | depends: T03
+status: in_progress | issue: github#253 | branch: feature/E17-T04-real-sessions | pr: | depends: T03
 Goal: The adapters are proven in a real session of each tool, not only in tests.
 - [ ] E17-T04-C1 [manual]: In a real session of Codex, a write on the guide file and a push to `main` are denied, and a step that only the developer may run is refused to the agent.
 - [ ] E17-T04-C2 [manual]: The same in a real session of OpenCode.
