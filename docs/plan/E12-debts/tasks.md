@@ -31,11 +31,11 @@ Out of scope: the proof of the epic, the lock and the log of the run
 Documents: docs/commands.md (`epic verify`), docs/plan/debts.md
 
 ## T03 cancel-order
-status: verified | issue: github#227 | branch: feature/E12-T03-cancel-order | pr: | depends: none
+status: completed | issue: github#227 | branch: feature/E12-T03-cancel-order | pr: #228 (fd28867) | depends: none
 Goal: `epic cancel --approved` deletes nothing on the remote before the record of the cancellation is there.
 - [x] E12-T03-C1: With a remote, `devflow epic cancel --approved` pushes the `docs/` branch to it before it deletes any branch on the remote.
 - [x] E12-T03-C2: When that push fails, no branch is deleted here or on the remote, the reason is named, and the report says what to do by hand.
 - [x] E12-T03-C3: Without a remote the branches are deleted here as before.
-- [ ] E12-T03-C4 [manual]: The developer saw `scripts/test-macos.sh` and `scripts/test-linux.sh` green on the final code of the epic.
+- [x] E12-T03-C4 [manual]: The developer saw `scripts/test-macos.sh` and `scripts/test-linux.sh` green on the final code of the epic.
 Out of scope: merging the `docs/` branch (the developer's pull request)
 Documents: docs/commands.md (`epic cancel`), docs/plan/debts.md
