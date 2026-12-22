@@ -111,7 +111,7 @@ pub fn record(dir: &Path, reading: Reading) -> Answer {
 }
 
 /// Adds a line to the list of debts. The same one is not written twice.
-fn add_debt(root: &Path, date: &str, task: &str, finding: &str) -> Result<(), DocumentError> {
+pub fn add_debt(root: &Path, date: &str, task: &str, finding: &str) -> Result<(), DocumentError> {
     let text = project_files::text(root, DEBTS)?;
     let line = format!("{task}: {finding}");
     if let Some(text) = &text {

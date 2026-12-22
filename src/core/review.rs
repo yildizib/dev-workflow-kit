@@ -21,21 +21,31 @@ pub fn open(review: &Review) -> Vec<&str> {
 /// Why the task cannot be finished. `code` is the fingerprint of its code; `is_required` is
 /// what the configuration says.
 pub fn problem(review: Option<&Review>, code: &str, is_required: bool) -> Option<String> {
+    problem_of("task", review, code, is_required)
+}
+
+/// The same for the review of a `task` or of an `epic`.
+pub fn problem_of(
+    kind: &str,
+    review: Option<&Review>,
+    code: &str,
+    is_required: bool,
+) -> Option<String> {
     if let Some(open) = review.map(open).filter(|open| !open.is_empty()) {
         return Some(format!(
             "the review has open findings: {}. Say of each whether it is fixed or a debt, with \
-             `devflow task review finding fixed <what>` or `... finding debt <what>`",
+             `devflow {kind} review finding fixed <what>` or `... finding debt <what>`",
             open.join("; ")
         ));
     }
     let what = match review {
         _ if !is_required => return None,
         Some(review) if review.code == code => return None,
-        Some(_) => "the review is for other code",
-        None => "the task has no review",
+        Some(_) => "the review is for other code".to_owned(),
+        None => format!("the {kind} has no review"),
     };
     Some(format!(
-        "{what}, and this project demands one. `devflow task review` shows what to read"
+        "{what}, and this project demands one. `devflow {kind} review` shows what to read"
     ))
 }
 
@@ -69,5 +79,21 @@ mod tests {
         note(&mut review, State::Debt, "b");
         assert_eq!(review.findings.len(), 2);
         assert_eq!(why(Some(&review), true), None);
+    }
+
+    #[test]
+    fn e08_t01_c3_the_words_of_the_problem_name_the_epic_review() {
+        let mut review = Review {
+            code: "old".to_owned(),
+            date: "2026-12-22".to_owned(),
+            findings: Vec::new(),
+        };
+        let why = problem_of("epic", None, "abc", true).unwrap();
+        assert!(why.contains("the epic has no review") && why.contains("`devflow epic review`"));
+        let why = problem_of("epic", Some(&review), "abc", true).unwrap();
+        assert!(why.contains("other code"), "{why}");
+        note(&mut review, State::Open, "x");
+        let why = problem_of("epic", Some(&review), "old", true).unwrap();
+        assert!(why.contains("`devflow epic review finding fixed"), "{why}");
     }
 }

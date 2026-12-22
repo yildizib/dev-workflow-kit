@@ -168,6 +168,10 @@ pub fn proof_file(epic: &Epic, task: TaskId) -> String {
     format!("{}/proofs/{task}.md", epic_folder(epic))
 }
 
+pub fn epic_proof_file(epic: &Epic) -> String {
+    format!("{}/proofs/epic.md", epic_folder(epic))
+}
+
 pub fn epic_folder(epic: &Epic) -> String {
     format!("{EPICS}/{}-{}", epic.id, epic.name)
 }

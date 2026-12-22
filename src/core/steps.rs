@@ -617,7 +617,7 @@ fn devflow(rest: &[&str]) -> Step {
             found.rights = vec![Right::GitPush, Right::IssueOpen, Right::IssueClose]
         }
         ("task", Some("verify" | "review" | "block" | "unblock" | "next"))
-        | ("epic", Some("check" | "update"))
+        | ("epic", Some("check" | "update" | "review" | "verify" | "cancel"))
         | ("sync", Some("status"))
         | ("rights", Some("show"))
         | ("session", Some("start" | "stop"))
@@ -635,7 +635,7 @@ fn devflow(rest: &[&str]) -> Step {
         ("init" | "update" | "migrate", _) => {
             found.developer = Some("it changes the kit of the project")
         }
-        ("epic", Some("accept" | "cancel" | "close" | "verify" | "review")) => {
+        ("epic", Some("accept" | "close")) => {
             found.developer = Some("the acceptance, the cancelling and the closing of an epic");
         }
         ("release" | "fix", _) => found.developer = Some("releases"),
@@ -1203,5 +1203,19 @@ mod tests {
             feature,
             Proof::Complete
         )));
+    }
+
+    #[test]
+    fn e08_t05_c3_only_the_approved_cancellation_is_the_developers() {
+        let feature = Some("epic/E08-epic-close");
+        let looking = decide_with("devflow epic cancel", &[], feature, Proof::Complete);
+        assert_eq!(looking, Decision::Allow);
+        let recording = decide_with(
+            "devflow epic cancel --approved no money",
+            &all(),
+            feature,
+            Proof::Complete,
+        );
+        assert!(is_ask(&recording), "{recording:?}");
     }
 }

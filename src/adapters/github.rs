@@ -149,6 +149,30 @@ pub fn squash_pull_request(
     succeeded(dir, &args).map(drop)
 }
 
+/// Merges the pull request with a merge commit, only while its head is still `head_commit`.
+pub fn merge_pull_request(
+    dir: &Path,
+    number: u64,
+    head_commit: &str,
+    subject: &str,
+    body: &str,
+) -> Result<(), String> {
+    let number = number.to_string();
+    let args = [
+        "pr",
+        "merge",
+        &number,
+        "--merge",
+        "--match-head-commit",
+        head_commit,
+        "--subject",
+        subject,
+        "--body",
+        body,
+    ];
+    succeeded(dir, &args).map(drop)
+}
+
 /// What GitHub says about an issue.
 pub fn issue_state(dir: &Path, number: u64) -> Result<Issue, String> {
     let number = number.to_string();
@@ -197,6 +221,21 @@ pub fn pull_request_base(dir: &Path, number: u64) -> Result<String, String> {
         "" => Err("`gh` named no branch".to_owned()),
         base => Ok(base.to_owned()),
     }
+}
+
+/// Closes an issue as not planned.
+pub fn close_issue_not_planned(dir: &Path, number: u64, comment: &str) -> Result<(), String> {
+    let number = number.to_string();
+    let args = [
+        "issue",
+        "close",
+        &number,
+        "--reason",
+        "not planned",
+        "--comment",
+        comment,
+    ];
+    succeeded(dir, &args).map(drop)
 }
 
 pub fn close_issue(dir: &Path, number: u64, comment: &str) -> Result<(), String> {

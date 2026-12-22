@@ -7,9 +7,9 @@ use super::show::table;
 use super::task;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
-use crate::core::kit::{PLAN, PRODUCT};
+use crate::core::kit::{PLAN, PRODUCT, WORK};
 use crate::core::{cycle, epic};
-use crate::formats::plan::Epic;
+use crate::formats::plan::{Epic, Plan};
 use crate::formats::proof;
 use crate::formats::tasks::Task;
 use crate::formats::terms::Status;
@@ -52,6 +52,28 @@ impl From<fmt::Error> for StatusError {
     }
 }
 
+/// The epics that say `completed` while their branch is not in `develop`: the status counts only
+/// together with the merge that git shows.
+fn unmerged(repository: &Repository, plan: &Plan) -> Result<String, StatusError> {
+    let mut out = String::new();
+    let epics = plan.releases.iter().flat_map(|release| &release.epics);
+    for epic in epics.filter(|epic| epic.status == Status::Completed) {
+        let branch = epic::branch(epic);
+        let Some(tip) = repository.commit_of(&format!("refs/heads/{branch}"))? else {
+            continue;
+        };
+        if !repository.is_in(&tip, WORK)? {
+            writeln!(
+                out,
+                "\n{} {} says completed, but {branch} is not merged into {WORK}. Next step: \
+                 `devflow epic close` goes on from there.",
+                epic.id, epic.name
+            )?;
+        }
+    }
+    Ok(out)
+}
+
 /// The text for the project that `dir` belongs to.
 pub fn text(dir: &Path) -> Result<String, StatusError> {
     let repository = Repository::find(dir)?;
@@ -85,6 +107,7 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
         out += &table(&rows.collect::<Vec<_>>());
     }
 
+    out += &unmerged(&repository, &plan)?;
     for epic in epic::open(&plan) {
         writeln!(out, "\nTasks of {} {}", epic.id, epic.name)?;
         match project_files::tasks(root, epic)? {

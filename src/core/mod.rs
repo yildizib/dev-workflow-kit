@@ -5,6 +5,7 @@ pub mod changes;
 pub mod checks;
 pub mod commit;
 pub mod connection;
+pub mod coverage;
 pub mod criteria;
 pub mod cycle;
 pub mod documents;

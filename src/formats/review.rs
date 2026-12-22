@@ -54,8 +54,10 @@ impl FromStr for State {
 /// The review in the text of a proof file.
 pub fn read(proof: &str) -> Option<Review> {
     let mut lines = proof.lines().skip_while(|line| *line != HEADING).skip(1);
-    let recorded =
-        lines.find_map(|line| line.strip_prefix("Recorded by `devflow task review` on "));
+    let recorded = lines.find_map(|line| {
+        let line = line.strip_prefix("Recorded by `devflow ")?;
+        line.split_once(" review` on ").map(|(_, rest)| rest)
+    });
     let date = recorded?.split('.').next()?.to_owned();
     let code = lines
         .find_map(|line| line.strip_prefix(CODE))?
@@ -75,9 +77,14 @@ pub fn read(proof: &str) -> Option<Review> {
 /// The text of a proof file with this review in the place of an earlier one. `now` is the
 /// fingerprint of the code: a review of other code is marked.
 pub fn with(proof: &str, review: &Review, now: &str) -> String {
+    with_by("task", proof, review, now)
+}
+
+/// The same, recorded by `devflow <kind> review`: `task` or `epic`.
+pub fn with_by(kind: &str, proof: &str, review: &Review, now: &str) -> String {
     let start = proof.find(&format!("\n{HEADING}\n")).unwrap_or(proof.len());
     let mut text = format!(
-        "{}\n{HEADING}\n\nRecorded by `devflow task review` on {}. It is a second look, not \
+        "{}\n{HEADING}\n\nRecorded by `devflow {kind} review` on {}. It is a second look, not \
          proof.\n\n{CODE} {}\n",
         &proof[..start],
         review.date,
@@ -126,5 +133,20 @@ mod tests {
         assert!(text.contains("\nOutdated: "), "{text}");
         assert_eq!(read(&text), Some(review.clone()));
         assert!(!with(&text, &review, "abc").contains("Outdated"));
+    }
+
+    #[test]
+    fn e08_t01_c2_the_review_of_an_epic_is_read_like_the_one_of_a_task() {
+        let review = Review {
+            code: "abc".to_owned(),
+            date: "2026-12-22".to_owned(),
+            findings: vec![(State::Fixed, "a".to_owned())],
+        };
+        let text = with_by("epic", "# E08: review\n", &review, "abc");
+        assert!(
+            text.contains("Recorded by `devflow epic review` on 2026-12-22."),
+            "{text}"
+        );
+        assert_eq!(read(&text), Some(review));
     }
 }

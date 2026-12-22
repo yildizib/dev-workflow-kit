@@ -23,12 +23,12 @@ use crate::formats::test_results::{self, TestResult};
 
 /// How the checks ended.
 #[derive(Default)]
-struct Outcome {
+pub struct Outcome {
     /// Each check with its result, for the proof.
-    checks: Vec<(String, String)>,
+    pub checks: Vec<(String, String)>,
     /// What is not as it should be, one text for each.
-    problems: Vec<String>,
-    tests: Vec<TestResult>,
+    pub problems: Vec<String>,
+    pub tests: Vec<TestResult>,
 }
 
 pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {
@@ -168,9 +168,20 @@ fn run(
     needs_tests: bool,
     out: &mut dyn Write,
 ) -> Result<Outcome, DocumentError> {
+    run_checks(root, config, needs_tests, checks::of_a_task, out)
+}
+
+/// Runs the checks that `belongs` names, also after one that failed.
+pub fn run_checks(
+    root: &Path,
+    config: &Config,
+    needs_tests: bool,
+    belongs: fn(Check) -> bool,
+    out: &mut dyn Write,
+) -> Result<Outcome, DocumentError> {
     let mut outcome = Outcome::default();
     for (check, setting) in checks::settings(config) {
-        if !checks::of_a_task(check) {
+        if !belongs(check) {
             continue;
         }
         let name = check.name();
