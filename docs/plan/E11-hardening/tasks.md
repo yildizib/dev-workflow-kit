@@ -31,7 +31,7 @@ Out of scope: merging the `docs/` branch (the developer's pull request)
 Documents: docs/commands.md (`epic cancel`)
 
 ## T03 verify-background
-status: verified | issue: pending | branch: feature/E11-T03-verify-background | pr: | depends: none
+status: completed | issue: pending | branch: feature/E11-T03-verify-background | pr: local (c48ba7f) | depends: none
 Goal: `epic verify` runs in the background, as the product document says.
 - [x] E11-T03-C1: `devflow epic verify` starts the medium QA on the frozen copy in the background and returns at once; a second start while one runs is refused.
 - [x] E11-T03-C2: `devflow status` says that the run is going on, and shows the result when it is done.
