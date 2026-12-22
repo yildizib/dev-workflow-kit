@@ -67,7 +67,7 @@ fn e08_t05_c3_the_cancellation_is_recorded_in_the_plan_the_tasks_and_the_change_
     let dir = epic("cancel-record", &merged_tasks()).unwrap();
     let (code, text) = run(&dir, &["epic", "cancel", "--approved"]).unwrap();
     assert_eq!(code, Some(2), "a reason is needed: {text}");
-    let (code, text) = run(
+    let (code, text) = run_named(
         &dir,
         &["epic", "cancel", "--approved", "the bank", "refuses", "us"],
     )
@@ -133,6 +133,17 @@ fn e08_t05_c3_with_github_the_open_issues_are_closed_as_not_planned() {
     );
 }
 
+/// `run`, with a name for the commit that the cancellation makes: git guesses one on macOS, not
+/// everywhere.
+fn run_named(dir: &TempDir, args: &[&str]) -> io::Result<(Option<i32>, String)> {
+    let output = dir.devflow_command(args).output()?;
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    Ok((
+        output.status.code(),
+        String::from_utf8_lossy(&text).into_owned(),
+    ))
+}
+
 const REASON: &[&str] = &["epic", "cancel", "--approved", "no", "money"];
 const DOCS: &str = "docs/E02-cancelled";
 
@@ -158,7 +169,7 @@ fn remote_has(remote: &str, branch: &str) -> io::Result<bool> {
 fn e11_t02_c1_the_cancel_carries_the_plan_folder_to_a_docs_branch_made_from_develop() {
     let dir = epic("cancel-docs", &merged_tasks()).unwrap();
     let develop = dir.git_answer(&["rev-parse", "develop"]).unwrap();
-    let (code, text) = run(&dir, REASON).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains(&format!("the branch {DOCS}")), "{text}");
     assert_eq!(dir.git_answer(&["branch", "--show-current"]).unwrap(), DOCS);
@@ -184,7 +195,7 @@ fn e11_t02_c1_the_cancel_carries_the_plan_folder_to_a_docs_branch_made_from_deve
 fn e11_t02_c1_a_cancel_with_changes_that_are_not_committed_is_refused() {
     let dir = epic("cancel-dirty", TASKS).unwrap();
     fs::write(dir.path().join("note.txt"), "mine").unwrap();
-    let (code, text) = run(&dir, REASON).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("not committed"), "{text}");
     let branches = dir.git_answer(&["branch", "--list", DOCS]).unwrap();
@@ -195,7 +206,7 @@ fn e11_t02_c1_a_cancel_with_changes_that_are_not_committed_is_refused() {
 fn e11_t02_c2_the_epic_branch_and_the_merged_task_branches_are_deleted_here_and_on_the_remote() {
     let dir = epic("cancel-delete", &merged_tasks()).unwrap();
     let remote = with_remote(&dir).unwrap();
-    let (code, text) = run(&dir, REASON).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
     assert_eq!(code, Some(0), "{text}");
     let list = dir.git_answer(&["branch", "--list"]).unwrap();
     assert!(!list.contains("epic/E02-payment"), "{list}");
@@ -219,7 +230,7 @@ fn e11_t02_c2_a_task_branch_with_commits_that_are_not_merged_is_kept_and_named()
     dir.commit_all().unwrap();
     dir.git(&["checkout", "--quiet", "epic/E02-payment"])
         .unwrap();
-    let (code, text) = run(&dir, REASON).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
     assert_eq!(code, Some(0), "{text}");
     let list = dir.git_answer(&["branch", "--list"]).unwrap();
     assert!(list.contains("feature/E02-T02-bank"), "{list}");
@@ -234,7 +245,7 @@ fn e11_t02_c2_a_task_branch_with_commits_that_are_not_merged_is_kept_and_named()
 fn e11_t02_c2_nothing_is_deleted_before_the_docs_branch_is_made() {
     let dir = epic("cancel-order", &merged_tasks()).unwrap();
     dir.git(&["branch", DOCS]).unwrap();
-    let (code, text) = run(&dir, REASON).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("exists already"), "{text}");
     let list = dir.git_answer(&["branch", "--list"]).unwrap();
@@ -252,7 +263,7 @@ fn e11_t02_c3_a_stopped_commit_changes_nothing_and_the_same_command_goes_on() {
     )
     .unwrap();
     let before = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
-    let (code, text) = run(&dir, REASON).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("Nothing was changed"), "{text}");
     assert_eq!(
@@ -263,7 +274,7 @@ fn e11_t02_c3_a_stopped_commit_changes_nothing_and_the_same_command_goes_on() {
     assert_eq!(dir.git_answer(&["branch", "--list", DOCS]).unwrap(), "");
     assert_eq!(dir.git_answer(&["status", "--porcelain"]).unwrap(), "");
     fs::remove_file(hook).unwrap();
-    let (code, text) = run(&dir, REASON).unwrap();
+    let (code, text) = run_named(&dir, REASON).unwrap();
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(dir.git_answer(&["branch", "--show-current"]).unwrap(), DOCS);
 }

@@ -41,6 +41,8 @@ Before a task is called done, every check passes: `DEVFLOW_HANDOVER=off cargo ru
 - Functional tests, which run the real program: `tests/functional/`
 - Architecture rules (layers, no dependencies): `tests/architecture/`
 
+The same checks on a copy of the source, away from the state of this machine: `scripts/test-macos.sh` (own tmux server, home, git configuration and target folder) and `scripts/test-linux.sh` (a Docker container that gets the copy on its input and is removed at its end). Both exit with an error and name the checks that failed. They take minutes; run them on the final code of an epic, not after every change.
+
 ## References
 
 - Design and rules of the flow: `docs/devflow-product-plan.md`

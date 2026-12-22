@@ -40,14 +40,14 @@ Out of scope: a new command to read the run
 Documents: docs/commands.md (`epic verify`)
 
 ## T04 platform-tests
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: pending | branch: feature/E11-T04-platform-tests | pr: | depends: none
 Goal: The commands are tested on macOS and on Linux without touching the developer's own machine state.
-- [ ] E11-T04-C1: `scripts/test-macos.sh` runs every check command in a new tmux session with its own temporary home and git configuration, and ends the session.
-- [ ] E11-T04-C2: `scripts/test-linux.sh` runs the same in a Docker container from a copy of the source, and leaves nothing behind.
-- [ ] E11-T04-C3: Both scripts exit non-zero when a check fails, and name it.
+- [x] E11-T04-C1: `scripts/test-macos.sh` runs every check command in a new tmux session with its own temporary home and git configuration, and ends the session.
+- [x] E11-T04-C2: `scripts/test-linux.sh` runs the same in a Docker container from a copy of the source, and leaves nothing behind.
+- [x] E11-T04-C3: Both scripts exit non-zero when a check fails, and name it.
 - [ ] E11-T04-C4 [manual]: The developer saw both scripts green on the final code of the epic.
 Out of scope: the packages of the release, other Linux platforms
-Documents: AGENTS.md of the project (the two scripts), docs/commands.md (none)
+Documents: AGENTS.md (the two scripts), docs/commands.md (no change: the scripts are not commands of devflow)
 
 ## T05 trackers-on
 status: planned | issue: | branch: | pr: | depends: T01, T02, T03, T04

@@ -30,6 +30,7 @@ mod init_existing;
 mod own_hooks;
 mod own_kit;
 mod plan;
+mod platform_tests;
 mod product;
 mod program_copy;
 mod repository;
