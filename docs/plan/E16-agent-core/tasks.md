@@ -62,11 +62,11 @@ Out of scope: choosing the agent in `init` (E17-T03)
 Documents: docs/commands.md (`setup`, `status`)
 
 ## T06 contract-tests
-status: planned | issue: | branch: | pr: | depends: T05
+status: verified | issue: github#243 | branch: feature/E16-T06-contract-tests | pr: | depends: T05
 Goal: The border of the core is guarded by tests, and a new tool can be added with them.
-- [ ] E16-T06-C1: An architecture test fails when a file under `src/core` names an agent tool, one of its files, one of its variables or one of its tools; the names come from the registry and from a short list in the test.
-- [ ] E16-T06-C2: Contract tests run the same sequence of events through the Claude Code adapter and through a test adapter and expect the same decisions for allow, ask, block, the protected files and the sub-agent ban.
-- [ ] E16-T06-C3: A short guide, `docs/agent-adapters.md`, lists what a new adapter has to give and the steps to add one; the test adapter of C2 is its example.
+- [x] E16-T06-C1: An architecture test fails when a file under `src/core` names an agent tool, one of its files, one of its variables or one of its tools; the names come from the registry and from a short list in the test.
+- [x] E16-T06-C2: Contract tests run the same sequence of events through the Claude Code adapter and through a test adapter and expect the same decisions for allow, ask, block, the protected files and the sub-agent ban.
+- [x] E16-T06-C3: A short guide, `docs/agent-adapters.md`, lists what a new adapter has to give and the steps to add one; the test adapter of C2 is its example.
 - [ ] E16-T06-C4 [manual]: The developer saw `scripts/test-macos.sh` and `scripts/test-linux.sh` green on the final code of the epic.
 Out of scope: real adapters other than Claude Code
-Documents: docs/agent-adapters.md (new), docs/coding-standards.md when a rule changes
+Documents: docs/agent-adapters.md (new), docs/coding-standards.md (no change: the rule that the core names no tool is kept by a test and written in decision record 0009)
