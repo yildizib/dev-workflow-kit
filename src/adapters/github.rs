@@ -7,7 +7,8 @@ use std::process::{Command, Output, Stdio};
 
 use super::git::{GitError, Repository};
 use super::shell::OF_A_HOOK;
-use crate::core::connection::{self, Connection, Gh};
+use crate::core::connection::{self, Connection, Gh, Local};
+use crate::core::forge::{self, CodeHost, Forge};
 use crate::core::sync::{Issue, Pull};
 use crate::formats::config::{Config, Tracker};
 
@@ -56,21 +57,7 @@ pub fn create_issue(dir: &Path, title: &str, body: &str) -> Result<u64, String> 
     )?)
 }
 
-/// What GitHub knows of the pull request of a branch.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PullRequest {
-    pub number: u64,
-    pub state: State,
-    /// The commit that the merge made on the target branch.
-    pub merge_commit: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum State {
-    Open,
-    Merged,
-    Closed,
-}
+pub use crate::core::forge::{PullRequest, State};
 
 /// The newest pull request that has `branch` as its head; `None` when it has none.
 pub fn pull_request(dir: &Path, branch: &str) -> Result<Option<PullRequest>, String> {
@@ -328,4 +315,111 @@ fn run(dir: &Path, args: &[&str]) -> io::Result<Output> {
         command.env_remove(name);
     }
     command.output()
+}
+
+/// GitHub as a host of the contract. The functions above stay what they were; this only gives
+/// them to the core under the names of the contract.
+pub struct GitHub;
+
+impl forge::Tracker for GitHub {
+    fn create_issue(&self, dir: &Path, title: &str, body: &str) -> Result<u64, String> {
+        create_issue(dir, title, body)
+    }
+
+    fn close_issue(&self, dir: &Path, number: u64, comment: &str) -> Result<(), String> {
+        close_issue(dir, number, comment)
+    }
+
+    fn close_issue_not_planned(
+        &self,
+        dir: &Path,
+        number: u64,
+        comment: &str,
+    ) -> Result<(), String> {
+        close_issue_not_planned(dir, number, comment)
+    }
+
+    fn issue_state(&self, dir: &Path, number: u64) -> Result<Issue, String> {
+        issue_state(dir, number)
+    }
+}
+
+impl CodeHost for GitHub {
+    fn find_pull_request(
+        &self,
+        dir: &Path,
+        branch: &str,
+        base: Option<&str>,
+    ) -> Result<Option<PullRequest>, String> {
+        pull_request_with(dir, branch, base)
+    }
+
+    fn create_pull_request(
+        &self,
+        dir: &Path,
+        base: &str,
+        head: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<u64, String> {
+        create_pull_request(dir, base, head, title, body)
+    }
+
+    fn squash_pull_request(
+        &self,
+        dir: &Path,
+        number: u64,
+        head_commit: &str,
+        subject: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        squash_pull_request(dir, number, head_commit, subject, body)
+    }
+
+    fn merge_pull_request(
+        &self,
+        dir: &Path,
+        number: u64,
+        head_commit: &str,
+        subject: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        merge_pull_request(dir, number, head_commit, subject, body)
+    }
+
+    fn pull_state(&self, dir: &Path, number: u64) -> Result<Pull, String> {
+        pull_state(dir, number)
+    }
+
+    fn pull_request_base(&self, dir: &Path, number: u64) -> Result<String, String> {
+        pull_request_base(dir, number)
+    }
+
+    fn create_release(
+        &self,
+        dir: &Path,
+        tag: &str,
+        title: &str,
+        notes_file: &Path,
+        assets: &[std::path::PathBuf],
+    ) -> Result<(), String> {
+        create_release(dir, tag, title, notes_file, assets)
+    }
+}
+
+impl Forge for GitHub {
+    fn name(&self) -> &'static str {
+        "github"
+    }
+
+    fn shown_name(&self) -> &'static str {
+        "GitHub"
+    }
+
+    fn connection(&self, dir: &Path, has_remote: bool) -> Connection {
+        match has_remote {
+            false => Connection::Local(Local::NoRemote),
+            true => probe(dir).into(),
+        }
+    }
 }
