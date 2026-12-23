@@ -153,8 +153,10 @@ pub trait CodeHost {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunEnd {
     Passed,
-    /// It failed or did not finish in time; the text says how.
+    /// It ended without success; the text says how.
     Failed(String),
+    /// It was seen and had not ended when the time was over. Waiting longer can end it.
+    Unfinished,
     /// No run of the tag was found within the time.
     NoRun,
 }

@@ -51,6 +51,16 @@ case "$1 $2" in
     c=$(printf '%s\n\n%s\n' "$subject" "$body" | GIT_AUTHOR_NAME=gh GIT_AUTHOR_EMAIL=gh@example.com GIT_COMMITTER_NAME=gh GIT_COMMITTER_EMAIL=gh@example.com git_remote commit-tree "$tree" -p "$parent" -F -)
     git_remote update-ref "refs/heads/$base" "$c"
     echo "$n MERGED $c" > "$S/pr-$(key "$head")" ;;
+  "run list")
+    shift 2; tag=
+    while [ $# -gt 0 ]; do [ "$1" = --branch ] && { tag=$2; shift; }; shift; done
+    [ -f "$S/run-$(key "$tag")" ] && cat "$S/run-$(key "$tag")" ; exit 0 ;;
+  "workflow run")
+    shift 2; tag=
+    while [ $# -gt 0 ]; do case "$1" in -f) tag=${2#tag=}; shift;; esac; shift; done
+    [ "$GH_MODE" = norun ] && exit 0
+    echo "completed ${GH_RUN:-success}" > "$S/run-$(key "$tag")"
+    for a in $GH_ASSETS; do echo "$a" >> "$S/release-$(key "$tag")"; done ;;
   "release view")
     [ -f "$S/release-$(key "$3")" ] || { echo "release not found" >&2; exit 1; }
     cat "$S/release-$(key "$3")" ;;

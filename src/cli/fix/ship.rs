@@ -8,7 +8,9 @@ use crate::adapters::{agent, project_files, terminal};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, proved_and_reviewed, ready};
-use crate::cli::release::{Publication, Standing, connection, full_qa, publish, standing};
+use crate::cli::release::{
+    Built, Publication, Standing, ask_where_built, connection, full_qa, publish, standing,
+};
 use crate::cli::task::OnEpic;
 use crate::core::forge::{PullRequest, State};
 use crate::core::kit::PLAN;
@@ -66,7 +68,14 @@ pub fn ship(
                 .to_owned(),
         ));
     }
-    let tags = repository.tags()?;
+    // A ship that stopped after the tag was set goes on with the same version: the tag of it
+    // is not the last tag that counts.
+    let own_tag = release::tag(version);
+    let tags: Vec<String> = repository
+        .tags()?
+        .into_iter()
+        .filter(|tag| *tag != own_tag)
+        .collect();
     match release::next_patch(&tags) {
         Some(next) if next == version => {}
         Some(next) => {
@@ -136,7 +145,11 @@ pub fn ship(
             "hotfix {version} was not shipped: the answer was not yes."
         )));
     }
-    if let Some(description) = &config.package {
+    let built = match config.package.is_some() {
+        true => ask_where_built(forge)?,
+        false => Built::Here,
+    };
+    if let (Some(description), Built::Here) = (&config.package, built) {
         writeln!(
             out,
             "The packages are tried first, before anything is pushed"
@@ -159,6 +172,7 @@ pub fn ship(
         title: "Hotfix",
         merge_message: format!("{}: Merge the hotfix into {MAIN}", on.epic.id),
         again: "`devflow fix ship`",
+        built,
         forge,
     };
     let (merge, files) = match publish(dir, out, &repository, &config, &remote, &publication)? {
