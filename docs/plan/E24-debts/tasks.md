@@ -47,10 +47,10 @@ Out of scope: hotfix epics, which belong to the release after them
 Documents: docs/commands.md (`release start`: the notes)
 
 ## T05 install-latest-with-package
-status: verified | issue: github#340 | branch: feature/E24-T05-install-latest-with-package | pr: | depends: T04
+status: completed | issue: github#340 | branch: feature/E24-T05-install-latest-with-package | pr: #341 (d1598e9) | depends: T04
 Goal: `install.sh` installs the newest release that has a package for the platform.
 - [x] E24-T05-C1: Without a version, `install.sh` takes the newest release that holds the package of this platform, and skips a newer release that has none; with a version it behaves as before. A test runs it against a local stand-in of the releases.
-- [ ] E24-T05-C2 [manual]: The developer confirms that the page fetches `install.sh` from `main`, that the change reaches users with release 0.3.0, and that nothing is sent to `gh-pages`.
+- [x] E24-T05-C2 [manual]: The developer confirms that the page fetches `install.sh` from `main`, that the change reaches users with release 0.3.0, and that nothing is sent to `gh-pages`.
 Out of scope: signing the packages; the page itself
 Documents: none
 
