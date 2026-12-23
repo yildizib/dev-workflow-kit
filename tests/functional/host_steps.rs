@@ -86,3 +86,23 @@ fn e22_t06_c2_a_release_is_the_developers_and_a_merge_into_a_permanent_branch_to
     // What it merges into must be known.
     assert!(is_ask(&decide_for(merge, &all(), None)));
 }
+
+#[test]
+fn e23_t02_c3_looking_at_runs_and_releases_needs_no_right_and_starting_a_run_is_asked() {
+    for command in [
+        "gh run list --workflow release.yml --branch v1.0.0",
+        "gh run watch 7 --exit-status",
+        "gh run view 7",
+        "gh release view v1.0.0 --json assets",
+    ] {
+        assert_eq!(decide_for(command, &[], None), Decision::Allow, "{command}");
+    }
+    // Starting a run, creating a release and calling the API are never allowed by a right.
+    for command in [
+        "gh workflow run release.yml --ref v1.0.0",
+        "gh release create v1.0.0",
+        "gh api -X POST repos/x/y/dispatches",
+    ] {
+        assert!(is_ask(&decide_for(command, &all(), None)), "{command}");
+    }
+}
