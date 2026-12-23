@@ -20,6 +20,7 @@ mod show;
 mod status;
 mod sync;
 mod task;
+mod update;
 
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -43,6 +44,9 @@ Usage: devflow <command>
 Commands:
   help          Show this text
   init          Set devflow up in this project (--agent <tool> for each agent tool)
+  update        Bring the installed devflow to the newest release
+  migrate kit   Renew the kit of a project that has devflow, on a branch of its own
+  migrate all   Show what it would take to bring a project under way into devflow;\n                --apply does it, after a yes
   product start Write docs/product.md with a question for every part
   product check [--approved]
                 Show what is missing in it, or record that the developer approved it
@@ -158,7 +162,16 @@ impl From<Exit> for ExitCode {
 pub fn start(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit {
     // These two are about the program that was called, and work also when the copy does not.
     let about_itself = args.first().is_none_or(|command| {
-        ["help", "--help", "-h", "--version", "-V"].contains(&&*command.to_string_lossy())
+        [
+            "help",
+            "--help",
+            "-h",
+            "--version",
+            "-V",
+            "update",
+            "migrate",
+        ]
+        .contains(&&*command.to_string_lossy())
     });
     let is_off = std::env::var_os(handover::SWITCH).is_some_and(|value| value == "off");
     if !about_itself && !is_off {
@@ -211,6 +224,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "sync" => "status or push",
         "release" => "check, start, verify, package, ship or finish",
         "fix" => "start, verify, ship or finish",
+        "migrate" => "kit or all",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -248,6 +262,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "--version"
             | "-V"
             | "init"
+            | "update"
+            | "migrate kit"
+            | "migrate all"
             | "setup check"
             | "setup agent"
             | "product start"
@@ -324,6 +341,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "release package" => 1,
         "release ship" => 0,
         "release finish" => 0,
+        "migrate all" => 1,
         // The IDs or the reason, in as many words as it takes.
         "init" | "brainstorm close" | "plan change" | "epic update" | "epic review"
         | "epic cancel" | "task block" | "task review" | "session stop" => usize::MAX,
@@ -823,6 +841,31 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "migrate all" => {
+            let dir = std::env::current_dir()?;
+            let result = match rest.first().map(|word| word.to_string_lossy()) {
+                None => init::migrate_preview(&dir),
+                Some(word) if word == "--apply" => init::migrate_apply(&dir),
+                Some(word) => {
+                    return wrong_use(
+                        err,
+                        &format!("'migrate all' takes `--apply` or nothing, not '{word}'"),
+                    );
+                }
+            };
+            match result {
+                Ok(text) => text,
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "migrate kit" => match init::migrate_kit(&std::env::current_dir()?) {
+            Ok(text) => text,
+            Err(error) => return failed(err, &error),
+        },
+        "update" => match update::run() {
+            Ok(text) => text,
+            Err(error) => return failed(err, &error),
+        },
         "status" => match status::text(&std::env::current_dir()?) {
             Ok(text) => text,
             Err(error) => return failed(err, &error),

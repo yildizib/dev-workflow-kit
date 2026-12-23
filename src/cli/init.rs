@@ -1,6 +1,13 @@
 //! `devflow init`: sets devflow up in a project.
 
+mod apply;
 mod existing;
+mod migrate;
+mod survey;
+
+pub use apply::apply as migrate_apply;
+pub use migrate::kit as migrate_kit;
+pub use survey::preview as migrate_preview;
 
 use std::fmt::{self, Write};
 use std::fs;
@@ -53,6 +60,8 @@ pub enum InitError {
         error: Box<InitError>,
         left: Vec<PathBuf>,
     },
+    /// `migrate` stops, and says why in its own words.
+    Refused(String),
     Text(fmt::Error),
 }
 
@@ -112,6 +121,7 @@ impl fmt::Display for InitError {
                 left.iter()
                     .try_for_each(|path| write!(f, " {}", path.display()))
             }
+            Self::Refused(text) => f.write_str(text),
             Self::Text(error) => error.fmt(f),
         }
     }

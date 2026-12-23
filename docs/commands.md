@@ -11,7 +11,8 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
-- [Install](#install): `install.sh`
+- [Install](#install): `install.sh`, `update`
+- [Migrate](#migrate): `migrate kit`, `migrate all`
 - [Fix](#fix): `fix start`, `fix start --release`, `fix verify`, `fix ship`, `fix finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
@@ -217,6 +218,36 @@ The first install of devflow is one line, `curl -fsSL <address>/install.sh | sh`
 - Only after the check it puts `devflow` into `~/.devflow/bin` and a link to it into `~/.local/bin`. Every failure comes before that, so a failed install changes nothing. It refuses to take the place of a file in `~/.local/bin` that is not a link. Running it again replaces the program.
 - Says when `~/.local/bin` is not on the `PATH`, and what to add. It never edits a file of the shell. On macOS it removes the quarantine mark of the program when there is one, so Gatekeeper does not block it.
 - `DEVFLOW_HOME` changes the place of the program, `DEVFLOW_VERSION` the version, and `DEVFLOW_RELEASE_URL` the folder that holds the package files; the tests install from a local folder with them.
+
+### `devflow update`
+
+Brings the installed devflow to the newest release. It needs no project, changes none, and runs as the program of the devflow home also inside a project, not as the copy of that project.
+
+- Finds the newest release by where `<repository>/releases/latest` leads, fetches the package of this platform and its `.sha256` with `curl`, checks the package, unpacks it in a folder of its own, and only then puts the new program in place of the old one in one step. Every failure comes before that, so a failed update leaves the installed program as it was.
+- Says that the program is the newest release already, and changes nothing, when the release is not a higher version than the running one.
+- Works only for the program that `install.sh` put in the devflow home (`~/.devflow/bin/devflow`): a program that runs from somewhere else, such as a build in `target/`, is refused with the reason. A checksum that does not match, a missing package, a release that cannot be found and a platform without a package are refused with their cause.
+- `DEVFLOW_HOME`, `DEVFLOW_VERSION` and `DEVFLOW_RELEASE_URL` act as they do for `install.sh`. The command is the developer's. devflow has no skill of its own, so none is brought.
+
+## Migrate
+
+### `devflow migrate kit`
+
+Renews the kit of a project that has devflow, with the newest devflow. It runs as the program of the devflow home, also inside a project, not as the copy of that project, and it is the developer's command.
+
+- Reads the project on `develop` (the working copy may be on another branch), and renews what devflow wrote: `.devflow/version`, the part of devflow in `AGENTS.md` and `.gitignore`, the import line of each guide file of an agent tool, and the hooks of each agent tool whose hooks are in place. It puts the running program into `.devflow/bin` and switches the git hooks on.
+- Makes one commit, `Renew the kit`, on the branch `kit/devflow-update` that starts from `develop`, and stays on it. It names the pull request into `develop` that the developer merges by squash.
+- The plan, everything under `docs/`, `.devflow/config.yml`, the rights and the project part of `AGENTS.md` and of `.gitignore` are the same before and after. A kit that is current says so, and makes no branch.
+- Refuses, and changes nothing, a project without devflow on `develop` (it names `devflow init` and `devflow migrate all`), a project that a newer devflow wrote (it names `devflow update`), a working copy with changes, and a branch `kit/devflow-update` that exists. A failure while it writes takes the branch and the files back.
+
+### `devflow migrate all`
+
+For a project that is under way: it has a plan, issues or open branches, and no devflow. Without `--apply` it only shows what it would do, and changes nothing. It is the developer's command.
+
+- Lists the obstacles first: changes that are not committed, a missing `develop`, and each branch with a name that devflow does not use, with whether `gh` knows an open pull request for it (a branch with one is not renamed; when `gh` cannot be asked, it says so).
+- Then the plan files it found (`PLAN.md`, `ROADMAP.md`, `TODO.md` and the like in the root, in `docs/` and in `docs/plan/`, the folder `plan/` and `docs/plan/epics/`), the parts of an earlier kit that stay where they are (`.devflow/qa.conf`, `.devflow/workflow/` and the like, `docs/project-profile.md`, `docs/logs/`), the files of the kit on the branch `kit/devflow-install` (written, or given the part of devflow beside what they have), and the folders of an older layout that would move with `git mv`: `plan/` to `docs/plan/` and `logs/` to `docs/logs/`, each file whose new place is taken is named and not moved.
+- Never deletes, overwrites or converts a plan file. The plan is converted by the agent with the developer's approval.
+- With `--apply` it shows the same, asks `yes`, and only then writes; any other answer changes nothing. It asks a second time whether each plan file gets the line "kept as history" at its top; without a `yes` the plan files are not touched. The kit goes on the branch `kit/devflow-install` as `devflow init` makes it (the branches `develop` and `gh-pages` are made when missing). The files of `plan/` and `logs/` move with `git mv`, so their history stays, in one commit on the branch `docs/devflow-layout`, which starts from `develop`. When something fails, both branches are taken back and the project is as it was. When it works, it names the pushes and `devflow setup check` as next steps; the agent converts the plan afterwards, with the developer's approval.
+- Refuses a project that has devflow (it names `migrate kit`), a folder outside a git repository, a repository without commits, and a project with no plan, no older layout and no obstacle (it names `init`).
 
 ## Fix
 
