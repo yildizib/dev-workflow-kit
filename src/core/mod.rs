@@ -16,6 +16,7 @@ pub mod epic;
 pub mod fix;
 pub mod kit;
 pub mod message;
+pub mod migrate;
 pub mod plan;
 pub mod push;
 pub mod release;

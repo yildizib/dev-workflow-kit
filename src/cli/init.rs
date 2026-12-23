@@ -2,8 +2,10 @@
 
 mod existing;
 mod migrate;
+mod survey;
 
 pub use migrate::kit as migrate_kit;
+pub use survey::preview as migrate_preview;
 
 use std::fmt::{self, Write};
 use std::fs;

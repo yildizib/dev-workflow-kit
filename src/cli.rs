@@ -46,6 +46,7 @@ Commands:
   init          Set devflow up in this project (--agent <tool> for each agent tool)
   update        Bring the installed devflow to the newest release
   migrate kit   Renew the kit of a project that has devflow, on a branch of its own
+  migrate all   Show what it would take to bring a project under way into devflow
   product start Write docs/product.md with a question for every part
   product check [--approved]
                 Show what is missing in it, or record that the developer approved it
@@ -223,7 +224,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "sync" => "status or push",
         "release" => "check, start, verify, package, ship or finish",
         "fix" => "start, verify, ship or finish",
-        "migrate" => "kit",
+        "migrate" => "kit or all",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -263,6 +264,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "init"
             | "update"
             | "migrate kit"
+            | "migrate all"
             | "setup check"
             | "setup agent"
             | "product start"
@@ -838,6 +840,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "migrate all" => match init::migrate_preview(&std::env::current_dir()?) {
+            Ok(text) => text,
+            Err(error) => return failed(err, &error),
+        },
         "migrate kit" => match init::migrate_kit(&std::env::current_dir()?) {
             Ok(text) => text,
             Err(error) => return failed(err, &error),

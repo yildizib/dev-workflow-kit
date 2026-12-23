@@ -12,7 +12,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
 - [Install](#install): `install.sh`, `update`
-- [Migrate](#migrate): `migrate kit`
+- [Migrate](#migrate): `migrate kit`, `migrate all`
 - [Fix](#fix): `fix start`, `fix start --release`, `fix verify`, `fix ship`, `fix finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
@@ -238,6 +238,15 @@ Renews the kit of a project that has devflow, with the newest devflow. It runs a
 - Makes one commit, `Renew the kit`, on the branch `kit/devflow-update` that starts from `develop`, and stays on it. It names the pull request into `develop` that the developer merges by squash.
 - The plan, everything under `docs/`, `.devflow/config.yml`, the rights and the project part of `AGENTS.md` and of `.gitignore` are the same before and after. A kit that is current says so, and makes no branch.
 - Refuses, and changes nothing, a project without devflow on `develop` (it names `devflow init` and `devflow migrate all`), a project that a newer devflow wrote (it names `devflow update`), a working copy with changes, and a branch `kit/devflow-update` that exists. A failure while it writes takes the branch and the files back.
+
+### `devflow migrate all`
+
+For a project that is under way: it has a plan, issues or open branches, and no devflow. Without `--apply` it only shows what it would do, and changes nothing. It is the developer's command.
+
+- Lists the obstacles first: changes that are not committed, a missing `develop`, and each branch with a name that devflow does not use, with whether `gh` knows an open pull request for it (a branch with one is not renamed; when `gh` cannot be asked, it says so).
+- Then the plan files it found (`PLAN.md`, `ROADMAP.md`, `TODO.md` and the like in the root, in `docs/` and in `docs/plan/`, the folder `plan/` and `docs/plan/epics/`), the parts of an earlier kit that stay where they are (`.devflow/qa.conf`, `.devflow/workflow/` and the like, `docs/project-profile.md`, `docs/logs/`), the files of the kit on the branch `kit/devflow-install` (written, or given the part of devflow beside what they have), and the folders of an older layout that would move with `git mv`: `plan/` to `docs/plan/` and `logs/` to `docs/logs/`, each file whose new place is taken is named and not moved.
+- Never deletes, overwrites or converts a plan file. The plan is converted by the agent with the developer's approval.
+- Refuses a project that has devflow (it names `migrate kit`), a folder outside a git repository, a repository without commits, and a project with no plan, no older layout and no obstacle (it names `init`).
 
 ## Fix
 

@@ -424,6 +424,18 @@ impl Repository {
         Ok(found.lines().map(ToOwned::to_owned).collect())
     }
 
+    /// Every file that `commit` holds, from the root of the repository.
+    pub fn files_in(&self, commit: &str) -> Result<Vec<String>, GitError> {
+        let args = ["ls-tree", "-r", "--name-only", "-z", commit];
+        let found = answer(&self.root, &args)?;
+        let found = String::from_utf8_lossy(&found);
+        Ok(found
+            .split('\0')
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// The branches whose names start with `kind`, such as `epic/`, here and as the last fetch
     /// saw them.
     pub fn branches(&self, kind: &str) -> Result<Vec<String>, GitError> {
