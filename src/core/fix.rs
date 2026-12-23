@@ -20,6 +20,41 @@ pub fn plan_with_hotfix(plan: &str, version: &str, id: EpicId, name: &str) -> St
     }
 }
 
+/// The block of the release `version` in a plan: its heading to the next release or the change log.
+pub fn release_block<'a>(plan: &'a str, version: &str) -> Option<&'a str> {
+    let heading = format!("## Release {version}:");
+    let start = if plan.starts_with(&heading) {
+        0
+    } else {
+        plan.find(&format!("\n{heading}"))? + 1
+    };
+    let after = start + heading.len();
+    let end = plan[after..]
+        .find("\n## ")
+        .map_or(plan.len(), |at| after + at + 1);
+    Some(&plan[start..end])
+}
+
+/// The plan with a block of a release in it, before the change log or at the end; the plan as it
+/// was when it has the release already.
+pub fn plan_with_block(plan: &str, version: &str, block: &str) -> String {
+    if release_block(plan, version).is_some() {
+        return plan.to_owned();
+    }
+    let block = if block.ends_with('\n') {
+        block.to_owned()
+    } else {
+        format!("{block}\n")
+    };
+    match plan.find("## Change log") {
+        Some(at) => format!("{}{block}{}", &plan[..at], &plan[at..]),
+        None => {
+            let separator = if plan.ends_with('\n') { "" } else { "\n" };
+            format!("{plan}{separator}{block}")
+        }
+    }
+}
+
 /// The plan with the epic of a release fix at the end of the release `version`, which it fixes.
 /// `None` when the plan has no such release.
 pub fn plan_with_release_fix(plan: &str, version: &str, id: EpicId, name: &str) -> Option<String> {
@@ -96,6 +131,23 @@ mod tests {
     const PLAN: &str = "# Plan\nStatus: accepted (2026-12-01)\n## Release 0.1.0: first\n\
                         Must have:\n- a\n### E01 a\nstatus: completed | depends: none\n\
                         Goal: g\nOut of scope: s\n## Change log\n- x\n";
+
+    #[test]
+    fn e13_t06_c1_the_block_of_a_hotfix_is_taken_into_another_plan() {
+        let id: EpicId = "E02".parse().unwrap();
+        let hotfix = plan_with_hotfix(PLAN, "0.1.1", id, "crash");
+        let block = release_block(&hotfix, "0.1.1").unwrap();
+        assert!(block.starts_with("## Release 0.1.1: hotfix") && block.contains("### E02 crash"));
+        assert!(!block.contains("Change log"), "{block}");
+        let other = "# Plan\n## Release 0.1.0: first\nMust have:\n- a\n### E01 a\nstatus: completed | depends: none\nGoal: g\nOut of scope: s\n## Change log\n- y\n";
+        let text = plan_with_block(other, "0.1.1", block);
+        assert!(
+            text.contains("- y\n") && text.contains("### E02 crash"),
+            "{text}"
+        );
+        assert_eq!(plan_with_block(&text, "0.1.1", block), text);
+        plan::read("plan.md", &text).unwrap();
+    }
 
     #[test]
     fn e13_t02_c1_a_release_fix_joins_its_release_and_a_task_is_made_for_each_failure() {

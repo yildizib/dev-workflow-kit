@@ -47,7 +47,7 @@ Goal: A verified release fix is merged into the release branch.
 Out of scope: the full QA itself, which `release verify` runs
 Documents: docs/commands.md (`fix`)
 ## T06 fix-finish-hotfix
-status: planned | issue: | branch: | pr: | depends: T04
+status: in_progress | issue: github#291 | branch: feature/E13-T06-fix-finish-hotfix | pr: | depends: T04
 Goal: A shipped hotfix comes back into `develop` and its branch goes.
 - [ ] E13-T06-C1: `devflow fix finish` for a hotfix runs the checks of a task on the merge into `develop`, writes `completed` on the fix branch, opens the pull request into `develop`, merges it with a merge commit and closes the issue with that merge.
 - [ ] E13-T06-C2: It deletes the fix branch locally and on the remote only after both pull requests are merged, keeps the tag, and does not call the fix finished before.

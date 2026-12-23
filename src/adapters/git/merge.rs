@@ -91,6 +91,47 @@ impl Repository {
         merged
     }
 
+    /// Merges `commit` into the branch that is checked out, with a merge commit and without a
+    /// hook, and when `file` is the only one with a conflict, takes `text` as its content. Any
+    /// other conflict is taken back and named, and nothing is changed.
+    pub fn merge_in_resolving(
+        &self,
+        commit: &str,
+        message: &str,
+        file: &str,
+        text: &str,
+    ) -> Result<Result<(), Vec<String>>, GitError> {
+        let hooks = ["-c", "core.hooksPath=/dev/null"];
+        let merge = [
+            &hooks[..],
+            &["merge", "--quiet", "--no-ff", "--no-commit", commit],
+        ]
+        .concat();
+        let merged = git(&self.root, &merge)?;
+        if !merged.status.success() {
+            let listed = answer(&self.root, &["diff", "--name-only", "--diff-filter=U"])?;
+            let names: Vec<String> = String::from_utf8_lossy(&listed)
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            if names != [file] {
+                let _ = git(&self.root, &["merge", "--abort"]);
+                return Ok(Err(names));
+            }
+            if let Err(error) = std::fs::write(self.root.join(file), text) {
+                let _ = git(&self.root, &["merge", "--abort"]);
+                return Err(GitError::Failed {
+                    command: "write the resolved file".to_owned(),
+                    reason: error.to_string(),
+                });
+            }
+            answer(&self.root, &["add", "--", file])?;
+        }
+        let commit = [&hooks[..], &["commit", "--quiet", "--message", message]].concat();
+        answer(&self.root, &commit)?;
+        Ok(Ok(()))
+    }
+
     /// The ID of the content of `commit` with other texts in some of its files.
     pub fn content_with(&self, commit: &str, files: &[(&str, &str)]) -> Result<String, GitError> {
         let index = self.own_folder()?.join("devflow-index");
