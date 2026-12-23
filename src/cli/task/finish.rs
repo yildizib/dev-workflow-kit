@@ -4,14 +4,15 @@ use std::path::Path;
 
 use super::{Own, seal};
 use crate::adapters::git::{self, Repository};
-use crate::adapters::{agent, github, project_files, terminal};
+use crate::adapters::{agent, forges, project_files, terminal};
 use crate::cli::documents::{Answer, DocumentError, today};
 use crate::cli::epic::{check_open, newest};
 use crate::cli::secrets;
+use crate::core::connection::merged_here;
+use crate::core::forge::{self, Forge, PullRequest, State};
 use crate::core::kit::CONFIG;
 use crate::core::message::{self, is_tag};
 use crate::core::{criteria, cycle, documents, epic, review as review_rules};
-use crate::formats::config::Tracker;
 use crate::formats::status_line::with_value;
 use crate::formats::tasks::{self, ProofKind};
 use crate::formats::terms::Status;
@@ -253,15 +254,18 @@ fn merge(repository: &Repository, ready: &Ready, proof: &str, made: &Merged) -> 
         Some(remote) => format!("`git push {remote} {}`, then ", ready.branch),
         None => String::new(),
     };
-    let (on_github, issue) = match made.pull_request {
+    let (on_host, issue) = match made.pull_request {
         Some(number) => (
-            format!(" (pull request #{number} is merged on GitHub)"),
-            format!("{}\n", close_issue(repository, ready, number)),
+            format!(
+                " (pull request #{number} is merged on {})",
+                made.forge.shown_name()
+            ),
+            format!("{}\n", close_issue(repository, ready, made.forge, number)),
         ),
         None => (String::new(), String::new()),
     };
     Ok(Ok(format!(
-        "Task {name} is completed: {merged:.7} on {}{on_github}.\n{issue}\nNext step: \
+        "Task {name} is completed: {merged:.7} on {}{on_host}.\n{issue}\nNext step: \
          {push}`devflow task clean`.\n",
         ready.branch
     )))
@@ -272,8 +276,10 @@ struct Merged {
     commit: String,
     /// What the field `pr:` of the task says.
     place: String,
-    /// The pull request that was merged on GitHub.
+    /// The pull request that was merged on the host.
     pull_request: Option<u64>,
+    /// The host of the project, which words what is said of the merge.
+    forge: &'static dyn Forge,
 }
 
 impl Ready {
@@ -286,36 +292,39 @@ impl Ready {
     }
 }
 
-/// Makes the squash commit on the branch of the epic: with a pull request when GitHub is
+/// Makes the squash commit on the branch of the epic: with a pull request when the host is
 /// connected, on this machine otherwise. Nothing here is changed before it is made.
 fn squash(repository: &Repository, ready: &Ready) -> Result<Result<Merged, String>, DocumentError> {
     let config = project_files::config(&repository.root)?.unwrap_or_default();
-    let connection = github::connection(repository, &config)?;
+    let (forge, connection) = forges::connect(repository, &config)?;
     if connection.is_connected() {
-        return on_github(repository, ready);
+        return on_the_host(repository, ready, forge);
     }
     let commit = repository.commit_content(
         &ready.head,
         &ready.base,
         &ready.with_trailers(&ready.message),
     )?;
-    // A project that is carried to GitHub has something to catch up with.
-    let place = match config.trackers.contains(&Tracker::Github) {
-        true => format!("pending (local {commit:.7})"),
-        false => format!("local ({commit:.7})"),
+    // A project that is carried to a host has something to catch up with.
+    let Some(place) = merged_here(&connection, &commit) else {
+        return Ok(Err(
+            "the host is connected, so the merge is made there and not on this machine.".to_owned(),
+        ));
     };
     Ok(Ok(Merged {
         commit,
         place,
         pull_request: None,
+        forge,
     }))
 }
 
 /// Pushes both branches, opens the pull request, merges it and brings the merge commit here. A
 /// step that is done stays done, and the same command goes on from there.
-fn on_github(
+fn on_the_host(
     repository: &Repository,
     ready: &Ready,
+    forge: &'static dyn Forge,
 ) -> Result<Result<Merged, String>, DocumentError> {
     let root = &repository.root;
     let Some(remote) = repository.remote()? else {
@@ -325,8 +334,8 @@ fn on_github(
     let mut done: Vec<String> = Vec::new();
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
-            true => "Nothing was done on GitHub.".to_owned(),
-            false => format!("On GitHub: {}.", done.join(", ")),
+            true => format!("Nothing was done on {}.", forge.shown_name()),
+            false => format!("On {}: {}.", forge.shown_name(), done.join(", ")),
         };
         Ok(Err(format!(
             "nothing was merged here: {reason}. {seen} Correct it and run `devflow task finish` \
@@ -340,8 +349,8 @@ fn on_github(
         done.push(format!("{name} is pushed"));
     }
 
-    let existing = match github::pull_request(root, &branch) {
-        Ok(found) => found.filter(|found| found.state != github::State::Closed),
+    let existing = match forge.find_pull_request(root, &branch, None) {
+        Ok(found) => found.filter(|found| found.state != State::Closed),
         Err(reason) => {
             return stop(
                 &done,
@@ -352,8 +361,8 @@ fn on_github(
     let number = match &existing {
         Some(found) => found.number,
         None => {
-            let body = pull_request_body(ready);
-            match github::create_pull_request(root, &ready.branch, &branch, &ready.message, &body) {
+            let body = pull_request_body(ready, forge);
+            match forge.create_pull_request(root, &ready.branch, &branch, &ready.message, &body) {
                 Ok(number) => {
                     done.push(format!("pull request #{number} is opened"));
                     number
@@ -368,15 +377,15 @@ fn on_github(
         }
     };
     let merge_commit = match existing {
-        Some(github::PullRequest {
-            state: github::State::Merged,
+        Some(PullRequest {
+            state: State::Merged,
             merge_commit: Some(commit),
             ..
         }) => commit,
         _ => {
             let subject = format!("{} (#{number})", ready.message);
             let merged =
-                github::squash_pull_request(root, number, &ready.head, &subject, &ready.trailers);
+                forge.squash_pull_request(root, number, &ready.head, &subject, &ready.trailers);
             if let Err(reason) = merged {
                 return stop(
                     &done,
@@ -384,15 +393,18 @@ fn on_github(
                 );
             }
             done.push(format!("pull request #{number} is merged"));
-            match github::pull_request(root, &branch) {
-                Ok(Some(github::PullRequest {
+            match forge.find_pull_request(root, &branch, None) {
+                Ok(Some(PullRequest {
                     merge_commit: Some(commit),
                     ..
                 })) => commit,
                 _ => {
                     return stop(
                         &done,
-                        "GitHub did not say which commit the merge made".to_owned(),
+                        format!(
+                            "{} did not say which commit the merge made",
+                            forge.shown_name()
+                        ),
                     );
                 }
             }
@@ -412,11 +424,12 @@ fn on_github(
         place: format!("#{number} ({merge_commit:.7})"),
         commit: merge_commit,
         pull_request: Some(number),
+        forge,
     }))
 }
 
 /// The goal and the criteria of the task, and its issue.
-fn pull_request_body(ready: &Ready) -> String {
+fn pull_request_body(ready: &Ready, forge: &dyn Forge) -> String {
     let task = &ready.own.task;
     let mut body = format!("Goal: {}\n\n", task.goal);
     for criterion in &task.criteria {
@@ -424,28 +437,24 @@ fn pull_request_body(ready: &Ready) -> String {
         let result = proof::result(&ready.proof, &label).unwrap_or("missing");
         body += &format!("- {label}: {} ({result})\n", criterion.text);
     }
-    match issue_number(&task.issue) {
+    match forge::issue_number(forge.name(), &task.issue) {
         Some(number) => body + &format!("\nIssue: #{number}\n"),
         None => body,
     }
 }
 
-/// `github#41` is 41.
-fn issue_number(issue: &str) -> Option<u64> {
-    issue.strip_prefix("github#")?.trim().parse().ok()
-}
-
-/// Closes the issue of the task, which GitHub does not do by itself: the merge is not into the
+/// Closes the issue of the task, which the host does not do by itself: the merge is not into the
 /// default branch. Says what came of it; the merge is made, so this is never a refusal.
-fn close_issue(repository: &Repository, ready: &Ready, number: u64) -> String {
-    let Some(issue) = issue_number(&ready.own.task.issue) else {
+fn close_issue(repository: &Repository, ready: &Ready, forge: &dyn Forge, number: u64) -> String {
+    let Some(issue) = forge::issue_number(forge.name(), &ready.own.task.issue) else {
         return "Its issue is pending; `devflow sync push` opens and closes it.".to_owned();
     };
     let comment = format!("Done in #{number}.");
-    match github::close_issue(&repository.root, issue, &comment) {
-        Ok(()) => format!("Its issue github#{issue} is closed."),
+    let reference = forge::reference(forge.name(), issue);
+    match forge.close_issue(&repository.root, issue, &comment) {
+        Ok(()) => format!("Its issue {reference} is closed."),
         Err(reason) => format!(
-            "Its issue github#{issue} could not be closed ({reason}). Close it yourself; \
+            "Its issue {reference} could not be closed ({reason}). Close it yourself; \
              `devflow sync push` does it too."
         ),
     }

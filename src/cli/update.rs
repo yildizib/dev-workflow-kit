@@ -9,10 +9,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::adapters::forges;
 use crate::adapters::package;
 use crate::adapters::program::VERSION;
 use crate::adapters::release_fetch as fetch;
-use crate::core::update::{self, REPOSITORY};
+use crate::core::update;
 
 /// Where the program is installed, when the developer did not say.
 const HOME_FOLDER: &str = ".devflow";
@@ -63,10 +64,7 @@ impl fmt::Display for UpdateError {
                 "{system} on {machine} is not supported. devflow has packages for macOS on Apple processors and for Linux on x86-64."
             ),
             Self::Latest(reason) => {
-                write!(
-                    f,
-                    "the newest release could not be found at {REPOSITORY}: {reason}"
-                )
+                write!(f, "the newest release could not be found: {reason}")
             }
             Self::Fetch { name, reason } => write!(f, "{name} could not be fetched: {reason}"),
             Self::Checksum { name } => write!(
@@ -111,8 +109,10 @@ fn wanted_version() -> Result<String, UpdateError> {
     if let Some(version) = env::var_os("DEVFLOW_VERSION") {
         return Ok(version.to_string_lossy().into_owned());
     }
-    let address = fetch::redirected_to(&format!("{REPOSITORY}/releases/latest"))
-        .map_err(UpdateError::Latest)?;
+    let latest = forges::devflow_releases()
+        .and_then(|host| host.newest_devflow_release())
+        .ok_or_else(|| UpdateError::Latest("no host holds the releases of devflow".to_owned()))?;
+    let address = fetch::redirected_to(&latest).map_err(UpdateError::Latest)?;
     update::version_of_release_address(&address)
         .ok_or_else(|| UpdateError::Latest(format!("it leads to {address}, which has no version")))
 }
@@ -129,8 +129,14 @@ pub fn run() -> Result<String, UpdateError> {
             "devflow {VERSION} is the newest release already.\n"
         ));
     }
-    let base = env::var("DEVFLOW_RELEASE_URL")
-        .unwrap_or_else(|_| format!("{REPOSITORY}/releases/download/v{version}"));
+    let base = match env::var("DEVFLOW_RELEASE_URL") {
+        Ok(base) => base,
+        Err(_) => forges::devflow_releases()
+            .and_then(|host| host.devflow_release_files(&version))
+            .ok_or_else(|| {
+                UpdateError::Latest("no host holds the releases of devflow".to_owned())
+            })?,
+    };
     let name = update::package_name(&version, target);
 
     let work = env::temp_dir().join(format!("devflow-update-{}", std::process::id()));

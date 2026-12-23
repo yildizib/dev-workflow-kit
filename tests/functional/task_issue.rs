@@ -137,3 +137,21 @@ fn e06_t02_c3_a_task_that_has_an_issue_is_not_given_a_second_one() {
         );
     }
 }
+
+#[test]
+fn e22_t04_c2_a_pending_issue_names_the_host_it_waits_for_with_or_without_a_tracker() {
+    for (name, config, mode) in [
+        ("task-issue-pending-local", "checks:\n", "up"),
+        ("task-issue-pending-offline", TRACKED, "down"),
+    ] {
+        let dir = project(name, config, EPIC, TASKS).unwrap();
+        let (_, text) = start(&dir, mode).unwrap();
+        assert!(
+            text.contains(
+                "It has no issue yet. It is pending; `devflow sync push` opens it when GitHub \
+                 is connected."
+            ),
+            "{name}: {text}"
+        );
+    }
+}

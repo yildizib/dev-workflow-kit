@@ -122,9 +122,9 @@ Commands:
   rights show   Show what the agent may do without asking, and what no right opens
   rights grant|revoke <group>[:<right>]
                 Let the agent do a kind of step without asking; only the developer can
-  sync status   Say whether GitHub is connected, what waits and where the plan and GitHub differ
+  sync status   Say whether the host is connected, what waits and where the plan and the host differ
   sync push [AI-<vendor>-<model>]
-                Carry what waits to GitHub and write the numbers back
+                Carry what waits to the host and write the numbers back
   setup <agent> [--remove]
                 Write the hooks of devflow for an agent tool ({agents}), or take only them out
   setup check   Check the files of devflow and run every check command once

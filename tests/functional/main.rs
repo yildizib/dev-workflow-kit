@@ -7,6 +7,7 @@ mod opencode_hooks;
 // `devflow task verify` reads the results of the tests of this crate.
 #[path = "../architecture/agent_names.rs"]
 mod agent_names;
+// The rules of the border of the hosts; they run here too, for the same reason.
 mod brainstorm;
 mod claude_hooks;
 mod cli;
@@ -22,6 +23,9 @@ mod epic_update;
 mod epic_verify;
 mod fingerprint;
 mod fix;
+#[path = "../architecture/forge_callers.rs"]
+mod forge_callers;
+mod forge_contract;
 mod github_proof;
 mod hook_branches;
 mod hook_bypass;
@@ -34,6 +38,7 @@ mod hook_push_proof;
 mod hook_secrets;
 mod hook_tool;
 mod hooks;
+mod host_steps;
 mod init;
 mod init_agents;
 mod init_existing;
