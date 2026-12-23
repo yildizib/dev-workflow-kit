@@ -23,6 +23,23 @@ pub fn names() -> Vec<&'static str> {
     all_adapters().iter().map(|forge| forge.name()).collect()
 }
 
+/// What the developer adds to name a host, in the words of the registry: `trackers: github` to
+/// connect GitHub. Several hosts are joined with `or`.
+pub fn how_to_connect() -> String {
+    all_adapters()
+        .iter()
+        .filter(|forge| forge.name() != LOCAL.name())
+        .map(|forge| {
+            format!(
+                "`trackers: {}` to connect {}",
+                forge.name(),
+                forge.shown_name()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
 /// The adapter with this name. A name that is not known is refused with the names that are.
 pub fn find(name: &str) -> Result<&'static dyn Forge, String> {
     all_adapters()

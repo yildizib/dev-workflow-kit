@@ -132,7 +132,7 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
-    use crate::core::connection::Local;
+    use crate::core::connection::{Local, Reached};
 
     /// A host that is none of the real ones: it writes down what it was asked.
     #[derive(Default)]
@@ -242,7 +242,10 @@ mod tests {
         }
         fn connection(&self, _: &Path, has_remote: bool) -> Connection {
             match has_remote {
-                true => Connection::Connected("owner/name".to_owned()),
+                true => Connection::Connected(Reached {
+                    host: "Fake Host".to_owned(),
+                    repository: "owner/name".to_owned(),
+                }),
                 false => Connection::Local(Local::NoRemote),
             }
         }
@@ -275,7 +278,10 @@ mod tests {
         assert_eq!(host.shown_name(), "Fake Host");
         assert_eq!(
             host.connection(dir, true),
-            Connection::Connected("owner/name".to_owned())
+            Connection::Connected(Reached {
+                host: "Fake Host".to_owned(),
+                repository: "owner/name".to_owned(),
+            })
         );
         assert_eq!(
             host.connection(dir, false),

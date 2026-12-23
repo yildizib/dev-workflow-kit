@@ -7,20 +7,64 @@ use std::process::{Command, Output, Stdio};
 
 use super::git::{GitError, Repository};
 use super::shell::OF_A_HOOK;
-use crate::core::connection::{self, Connection, Gh, Local};
+use crate::core::connection::{Connection, Local, Offline, Reached};
 use crate::core::forge::{self, CodeHost, Forge};
 use crate::core::sync::{Issue, Pull};
-use crate::formats::config::{Config, Tracker};
+use crate::formats::config::Config;
 
-/// Whether the project is carried to GitHub, and whether GitHub answers now. Asks nothing of
-/// GitHub for a project that is local only.
+/// Whether the project is carried to a host, and whether it answers now. Asks nothing of the
+/// host for a project that is local only. The adapter is the one that `trackers:` names.
 pub fn connection(repository: &Repository, config: &Config) -> Result<Connection, GitError> {
-    let has_tracker = config.trackers.contains(&Tracker::Github);
     let has_remote = repository.remote()?.is_some();
-    Ok(match connection::local(has_tracker, has_remote) {
-        Some(local) => Connection::Local(local),
-        None => probe(&repository.root).into(),
-    })
+    let forge = super::forges::of(&config.trackers);
+    Ok(forge.connection(&repository.root, has_remote))
+}
+
+/// What the program `gh` answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Gh {
+    /// It cannot be started: it is not installed, or not in the path.
+    Missing,
+    NotLoggedIn,
+    /// It is there and logged in, but the repository did not answer; the text is what it said.
+    NotReached(String),
+    /// The name of the repository, such as `owner/name`.
+    Reached(String),
+}
+
+const SHOWN_NAME: &str = "GitHub";
+
+impl From<Gh> for Connection {
+    fn from(gh: Gh) -> Self {
+        let offline = |why: String| {
+            Self::Offline(Offline {
+                host: SHOWN_NAME.to_owned(),
+                why,
+            })
+        };
+        match gh {
+            Gh::Missing => offline(
+                "the program `gh` was not found. Install it (https://cli.github.com) and run \
+                 `devflow sync status` again."
+                    .to_owned(),
+            ),
+            Gh::NotLoggedIn => offline(
+                "`gh` is not logged in. Run `gh auth login`, then `devflow sync status`."
+                    .to_owned(),
+            ),
+            Gh::NotReached(said) => {
+                let said = said.lines().next().unwrap_or_default().trim();
+                offline(format!(
+                    "{SHOWN_NAME} did not answer ({said}). Check the connection and the remote, \
+                     then run `devflow sync status`."
+                ))
+            }
+            Gh::Reached(repository) => Self::Connected(Reached {
+                host: SHOWN_NAME.to_owned(),
+                repository,
+            }),
+        }
+    }
 }
 
 /// One question that tells all: the repository of the remote, which needs the program, the login
@@ -413,7 +457,7 @@ impl Forge for GitHub {
     }
 
     fn shown_name(&self) -> &'static str {
-        "GitHub"
+        SHOWN_NAME
     }
 
     fn connection(&self, dir: &Path, has_remote: bool) -> Connection {
@@ -421,5 +465,65 @@ impl Forge for GitHub {
             false => Connection::Local(Local::NoRemote),
             true => probe(dir).into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn e06_t01_c1_the_state_is_one_of_three_and_each_names_the_next_step() {
+        let states = [
+            Connection::Local(Local::NoTracker(
+                "`trackers: github` to connect GitHub".to_owned(),
+            )),
+            Connection::Local(Local::NoRemote),
+            Gh::Missing.into(),
+            Gh::NotLoggedIn.into(),
+            Gh::NotReached("no route\nmore".to_owned()).into(),
+        ];
+        let next = [
+            "trackers: github",
+            "git remote add",
+            "Install it",
+            "gh auth login",
+            "Check",
+        ];
+        for (state, step) in states.iter().zip(next) {
+            let text = state.to_string();
+            assert!(text.contains(step), "{text}");
+            assert!(!state.is_connected(), "{text}");
+        }
+        assert!(states[4].to_string().contains("(no route)"));
+        let connected: Connection = Gh::Reached("me/shop".to_owned()).into();
+        assert!(connected.is_connected());
+        assert_eq!(connected.to_string(), "connected: GitHub, me/shop.");
+    }
+
+    #[test]
+    fn e22_t02_c1_github_is_found_by_its_name_and_asks_nothing_of_gh_without_a_remote() {
+        let forge = super::super::forges::find("github").unwrap();
+        assert_eq!((forge.name(), forge.shown_name()), ("github", "GitHub"));
+        // No remote: the answer is known, and the program `gh` is not started.
+        let connection = forge.connection(Path::new("/nonexistent"), false);
+        assert_eq!(connection, Connection::Local(Local::NoRemote));
+    }
+
+    #[test]
+    fn e22_t02_c2_the_words_of_gh_are_worded_by_the_adapter() {
+        let missing = Connection::from(Gh::Missing).to_string();
+        assert_eq!(
+            missing,
+            "offline: the program `gh` was not found. Install it (https://cli.github.com) and \
+             run `devflow sync status` again. The work goes on here; what needs GitHub is \
+             recorded as pending."
+        );
+        let logged_out = Connection::from(Gh::NotLoggedIn).to_string();
+        assert_eq!(
+            logged_out,
+            "offline: `gh` is not logged in. Run `gh auth login`, then `devflow sync status`. \
+             The work goes on here; what needs GitHub is recorded as pending."
+        );
     }
 }
