@@ -16,6 +16,17 @@ pub(super) fn number(text: &str, letter: char, write: impl Fn(u32) -> String) ->
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EpicId(u32);
 
+impl EpicId {
+    /// The ID with this number, for example 4 for `E04`.
+    pub const fn from_number(number: u32) -> Self {
+        Self(number)
+    }
+
+    pub const fn number(self) -> u32 {
+        self.0
+    }
+}
+
 impl fmt::Display for EpicId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "E{:02}", self.0)

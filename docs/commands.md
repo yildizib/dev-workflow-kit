@@ -11,6 +11,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
+- [Fix](#fix): `fix start`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -206,6 +207,17 @@ The shipped release comes back into `develop`, and its branch goes. Run it on th
 - Merges the release into `develop` in a frozen copy first (a conflict stops it, and nothing is changed) and runs the checks of a task (format, lint, unused imports, compile, build, tests, architecture) on that result. A failed check names itself and nothing is opened on GitHub.
 - Then pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and brings `develop` here.
 - Only after that merge it switches to `develop` and deletes the release branch here and on the remote. The tag stays. A release is called finished only then; after a failure the same command goes on, and what is done is not repeated.
+
+## Fix
+
+A fix epic is a small epic on one branch, `hotfix/E<ID>-<topic>`, with no task branches. It is open beside the open epic, one at a time.
+
+### `devflow fix start <topic>`
+
+Opens a hotfix. Takes the next free epic ID from the plan on `develop`, cuts `hotfix/E<ID>-<topic>` from `main`, writes the frames of `epic.md` and `tasks.md`, and adds the epic to `plan.md` on that branch, in a release of its own: the next patch version after the last tag (for example `## Release 0.2.1: hotfix`), marked with `| fix: hotfix` on the status line.
+
+- Works while another epic is open; that epic stays as it is.
+- Refuses a second fix epic while a `hotfix/` branch exists, here or on the remote; a topic that is not a plain word (ASCII letters, digits and `-`); a project without a tag; a project without `main`; and a working copy with changes that are not committed.
 
 ## GitHub
 

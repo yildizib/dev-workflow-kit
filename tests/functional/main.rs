@@ -20,6 +20,7 @@ mod epic_start;
 mod epic_update;
 mod epic_verify;
 mod fingerprint;
+mod fix;
 mod github_proof;
 mod hook_branches;
 mod hook_bypass;
