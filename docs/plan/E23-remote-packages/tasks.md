@@ -48,7 +48,7 @@ Out of scope: the package step
 Documents: none
 
 ## T05 ship-local-order
-status: verified | issue: github#371 | branch: feature/E23-T05-ship-local-order | pr: | depends: T04
+status: completed | issue: github#371 | branch: feature/E23-T05-ship-local-order | pr: #372 (53ccdb8) | depends: T04
 Goal: `release ship` asks where the packages are built, and a package that is built here is there before the tag is pushed and the release is published once.
 - [x] E23-T05-C1: After the yes of the developer, `release ship` asks whether the packages are built here or on the host; the host is offered only when the adapter has a workflow and the project is connected.
 - [x] E23-T05-C2: When they are built here, the packages exist before the tag is pushed, so a package that cannot be built leaves no tag on the remote; a test shows it with a target whose build fails.
