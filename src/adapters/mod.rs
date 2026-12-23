@@ -6,6 +6,7 @@ pub mod background;
 pub mod git;
 pub mod github;
 pub mod hooks;
+pub mod package;
 pub mod program;
 pub mod project_files;
 pub mod shell;

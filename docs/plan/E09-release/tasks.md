@@ -34,12 +34,12 @@ Goal: The full QA runs on the release branch and leaves a proof for its fingerpr
 Out of scope: the fix epic for the findings (E13)
 Documents: docs/commands.md (`release`)
 ## T04 packages
-status: planned | issue: | branch: | pr: | depends: T01
+status: in_progress | issue: github#269 | branch: feature/E09-T04-packages | pr: | depends: T01
 Goal: The packages of a release are built from the tag in a clean copy, with their checksums.
 - [ ] E09-T04-C1: The packages for macOS on Apple Silicon and Linux x64 are described under `package:` in `.devflow/config.yml`, and `devflow setup check` reports a description that is missing or not understood.
 - [ ] E09-T04-C2: A package is built from the tag in a clean copy, holds only compiled files and no source, and has a checksum file; nothing of it is committed to git.
 Out of scope: publishing the packages (T05)
-Documents: docs/commands.md (`release`), .devflow/config.yml
+Documents: docs/commands.md (`release`), .devflow/config.yml (no change: this project ships no compiled files yet; the `package:` part is described in docs/commands.md)
 ## T05 ship
 status: planned | issue: | branch: | pr: | depends: T03, T04
 Goal: A verified release reaches `main`, is tagged and is published with its notes and packages.

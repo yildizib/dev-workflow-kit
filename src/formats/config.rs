@@ -22,6 +22,40 @@ pub struct Config {
     /// The trackers the plan is carried to; none means local only.
     pub trackers: Vec<Tracker>,
     pub values: Values,
+    /// The compiled files that a release ships; `None` when the project ships none.
+    pub package: Option<Package>,
+}
+
+/// The targets that a package can be built for.
+pub const TARGETS: [&str; 2] = ["macos_arm64", "linux_x64"];
+
+/// How the compiled files of a release are made: the same files for every target, and the
+/// command that builds them there.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Package {
+    /// The first part of the name of a package file.
+    pub name: String,
+    /// Where the build leaves the compiled files, from the root of the project.
+    pub files: Vec<String>,
+    /// The build command of each target.
+    pub targets: BTreeMap<String, String>,
+}
+
+impl Package {
+    /// What is not described yet, so that no package could be built.
+    pub fn missing(&self) -> Vec<&'static str> {
+        let mut missing = Vec::new();
+        if self.name.is_empty() {
+            missing.push("name");
+        }
+        if self.files.is_empty() {
+            missing.push("files");
+        }
+        if self.targets.is_empty() {
+            missing.push("a target (macos_arm64 or linux_x64) with its build command");
+        }
+        missing
+    }
 }
 
 /// Where issues and pull requests are kept besides the local files.
@@ -169,6 +203,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             "temporary" => config.temporary = paths(section)?,
             "generated" => config.generated = paths(section)?,
             "trackers" => config.trackers = trackers(section)?,
+            "package" => config.package = Some(package(section)?),
             "values" => {
                 for entry in entries(section)? {
                     set_value(&mut config.values, &entry)?;
@@ -177,13 +212,58 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             key => {
                 let message = format!(
                     "unknown key '{key}'; known are: setup, checks, not_applicable, results, \
-                     temporary, generated, trackers, values"
+                     temporary, generated, trackers, values, package"
                 );
                 return Err((section.line, message));
             }
         }
     }
     Ok(config)
+}
+
+/// `name`, `files` (paths, separated by commas) and one build command for each target.
+fn package(section: Section) -> Result<Package, Problem> {
+    let mut package = Package::default();
+    for entry in entries(section)? {
+        match entry.key.as_str() {
+            "name" => {
+                let plain = entry
+                    .value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+                if entry.value.is_empty() || !plain {
+                    let message = format!(
+                        "'name' is letters, digits, '-', '_' or '.', not '{}'",
+                        entry.value
+                    );
+                    return Err((entry.line, message));
+                }
+                package.name = entry.value;
+            }
+            "files" => {
+                for file in entry
+                    .value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|file| !file.is_empty())
+                {
+                    package.files.push(path(entry.line, file.to_owned())?);
+                }
+            }
+            target if TARGETS.contains(&target) => {
+                if entry.value.is_empty() {
+                    let message = format!("'{target}' needs the command that builds it");
+                    return Err((entry.line, message));
+                }
+                package.targets.insert(target.to_owned(), entry.value);
+            }
+            _ => {
+                let known = format!("name, files, {}", TARGETS.join(", "));
+                return Err(unknown(&entry, &known));
+            }
+        }
+    }
+    Ok(package)
 }
 
 fn entries(section: Section) -> Result<Vec<Entry>, Problem> {
@@ -340,6 +420,35 @@ values:
   parallel_tasks: 2
 ";
 
+    #[test]
+    fn e09_t04_c1_a_package_has_a_name_files_and_a_build_command_for_each_target() {
+        let text = "package:\n  name: tool\n  files: bin/tool, bin/other\n  macos_arm64: make mac\n  linux_x64: make linux\n";
+        let package = read("config.yml", text).unwrap().package.unwrap();
+        assert_eq!(package.name, "tool");
+        assert_eq!(package.files, ["bin/tool", "bin/other"]);
+        assert_eq!(package.targets["linux_x64"], "make linux");
+        assert!(package.missing().is_empty());
+        assert!(read("config.yml", "checks:\n").unwrap().package.is_none());
+        let half = read("config.yml", "package:\n  name: tool\n")
+            .unwrap()
+            .package
+            .unwrap();
+        assert_eq!(half.missing().len(), 2);
+    }
+
+    #[test]
+    fn e09_t04_c1_a_package_description_that_is_not_understood_is_refused() {
+        let wrong = [
+            ("package:\n  windows: make\n", "unknown key 'windows'"),
+            ("package:\n  macos_arm64:\n", "needs the command"),
+            ("package:\n  name: a b\n", "'name' is letters"),
+            ("package:\n  files: ../outside\n", "not a path inside"),
+        ];
+        for (text, said) in wrong {
+            assert!(refused(text).contains(said), "{text}: {}", refused(text));
+        }
+    }
+
     fn refused(text: &str) -> String {
         read("config.yml", text).unwrap_err().to_string()
     }
@@ -371,6 +480,7 @@ values:
                     longest_epic_days: 7,
                     parallel_tasks: 2,
                 },
+                package: None,
             }
         );
     }

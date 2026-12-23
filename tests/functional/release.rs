@@ -286,3 +286,92 @@ fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green
     assert!(proof.contains("Result: not verified"), "{proof}");
     assert!(!proof.contains("Result: verified"), "{proof}");
 }
+
+const PACKAGE: &str = "\npackage:\n  name: tool\n  files: out/tool\n  macos_arm64: mkdir -p out && echo mac > out/tool\n  linux_x64: mkdir -p out && echo linux > out/tool\n";
+
+fn with_package(name: &str, package: &str) -> io::Result<TempDir> {
+    let dir = project_with(name, ["true"; 4])?;
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    fs::write(&config, format!("{text}{package}"))?;
+    fs::create_dir_all(dir.path().join("src"))?;
+    fs::write(dir.path().join("src/code.rs"), "fn main() {}\n")?;
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+fn setup_check(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    Ok(said(
+        &dir.devflow_with_name(dir.path(), &["setup", "check"])?,
+    ))
+}
+
+#[test]
+fn e09_t04_c1_setup_check_reports_a_package_description_that_is_missing_or_not_understood() {
+    let dir = with_package("package-setup", PACKAGE).unwrap();
+    let (_, text) = setup_check(&dir).unwrap();
+    assert!(
+        text.contains("package") && !text.contains("not described"),
+        "{text}"
+    );
+
+    let dir = with_package("package-gaps", "\npackage:\n  name: tool\n").unwrap();
+    let (code, text) = setup_check(&dir).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("not described: files"), "{text}");
+    assert!(text.contains("not described: a target"), "{text}");
+
+    let dir = with_package("package-wrong", "\npackage:\n  windows: make\n").unwrap();
+    let (code, text) = setup_check(&dir).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("unknown key 'windows'"), "{text}");
+}
+
+#[test]
+fn e09_t04_c2_a_package_is_built_from_the_tag_with_only_the_compiled_files_and_a_checksum() {
+    let dir = with_package("package-build", PACKAGE).unwrap();
+    let (code, text) = release(&dir, &["package", "1.0.0"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("no tag v1.0.0"), "{text}");
+
+    dir.git(&["tag", "v1.0.0"]).unwrap();
+    // What is not committed is not in the package.
+    fs::write(dir.path().join("src/late.rs"), "late\n").unwrap();
+    let (code, text) = release(&dir, &["package", "1.0.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    for target in ["macos_arm64", "linux_x64"] {
+        let name = format!("tool-1.0.0-{target}.tar.gz");
+        assert!(made.join(&name).is_file(), "{text}");
+        let sum = fs::read_to_string(made.join(format!("{name}.sha256"))).unwrap();
+        assert!(sum.trim_end().ends_with(&format!("  {name}")), "{sum}");
+        assert_eq!(sum.split_whitespace().next().unwrap().len(), 64, "{sum}");
+        let listing = dir
+            .command("tar", dir.path())
+            .args(["-tzf"])
+            .arg(made.join(&name))
+            .output()
+            .unwrap();
+        let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
+        assert_eq!(listing.trim(), "out/tool", "{listing}");
+    }
+    assert!(
+        dir.git_answer(&["status", "--short"])
+            .unwrap()
+            .replace("?? src/late.rs", "")
+            .trim()
+            .is_empty()
+    );
+}
+
+#[test]
+fn e09_t04_c2_a_build_that_fails_or_leaves_no_file_is_no_package() {
+    let broken = PACKAGE.replace("echo mac > out/tool", "false");
+    let dir = with_package("package-failed", &broken).unwrap();
+    dir.git(&["tag", "v1.0.0"]).unwrap();
+    let (code, text) = release(&dir, &["package", "1.0.0"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("build failed"), "{text}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    assert!(!made.join("tool-1.0.0-macos_arm64.tar.gz").exists());
+}
