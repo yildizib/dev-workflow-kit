@@ -14,6 +14,7 @@ pub mod edits;
 mod entries;
 pub mod epic;
 pub mod fix;
+pub mod forge;
 pub mod kit;
 pub mod message;
 pub mod migrate;
