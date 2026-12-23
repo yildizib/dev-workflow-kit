@@ -300,7 +300,7 @@ fn wait_with(
         }
         if left == 0 {
             return Ok(match seen {
-                true => RunEnd::Failed(format!("the run did not end within {seconds} seconds")),
+                true => RunEnd::Unfinished,
                 false => RunEnd::NoRun,
             });
         }
@@ -779,9 +779,7 @@ mod tests {
         let (ask, _) = looks(&["in_progress "]);
         assert_eq!(
             wait_with(&ask, &|_| {}, "v1.0.0", 20),
-            Ok(RunEnd::Failed(
-                "the run did not end within 20 seconds".to_owned()
-            ))
+            Ok(RunEnd::Unfinished)
         );
         let broken = |_: &[&str]| Err("no answer".to_owned());
         assert_eq!(
