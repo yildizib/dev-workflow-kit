@@ -233,6 +233,10 @@ impl Adapter for Claude {
         Some("CLAUDE.md")
     }
 
+    fn session_variable(&self) -> Option<&'static str> {
+        Some("CLAUDE_CODE_SESSION_ID")
+    }
+
     fn ignored_files(&self) -> &'static [&'static str] {
         &[
             ".claude/settings.local.json",
