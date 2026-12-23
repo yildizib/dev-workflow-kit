@@ -13,13 +13,13 @@ that no test can prove E21-T01-C3 [manual]: ...
 -->
 
 ## T01 version-check
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#322 | branch: feature/E21-T01-version-check | pr: | depends: none
 Goal: The version that the project reports is compared with the version number of a release or a hotfix, where devflow decides to go on.
-- [ ] E21-T01-C1: `.devflow/config.yml` takes `version: <command>`; a file without the key is read as before, and the key with no command, or with a second line under it, is refused with its line number.
-- [ ] E21-T01-C2: The version of the project is what the command prints, without surrounding white space, run in a clean copy of the commit that is meant; a command that fails or prints nothing is an error that names the command and what it said.
-- [ ] E21-T01-C3: `release check` and `release start` stop when the version of `develop` is not the number of the release, say both numbers and the setting, and make no branch; `release verify` and `release ship` stop again on the release branch before anything is pushed.
-- [ ] E21-T01-C4: `fix verify` and `fix ship` stop on a difference between the version of the fix branch and the number of the hotfix; `fix start` does not check.
-- [ ] E21-T01-C5: Without the setting these commands go on, and each says that the version was not checked and names the setting.
+- [x] E21-T01-C1: `.devflow/config.yml` takes `version: <command>`; a file without the key is read as before, and the key with no command, or with a second line under it, is refused with its line number.
+- [x] E21-T01-C2: The version of the project is what the command prints, without surrounding white space, run in a clean copy of the commit that is meant; a command that fails or prints nothing is an error that names the command and what it said.
+- [x] E21-T01-C3: `release check` and `release start` stop when the version of `develop` is not the number of the release, say both numbers and the setting, and make no branch; `release verify` and `release ship` stop again on the release branch before anything is pushed.
+- [x] E21-T01-C4: `fix verify` and `fix ship` stop on a difference between the version of the fix branch and the number of the hotfix; `fix start` does not check.
+- [x] E21-T01-C5: Without the setting these commands go on, and each says that the version was not checked and names the setting.
 Out of scope: writing the version into a file; a version for each target
 Documents: none
 

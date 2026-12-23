@@ -7,11 +7,13 @@ use std::path::Path;
 
 use super::package::{package, preflight};
 use super::verify::{Standing, on_release, standing};
+use super::{Found, check_version};
 use crate::adapters::git::Repository;
 use crate::adapters::{agent, github, project_files, terminal};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::core::release;
+use crate::core::version;
 use crate::formats::config::Config;
 
 const MAIN: &str = "main";
@@ -56,6 +58,11 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
                 "the full QA of this code is not green. {again}"
             )));
         }
+    }
+    match check_version(&repository, &commit, &version, "this branch")? {
+        Ok(Found::Same) => {}
+        Ok(Found::NotChecked) => writeln!(out, "{}", version::not_checked())?,
+        Err(reason) => return Ok(Err(reason)),
     }
     let (config, remote) = match connection(&repository)? {
         Ok(found) => found,

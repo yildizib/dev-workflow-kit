@@ -10,11 +10,13 @@ use crate::adapters::background::{EPIC_VERIFY_RUN, Slot, Standing};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::{DocumentError, today};
+use crate::cli::release::{Found, check_version};
 use crate::cli::task::{OnEpic, Outcome, run_checks, seal};
 use crate::cli::{Exit, epic::check_open};
 use crate::core::kit::{CONFIG, WORK};
-use crate::core::{checks, coverage, criteria};
+use crate::core::{checks, coverage, criteria, release, version};
 use crate::formats::config::{Check, Config};
+use crate::formats::plan::Fix;
 use crate::formats::proof::{self, Proof, Row};
 use crate::formats::tasks::{Criterion, ProofKind, Task};
 use crate::formats::terms::Status;
@@ -89,6 +91,16 @@ pub fn verify_fix(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String
     let Some(commit) = repository.commit_of("HEAD")? else {
         return Ok(Err("there is no commit yet.".to_owned()));
     };
+    // Without a release tag there is no number to count the hotfix from, so nothing is compared.
+    let expected =
+        release::next_patch(&repository.tags()?).filter(|_| on.epic.fix == Some(Fix::Hotfix));
+    if let Some(expected) = expected {
+        match check_version(&repository, &commit, &expected, "this branch")? {
+            Ok(Found::Same) => {}
+            Ok(Found::NotChecked) => writeln!(out, "{}", version::not_checked())?,
+            Err(reason) => return Ok(Err(reason)),
+        }
+    }
     let answer = work(&repository, &on, &code, &commit, out)?;
     Ok(answer.map(|(exit, _)| exit))
 }

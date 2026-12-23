@@ -11,6 +11,8 @@ use super::yaml::{self, Entry, Section, Value};
 pub struct Config {
     /// Prepares a fresh copy of the project, for example by installing its dependencies.
     pub setup: Option<String>,
+    /// The command that prints the version of the project; `None` when the project names none.
+    pub version: Option<String>,
     /// The command of each check that is named. It can be empty: the project has still to fill it in.
     pub commands: BTreeMap<Check, String>,
     /// Checks that do not exist in this project, with the reason.
@@ -168,6 +170,15 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
                     _ => return Err((section.line, "'setup' takes one command".to_owned())),
                 }
             }
+            "version" => {
+                config.version = match section.value {
+                    Value::Plain(command) => Some(command),
+                    _ => {
+                        let message = "'version' takes the one command that prints the version";
+                        return Err((section.line, message.to_owned()));
+                    }
+                }
+            }
             "checks" => {
                 for entry in entries(section)? {
                     let check = check(&entry)?;
@@ -212,7 +223,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             key => {
                 let message = format!(
                     "unknown key '{key}'; known are: setup, checks, not_applicable, results, \
-                     temporary, generated, trackers, values, package"
+                     temporary, generated, trackers, values, package, version"
                 );
                 return Err((section.line, message));
             }
@@ -449,6 +460,25 @@ values:
         }
     }
 
+    #[test]
+    fn e21_t01_c1_the_command_of_the_version_is_read_and_a_wrong_one_is_refused() {
+        let config = read("config.yml", "version: sh version.sh\n").unwrap();
+        assert_eq!(config.version.as_deref(), Some("sh version.sh"));
+        assert_eq!(read("config.yml", "checks:\n").unwrap().version, None);
+        for text in [
+            "version:\n",
+            "version:\n  second: line\n",
+            "version:\n  - a\n",
+        ] {
+            let said = refused(text);
+            assert!(
+                said.contains("'version' takes the one command"),
+                "{text}: {said}"
+            );
+            assert!(said.contains(":1"), "{text}: {said}");
+        }
+    }
+
     fn refused(text: &str) -> String {
         read("config.yml", text).unwrap_err().to_string()
     }
@@ -460,6 +490,7 @@ values:
             config,
             Config {
                 setup: Some("npm ci".into()),
+                version: None,
                 commands: [
                     (Check::Lint, "npx eslint . --max-warnings 0".into()),
                     (Check::Build, String::new()),

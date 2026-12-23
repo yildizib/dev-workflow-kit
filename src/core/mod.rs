@@ -29,3 +29,4 @@ pub mod sync;
 pub mod task_changes;
 pub mod tasks;
 pub mod update;
+pub mod version;
