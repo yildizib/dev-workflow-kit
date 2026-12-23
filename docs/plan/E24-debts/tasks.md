@@ -30,11 +30,11 @@ Out of scope: a choice of the tools for `.gitignore`
 Documents: none
 
 ## T03 recorded-model
-status: in_progress | issue: github#336 | branch: feature/E24-T03-recorded-model | pr: | depends: T02
+status: verified | issue: github#336 | branch: feature/E24-T03-recorded-model | pr: | depends: T02
 Goal: The git hook uses the model that the hook of the tool recorded for the session.
-- [ ] E24-T03-C1: An agent commit whose tag `AI-<vendor>-<model>` does not end in the recorded model is refused, and the message names both.
-- [ ] E24-T03-C2: After a change of the model the recorded model is the new one, and a commit with the old tag is refused.
-- [ ] E24-T03-C3: Without a record for the session the commit goes on as before, and a commit of the developer is not looked at.
+- [x] E24-T03-C1: An agent commit whose tag `AI-<vendor>-<model>` does not end in the recorded model is refused, and the message names both.
+- [x] E24-T03-C2: After a change of the model the recorded model is the new one, and a commit with the old tag is refused.
+- [x] E24-T03-C3: Without a record for the session the commit goes on as before, and a commit of the developer is not looked at.
 Out of scope: refusing a commit without a record (decision record 0007, point 4, stays a debt until each adapter proves that it records the model)
 Documents: docs/architecture/adr/0007-mark-of-the-agent.md (point 4: what is done and what is left)
 
