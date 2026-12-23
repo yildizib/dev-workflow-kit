@@ -47,7 +47,7 @@ Out of scope: hotfix epics, which belong to the release after them
 Documents: docs/commands.md (`release start`: the notes)
 
 ## T05 install-latest-with-package
-status: planned | issue: | branch: | pr: | depends: T04
+status: in_progress | issue: github#340 | branch: feature/E24-T05-install-latest-with-package | pr: | depends: T04
 Goal: `install.sh` installs the newest release that has a package for the platform.
 - [ ] E24-T05-C1: Without a version, `install.sh` takes the newest release that holds the package of this platform, and skips a newer release that has none; with a version it behaves as before. A test runs it against a local stand-in of the releases.
 - [ ] E24-T05-C2 [manual]: The developer approves that the new `install.sh` goes to `gh-pages` by a pull request from a `pages/` branch.
