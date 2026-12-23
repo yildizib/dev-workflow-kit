@@ -12,6 +12,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
 - [Install](#install): `install.sh`, `update`
+- [Migrate](#migrate): `migrate kit`
 - [Fix](#fix): `fix start`, `fix start --release`, `fix verify`, `fix ship`, `fix finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
@@ -226,6 +227,17 @@ Brings the installed devflow to the newest release. It needs no project, changes
 - Says that the program is the newest release already, and changes nothing, when the release is not a higher version than the running one.
 - Works only for the program that `install.sh` put in the devflow home (`~/.devflow/bin/devflow`): a program that runs from somewhere else, such as a build in `target/`, is refused with the reason. A checksum that does not match, a missing package, a release that cannot be found and a platform without a package are refused with their cause.
 - `DEVFLOW_HOME`, `DEVFLOW_VERSION` and `DEVFLOW_RELEASE_URL` act as they do for `install.sh`. The command is the developer's. devflow has no skill of its own, so none is brought.
+
+## Migrate
+
+### `devflow migrate kit`
+
+Renews the kit of a project that has devflow, with the newest devflow. It runs as the program of the devflow home, also inside a project, not as the copy of that project, and it is the developer's command.
+
+- Reads the project on `develop` (the working copy may be on another branch), and renews what devflow wrote: `.devflow/version`, the part of devflow in `AGENTS.md` and `.gitignore`, the import line of each guide file of an agent tool, and the hooks of each agent tool whose hooks are in place. It puts the running program into `.devflow/bin` and switches the git hooks on.
+- Makes one commit, `Renew the kit`, on the branch `kit/devflow-update` that starts from `develop`, and stays on it. It names the pull request into `develop` that the developer merges by squash.
+- The plan, everything under `docs/`, `.devflow/config.yml`, the rights and the project part of `AGENTS.md` and of `.gitignore` are the same before and after. A kit that is current says so, and makes no branch.
+- Refuses, and changes nothing, a project without devflow on `develop` (it names `devflow init` and `devflow migrate all`), a project that a newer devflow wrote (it names `devflow update`), a working copy with changes, and a branch `kit/devflow-update` that exists. A failure while it writes takes the branch and the files back.
 
 ## Fix
 

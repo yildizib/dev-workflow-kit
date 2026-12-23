@@ -22,11 +22,11 @@ Out of scope: the skill, a check of a signature, a schedule that updates by itse
 Documents: docs/commands.md (a part `update`)
 
 ## T02 migrate-kit
-status: planned | issue: | branch: | pr: | depends: T01
+status: verified | issue: github#308 | branch: feature/E10-T02-migrate-kit | pr: | depends: T01
 Goal: A project that has devflow gets the kit of the newest program, on its own branch.
-- [ ] E10-T02-C1: `devflow migrate kit` on a project with a clean working copy cuts `kit/devflow-update` from `develop`, renews the program copy, the git hooks, `.devflow/version`, the hooks and guide of each agent tool that the project uses, and the devflow part of `AGENTS.md` and of `.gitignore`, commits that, and names the pull request into `develop` for the developer.
-- [ ] E10-T02-C2: The plan, everything under `docs/`, `.devflow/config.yml`, the rights and the project part of `AGENTS.md` are the same before and after; a project whose kit is current says so and makes no branch.
-- [ ] E10-T02-C3: It refuses a project without devflow (and names `init` or `migrate all`), a project that a newer devflow wrote (and names `update`), a working copy with changes, and a branch of an earlier migration that exists still.
+- [x] E10-T02-C1: `devflow migrate kit` on a project with a clean working copy cuts `kit/devflow-update` from `develop`, renews the program copy, the git hooks, `.devflow/version`, the hooks and guide of each agent tool that the project uses, and the devflow part of `AGENTS.md` and of `.gitignore`, commits that, and names the pull request into `develop` for the developer.
+- [x] E10-T02-C2: The plan, everything under `docs/`, `.devflow/config.yml`, the rights and the project part of `AGENTS.md` are the same before and after; a project whose kit is current says so and makes no branch.
+- [x] E10-T02-C3: It refuses a project without devflow (and names `init` or `migrate all`), a project that a newer devflow wrote (and names `update`), a working copy with changes, and a branch of an earlier migration that exists still.
 Out of scope: the plan or the layout of an old project (T03, T04)
 Documents: docs/commands.md (a part `migrate kit`)
 
