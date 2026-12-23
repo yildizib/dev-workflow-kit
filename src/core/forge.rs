@@ -41,6 +41,21 @@ pub const OPERATIONS: [&str; 12] = [
     "create_release",
 ];
 
+/// How a plan names an issue of a host: `github#41` for the host `github`.
+pub fn reference(host: &str, number: u64) -> String {
+    format!("{host}#{number}")
+}
+
+/// The number in a reference of this host; `None` for an empty one or one of another host.
+pub fn issue_number(host: &str, reference: &str) -> Option<u64> {
+    reference
+        .strip_prefix(host)?
+        .strip_prefix('#')?
+        .trim()
+        .parse()
+        .ok()
+}
+
 /// The issues of a project. A tracker needs no code host, so a host such as Jira fills this part
 /// alone. The error is what the tracker said, in one line.
 pub trait Tracker {
@@ -295,6 +310,17 @@ mod tests {
                 "{operation} was not asked: {asked:?}"
             );
         }
+    }
+
+    #[test]
+    fn e22_t04_c1_a_reference_names_the_host_and_is_read_only_by_that_host() {
+        assert_eq!(reference("github", 41), "github#41");
+        assert_eq!(issue_number("github", "github#41"), Some(41));
+        assert_eq!(issue_number("github", " github#41"), None);
+        assert_eq!(issue_number("github", "gitlab#41"), None);
+        assert_eq!(issue_number("github", ""), None);
+        assert_eq!(issue_number("github", "github#x"), None);
+        assert_eq!(issue_number("github", "github41"), None);
     }
 
     #[test]

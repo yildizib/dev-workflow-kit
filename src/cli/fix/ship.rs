@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::adapters::git::Repository;
-use crate::adapters::{agent, github, project_files, terminal};
+use crate::adapters::{agent, forges, github, project_files, terminal};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, proved_and_reviewed, ready};
@@ -321,9 +321,11 @@ fn ship_release_fix(
     }
     repository.switch(&target)?;
     let completed = set_completed(repository, on, &target, &remote)?;
+    let config = project_files::config(&repository.root)?.unwrap_or_default();
     let mut report = cleanup(
         repository,
         &on.epic,
+        forges::of(&config.trackers),
         &branch,
         Some(&remote),
         &merge,
