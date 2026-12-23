@@ -54,7 +54,7 @@ Out of scope: the rules of the agent for `gh`
 Documents: none
 
 ## T06 host-rules-of-the-agent
-status: verified | issue: github#357 | branch: feature/E22-T06-host-rules-of-the-agent | pr: | depends: T05
+status: completed | issue: github#357 | branch: feature/E22-T06-host-rules-of-the-agent | pr: #358 (9239835) | depends: T05
 Goal: The rules for the program of the host that an agent runs come from its adapter, and none is weaker.
 - [x] E22-T06-C1: The GitHub adapter names its program `gh` and says which of its commands only read, which write, which merge into a permanent branch and which can write anything; `src/core/steps.rs` names no host program.
 - [x] E22-T06-C2: Every test of today for the steps of `gh` passes with the same expectation (allow, ask or block, with its reason).
