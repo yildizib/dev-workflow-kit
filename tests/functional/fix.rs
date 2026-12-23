@@ -699,3 +699,64 @@ fn e13_t06_c2_the_branches_go_after_the_merge_the_tag_stays_and_an_unshipped_hot
     );
     Ok(())
 }
+
+fn status(dir: &TempDir) -> io::Result<String> {
+    let output = dir.devflow_with_name(dir.path(), &["status"])?;
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    Ok(String::from_utf8_lossy(&text).into_owned())
+}
+
+#[test]
+fn e13_t07_c1_status_shows_the_fix_epic_beside_the_open_epic() -> io::Result<()> {
+    let dir = released("fix-status")?;
+    let plan = fs::read_to_string(dir.path().join("docs/plan/plan.md"))?;
+    let open = plan.replace(
+        "### E02 payment\nstatus: planned",
+        "### E02 payment\nstatus: in_progress",
+    );
+    fs::write(dir.path().join("docs/plan/plan.md"), open)?;
+    dir.commit_all()?;
+    let (code, said) = fix_start(&dir, &["crash"])?;
+    assert_eq!(code, Some(0), "{said}");
+    // On the fix branch: the fix epic, named as one.
+    let on_fix = status(&dir)?;
+    assert!(on_fix.contains("Tasks of E04 crash (hotfix)"), "{on_fix}");
+    assert!(
+        on_fix.contains("Fix epic E04 crash is open on hotfix/E04-crash"),
+        "{on_fix}"
+    );
+    // On develop: the open epic as before, and the fix epic beside it.
+    dir.commit_all()?;
+    dir.git(&["checkout", "--quiet", "develop"])?;
+    let on_develop = status(&dir)?;
+    assert!(
+        on_develop.contains("Tasks of E02 payment\n"),
+        "{on_develop}"
+    );
+    assert!(
+        !on_develop.contains("Tasks of E02 payment ("),
+        "{on_develop}"
+    );
+    assert!(
+        on_develop.contains("A fix epic is open on hotfix/E04-crash, beside the open epic"),
+        "{on_develop}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e13_t07_c2_the_hooks_treat_a_fix_branch_as_an_epic_branch() -> io::Result<()> {
+    let dir = crate::hook_branches::project("fix-hooks")?;
+    dir.git(&["checkout", "--quiet", "-b", "hotfix/E04-crash", "develop"])?;
+    let head = dir.git_answer(&["rev-parse", "HEAD"])?;
+    let empty = ["commit", "--quiet", "--allow-empty", "--message"];
+    let output = git(&dir, &[&empty[..], &["Fix the crash"]].concat())?;
+    crate::hook_branches::assert_stopped(&dir, &output, "`E04: <what", &head)?;
+    let output = git(&dir, &[&empty[..], &["E04: Fix the crash"]].concat())?;
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    // A commit with the ID of another epic is not for this branch.
+    let head = dir.git_answer(&["rev-parse", "HEAD"])?;
+    let output = git(&dir, &[&empty[..], &["E05: Fix the crash"]].concat())?;
+    crate::hook_branches::assert_stopped(&dir, &output, "E04", &head)?;
+    Ok(())
+}

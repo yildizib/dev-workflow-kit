@@ -9,7 +9,7 @@ use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::core::kit::{PLAN, PRODUCT, WORK};
 use crate::core::{cycle, epic};
-use crate::formats::plan::{Epic, Plan};
+use crate::formats::plan::{Epic, Fix, Plan};
 use crate::formats::proof;
 use crate::formats::tasks::Task;
 use crate::formats::terms::Status;
@@ -74,6 +74,41 @@ fn unmerged(repository: &Repository, plan: &Plan) -> Result<String, StatusError>
     Ok(out)
 }
 
+/// The fix epics that are open: each has a branch `hotfix/...`, beside the open epic, and the plan
+/// of the branch that is checked out may not know it.
+fn fix_epics(repository: &Repository, plan: &Plan) -> Result<String, StatusError> {
+    let mut out = String::new();
+    let epics: Vec<&Epic> = plan
+        .releases
+        .iter()
+        .flat_map(|release| &release.epics)
+        .collect();
+    for branch in repository.branches("hotfix/")? {
+        let epic = epics.iter().find(|epic| epic::branch(epic) == branch);
+        let next = match epic.and_then(|epic| epic.fix) {
+            Some(Fix::Release) => {
+                "`devflow fix verify`, `devflow epic review`, then the developer runs `devflow fix ship`"
+            }
+            _ => {
+                "`devflow fix verify`, `devflow epic review`, then the developer runs \
+                 `devflow fix ship <version>` and `devflow fix finish`"
+            }
+        };
+        match epic {
+            Some(epic) => writeln!(
+                out,
+                "\nFix epic {} {} is open on {branch}, beside the open epic. Next step: {next}.",
+                epic.id, epic.name
+            )?,
+            None => writeln!(
+                out,
+                "\nA fix epic is open on {branch}, beside the open epic. `git switch {branch}` goes to it."
+            )?,
+        }
+    }
+    Ok(out)
+}
+
 /// The text for the project that `dir` belongs to.
 pub fn text(dir: &Path) -> Result<String, StatusError> {
     let repository = Repository::find(dir)?;
@@ -108,8 +143,13 @@ pub fn text(dir: &Path) -> Result<String, StatusError> {
     }
 
     out += &unmerged(&repository, &plan)?;
+    out += &fix_epics(&repository, &plan)?;
     for epic in epic::open(&plan) {
-        writeln!(out, "\nTasks of {} {}", epic.id, epic.name)?;
+        let kind = epic.fix.map_or("", |fix| match fix {
+            Fix::Hotfix => " (hotfix)",
+            Fix::Release => " (release fix)",
+        });
+        writeln!(out, "\nTasks of {} {}{kind}", epic.id, epic.name)?;
         match project_files::tasks(root, epic)? {
             Some(tasks) => {
                 let mut rows = Vec::new();

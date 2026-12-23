@@ -212,6 +212,8 @@ The shipped release comes back into `develop`, and its branch goes. Run it on th
 
 A fix epic is a small epic on one branch, `hotfix/E<ID>-<topic>`, with no task branches. It is open beside the open epic, one at a time.
 
+The agent may run `fix start` and `fix verify`. `fix ship` and `fix finish` are the developer's, as `release ship` is; `devflow status` lists every open fix epic beside the open epic.
+
 ### `devflow fix start <topic>`
 
 Opens a hotfix. Takes the next free epic ID from the plan on `develop`, cuts `hotfix/E<ID>-<topic>` from `main`, writes the frames of `epic.md` and `tasks.md`, and adds the epic to `plan.md` on that branch, in a release of its own: the next patch version after the last tag (for example `## Release 0.2.1: hotfix`), marked with `| fix: hotfix` on the status line.
