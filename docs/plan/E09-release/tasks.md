@@ -34,7 +34,7 @@ Goal: The full QA runs on the release branch and leaves a proof for its fingerpr
 Out of scope: the fix epic for the findings (E13)
 Documents: docs/commands.md (`release`)
 ## T04 packages
-status: verified | issue: github#269 | branch: feature/E09-T04-packages | pr: | depends: T01
+status: completed | issue: github#269 | branch: feature/E09-T04-packages | pr: #270 (bc9537a) | depends: T01
 Goal: The packages of a release are built from the tag in a clean copy, with their checksums.
 - [x] E09-T04-C1: The packages for macOS on Apple Silicon and Linux x64 are described under `package:` in `.devflow/config.yml`, and `devflow setup check` reports a description that is missing or not understood.
 - [x] E09-T04-C2: A package is built from the tag in a clean copy, holds only compiled files and no source, and has a checksum file; nothing of it is committed to git.
