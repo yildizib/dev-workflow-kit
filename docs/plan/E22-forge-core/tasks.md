@@ -62,7 +62,7 @@ Out of scope: the program of another host; the `sh -c` debt of E24
 Documents: none
 
 ## T07 contract-tests
-status: verified | issue: github#359 | branch: feature/E22-T07-contract-tests | pr: | depends: T06
+status: completed | issue: github#359 | branch: feature/E22-T07-contract-tests | pr: #360 (f3f4a17) | depends: T06
 Goal: The border is guarded by tests, and a new host can be added with them.
 - [x] E22-T07-C1: A test fails when a file under `src/core` or `src/cli` calls `github::` or names `github`, `GitHub` or `gh`, except on an allowlist in the test that gives a reason for each entry (`gh-pages`; the files of the old kit in `migrate`).
 - [x] E22-T07-C2: The address of the releases of devflow itself (`src/core/update.rs`) lives in the adapter that fetches them.
