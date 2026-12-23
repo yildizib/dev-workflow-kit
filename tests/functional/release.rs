@@ -760,3 +760,84 @@ fn e15_t01_c2_the_archive_of_a_package_holds_the_single_file_devflow_at_its_root
         assert!(sum.trim_end().ends_with(&name), "{sum}");
     }
 }
+
+/// The project reports `reported` through the setting `version`.
+fn reporting(dir: &TempDir, reported: &str) -> io::Result<()> {
+    fs::create_dir_all(dir.path().join(".devflow"))?;
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config).unwrap_or_default();
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.starts_with("version:"))
+        .collect();
+    fs::write(
+        config,
+        format!("{}\nversion: {reported}\n", kept.join("\n")),
+    )?;
+    dir.commit_all()
+}
+
+#[test]
+fn e21_t01_c3_check_and_start_stop_when_develop_reports_another_version_and_cut_no_branch()
+-> io::Result<()> {
+    let dir = tagged("release-version-develop", READY)?;
+    reporting(&dir, "echo 0.1.0")?;
+    let (code, text) = release(&dir, &["check"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("0.1.0") && text.contains("0.2.0"), "{text}");
+    assert!(text.contains("version"), "{text}");
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("reports version 0.1.0"), "{text}");
+    assert!(
+        !branches(&dir)?.contains("release/0.2.0"),
+        "{}",
+        branches(&dir)?
+    );
+    reporting(&dir, "echo 0.2.0")?;
+    let (code, text) = release(&dir, &["check"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e21_t01_c3_verify_and_ship_stop_on_the_release_branch_before_anything_is_pushed()
+-> io::Result<()> {
+    let dir = on_release("release-version-branch", "true", &[])?;
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    fs::write(&config, format!("{text}\nversion: echo 0.9.0\n"))?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("reports version 0.9.0"), "{text}");
+    assert!(text.contains("1.0.0"), "{text}");
+    assert!(proof(&dir).is_empty());
+    Ok(())
+}
+
+#[test]
+fn e21_t01_c5_without_the_setting_the_commands_go_on_and_say_nothing_was_compared() -> io::Result<()>
+{
+    let dir = tagged("release-version-none", READY)?;
+    let (code, text) = release(&dir, &["check"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("was not checked"), "{text}");
+    assert!(text.contains("version: <command>"), "{text}");
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("was not checked"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e21_t01_c2_a_version_command_that_fails_names_itself() -> io::Result<()> {
+    let dir = tagged("release-version-fails", READY)?;
+    reporting(&dir, "sh -c 'echo broken >&2; exit 3'")?;
+    let (code, text) = release(&dir, &["check"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("broken"), "{text}");
+    Ok(())
+}

@@ -760,3 +760,29 @@ fn e13_t07_c2_the_hooks_treat_a_fix_branch_as_an_epic_branch() -> io::Result<()>
     crate::hook_branches::assert_stopped(&dir, &output, "E04", &head)?;
     Ok(())
 }
+
+#[test]
+fn e21_t01_c4_fix_verify_stops_on_a_hotfix_version_that_is_not_the_next_patch() -> io::Result<()> {
+    let dir = fix_epic("fix-version", &tests(&GREEN))?;
+    dir.git(&["tag", "v0.1.0"])?;
+    let config = fs::read_to_string(dir.path().join(".devflow/config.yml"))?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("{config}\nversion: echo 0.1.0\n"),
+    )?;
+    let (code, text) = run(&dir, &["fix", "verify"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("reports version 0.1.0") && text.contains("0.1.1"),
+        "{text}"
+    );
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("{config}\nversion: echo 0.1.1\n"),
+    )?;
+    let (code, text) = run(&dir, &["fix", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}

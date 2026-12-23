@@ -4,6 +4,7 @@ mod finished;
 mod package;
 mod ship;
 mod verify;
+mod version_check;
 
 use std::io::Write;
 use std::path::Path;
@@ -18,6 +19,7 @@ use crate::adapters::written_files::WrittenFiles;
 use crate::core::kit::{PLAN, WORK};
 use crate::core::message;
 use crate::core::release::{self, Part, Readiness};
+use crate::core::version;
 use crate::formats::epic as epic_file;
 use crate::formats::plan::{self, Plan, Release};
 use crate::formats::terms::Status;
@@ -29,6 +31,7 @@ pub use ship::ship;
 pub(crate) use ship::{Publication, connection, publish};
 pub(crate) use verify::{Standing, full_qa, standing};
 pub use verify::{proof_file, verify};
+pub(crate) use version_check::{Found, check as check_version};
 
 /// The plan as `develop` holds it, or why there is none.
 fn plan_on_develop(repository: &Repository) -> Result<Result<Plan, String>, DocumentError> {
@@ -102,9 +105,26 @@ pub fn check(
     };
     let ready = release::readiness(release);
     report(out, &version, &ready)?;
+    let matches = match newest(&repository, WORK)? {
+        Ok(base) => match check_version(&repository, &base, &version, WORK)? {
+            Ok(Found::Same) => true,
+            Ok(Found::NotChecked) => {
+                writeln!(out, "{}", version::not_checked())?;
+                true
+            }
+            Err(reason) => {
+                writeln!(out, "Version of the project: {reason}")?;
+                false
+            }
+        },
+        Err(reason) => {
+            writeln!(out, "{reason}")?;
+            false
+        }
+    };
     finish(
         out,
-        ready.is_ready(),
+        ready.is_ready() && matches,
         &format!("devflow release check {version}"),
     )
 }
@@ -181,6 +201,11 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
         Ok(base) => base,
         Err(reason) => return Ok(Err(reason)),
     };
+    let note = match check_version(&repository, &base, version, WORK)? {
+        Ok(Found::Same) => String::new(),
+        Ok(Found::NotChecked) => format!(" {}", version::not_checked()),
+        Err(reason) => return Ok(Err(reason)),
+    };
     let before = match &repository.branch {
         Some(branch) => branch.clone(),
         None => repository.commit_of("HEAD")?.unwrap_or_default(),
@@ -213,6 +238,6 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
     }
     Ok(Ok(format!(
         "Release {version} is cut from {WORK} on the branch {branch}, with its notes in {file}. \
-         {WORK} is free for the next epic; nothing new enters the release.\n"
+         {WORK} is free for the next epic; nothing new enters the release.{note}\n"
     )))
 }
