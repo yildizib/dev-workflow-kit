@@ -65,6 +65,13 @@ pub fn commit_msg(dir: &Path, file: &Path) -> Result<Vec<String>, HookError> {
         agent::is_running(),
     );
     reasons.extend(refused.iter().map(ToString::to_string));
+    if agent::is_running() {
+        let recorded = crate::adapters::agents::recorded_model(&repository);
+        let text = String::from_utf8_lossy(&text);
+        reasons.extend(
+            message::refused_for_model(&text, recorded.as_deref()).map(|why| why.to_string()),
+        );
+    }
     Ok(reasons)
 }
 

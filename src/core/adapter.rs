@@ -140,6 +140,13 @@ pub trait Adapter {
     /// developer (decision record 0007).
     fn mark(&self) -> Option<&'static str>;
 
+    /// The variable of the environment that holds the session of the tool for the commands that
+    /// it starts; the git hook finds the model recorded for that session with it. `None` for a
+    /// tool that sets none, whose commits are then not compared with a model.
+    fn session_variable(&self) -> Option<&'static str> {
+        None
+    }
+
     /// What a real session showed about the commands of a tool with no mark: that they do not
     /// come from an interactive terminal (decision record 0007). `None` when it was not shown.
     fn terminal_proof(&self) -> Option<&'static str> {

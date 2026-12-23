@@ -66,8 +66,7 @@ pub fn is_marked() -> bool {
 /// suffix such as `[1m]`. The git hook finds it through the variable of the session of the tool.
 pub fn remember_model(repository: &Repository, who: &Who) -> Result<(), String> {
     let Who { session, model } = who;
-    let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
-    if session.len() > 128 || !session.chars().all(is_name) || session.starts_with('.') {
+    if !is_safe_session(session) {
         return Err("the session has no name that is safe to write".to_owned());
     }
     let model = model.split('[').next().unwrap_or(model).trim();
@@ -79,6 +78,27 @@ pub fn remember_model(repository: &Repository, who: &Who) -> Result<(), String> 
         .map_err(|error| error.to_string())?;
     let file = format!("devflow/agent/{session}");
     project_files::put(&folder, &file, &format!("{model}\n")).map_err(|error| error.to_string())
+}
+
+/// The model that the hook of the tool recorded for the session of the commit that is made, or
+/// `None` when no tool names a session, or nothing was recorded for it.
+pub fn recorded_model(repository: &Repository) -> Option<String> {
+    let session = all_adapters().iter().find_map(|adapter| {
+        let name = adapter.session_variable()?;
+        std::env::var(name).ok().filter(|value| !value.is_empty())
+    })?;
+    if !is_safe_session(&session) {
+        return None;
+    }
+    let folder = repository.common_folder().ok()?;
+    let text = std::fs::read_to_string(folder.join(format!("devflow/agent/{session}"))).ok()?;
+    let model = text.trim();
+    (!model.is_empty()).then(|| model.to_owned())
+}
+
+fn is_safe_session(session: &str) -> bool {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    session.len() <= 128 && session.chars().all(is_name) && !session.starts_with('.')
 }
 
 /// The files of one machine that every tool names, each once, in the order of the adapters.
