@@ -30,3 +30,6 @@ package:
   files: devflow
   macos_arm64: sh scripts/build-package.sh macos_arm64
   linux_x64: sh scripts/build-package.sh linux_x64
+
+# The version of the project: the first version line of Cargo.toml.
+version: sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1

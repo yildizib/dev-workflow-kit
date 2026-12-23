@@ -23,3 +23,35 @@ fn e02_t07_c1_the_kit_of_this_repository_is_the_one_that_init_writes() {
         assert_eq!(mode & 0o111, 0, "{path}");
     }
 }
+
+/// The version that the program, the files that carry it and the command of the setting agree on.
+#[test]
+fn e21_t02_c1_this_repository_reports_one_version_in_every_place() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let version = env!("CARGO_PKG_VERSION");
+    assert_ne!(version, "0.1.0");
+    assert_ne!(version, "0.2.0");
+    let lock = fs::read_to_string(root.join("Cargo.lock")).unwrap();
+    assert!(
+        lock.contains(&format!("name = \"devflow\"\nversion = \"{version}\"")),
+        "Cargo.lock"
+    );
+    let config = fs::read_to_string(root.join(".devflow/config.yml")).unwrap();
+    let command = config
+        .lines()
+        .find_map(|line| line.strip_prefix("version: "))
+        .expect("the key version in .devflow/config.yml");
+    let printed = std::process::Command::new("sh")
+        .args(["-c", command])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&printed.stdout).trim(), version);
+}
+
+#[test]
+fn e21_t02_c2_the_version_file_is_the_one_of_the_kit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let text = fs::read_to_string(root.join(".devflow/version")).unwrap();
+    assert_eq!(text, concat!(env!("CARGO_PKG_VERSION"), "\n"));
+}
