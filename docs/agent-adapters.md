@@ -17,6 +17,8 @@ An adapter fills the trait `Adapter` in `src/core/adapter.rs`. The trait has no 
 | `kind_of` | the kind of a tool, by the name that the tool gives it |
 | `protected_files` | the files that the hand of the agent never changes (the hooks file, the guide). devflow protects the union over every adapter |
 | `guide_file` | the guide that the tool reads, when it has one of its own |
+| `session_variable` | the variable that holds the session of the tool in its commands; with it the git hook compares the tag of a commit with the model recorded for the session. A tool without one is not compared |
+| `ignored_files` | the files of the tool that belong to one machine; `.gitignore` names them, and the kit names none |
 | `hooks_file`, `add_hooks`, `remove_hooks`, `missing_hooks`, `hook_events` | where the hooks of devflow live in the tool, and how they are added, taken away and checked. A file that is not understood is refused and never overwritten |
 | `version_line` | what is said of the version of the tool, when it has a rule for it |
 | `terminal_proof` | what a real session showed about the commands of a tool with no mark: that they do not come from an interactive terminal. `setup check` prints it, or a warning when it is `None` (the default) |

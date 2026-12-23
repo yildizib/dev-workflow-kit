@@ -5,11 +5,12 @@ use std::path::Path;
 
 use super::verify::on_release;
 use crate::adapters::git::Repository;
-use crate::adapters::{github, project_files};
+use crate::adapters::{forges, project_files};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::newest;
 use crate::cli::task::run_checks;
+use crate::core::forge::State;
 use crate::core::kit::WORK;
 use crate::core::{checks, release};
 
@@ -42,13 +43,14 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     }
     let config = project_files::config(root)?.unwrap_or_default();
     let remote = repository.remote()?;
-    let connected = github::connection(&repository, &config)?.is_connected();
-    let (true, Some(remote)) = (connected, remote) else {
-        return Ok(Err(
-            "the release goes back by a pull request on GitHub: it needs the tracker github, a \
-             remote, and `gh` logged in."
-                .to_owned(),
-        ));
+    let (forge, connection) = forges::connect(&repository, &config)?;
+    let (true, Some(remote)) = (connection.is_connected(), remote) else {
+        let host = forges::pending_host(forge);
+        return Ok(Err(format!(
+            "the release goes back by a pull request on {host}: it needs a tracker that names it \
+             ({}), a remote, and a connection to {host}. {connection}",
+            forges::how_to_connect()
+        )));
     };
     let develop = match newest(&repository, WORK)? {
         Ok(develop) => develop,
@@ -57,7 +59,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let mut done: Vec<String> = Vec::new();
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
-            true => "Nothing was done on GitHub.".to_owned(),
+            true => format!("Nothing was done on {}.", forge.shown_name()),
             false => format!("Done: {}.", done.join(", ")),
         };
         Ok(Err(format!(
@@ -88,16 +90,17 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         if !outcome.problems.is_empty() {
             return Ok(Err(format!(
                 "the merge of {branch} into {WORK} does not pass its checks: {}. Nothing was \
-                 changed on GitHub.",
-                outcome.problems.join(", ")
+                 changed on {}.",
+                outcome.problems.join(", "),
+                forge.shown_name()
             )));
         }
         if let Err(error) = repository.push_branch(&remote, &branch) {
             return stop(&done, error.to_string());
         }
         done.push(format!("{branch} is pushed"));
-        let existing = match github::pull_request_into(root, &branch, WORK) {
-            Ok(found) => found.filter(|found| found.state != github::State::Closed),
+        let existing = match forge.find_pull_request(root, &branch, Some(WORK)) {
+            Ok(found) => found.filter(|found| found.state != State::Closed),
             Err(reason) => {
                 return stop(
                     &done,
@@ -110,7 +113,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
             None => {
                 let title = format!("Release {version}: Back into {WORK}");
                 let body = "The release is shipped; its branch comes back into develop.\n";
-                match github::create_pull_request(root, WORK, &branch, &title, body) {
+                match forge.create_pull_request(root, WORK, &branch, &title, body) {
                     Ok(pr) => {
                         done.push(format!("pull request #{pr} is opened"));
                         pr
@@ -124,10 +127,10 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
                 }
             }
         };
-        let already = matches!(&existing, Some(found) if found.state == github::State::Merged);
+        let already = matches!(&existing, Some(found) if found.state == State::Merged);
         if !already {
             let subject = format!("Release {version}: Merge the release into {WORK}");
-            if let Err(reason) = github::merge_pull_request(root, pr, &head, &subject, "") {
+            if let Err(reason) = forge.merge_pull_request(root, pr, &head, &subject, "") {
                 return stop(
                     &done,
                     format!("pull request #{pr} could not be merged ({reason})"),

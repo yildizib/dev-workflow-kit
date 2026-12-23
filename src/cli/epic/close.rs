@@ -4,11 +4,13 @@ use std::path::Path;
 
 use super::review::{self, ready};
 use crate::adapters::git::{self, Repository};
-use crate::adapters::{agent, github, project_files};
+use crate::adapters::{agent, forges, project_files};
 use crate::cli::documents::{Answer, DocumentError};
 use crate::cli::secrets;
 use crate::cli::task::{self, seal};
+use crate::core::connection::Connection;
 use crate::core::epic as rules;
+use crate::core::forge::{self, Forge, PullRequest, State};
 use crate::core::kit::{PLAN, WORK};
 use crate::core::message::{self, is_tag};
 use crate::formats::plan::Epic;
@@ -170,11 +172,20 @@ pub fn close(dir: &Path) -> Answer {
 
     let config = project_files::config(root)?.unwrap_or_default();
     let remote = repository.remote()?;
-    let connected = github::connection(&repository, &config)?.is_connected();
+    let (forge, connection) = forges::connect(&repository, &config)?;
+    let connected = connection.is_connected();
     let subject = format!("{name}: Merge the epic into {WORK}");
     let (merge, pull_request) = match (connected, &remote) {
         (true, Some(remote)) => {
-            match on_github(&repository, &epic, remote, &develop, &last, &with(&subject))? {
+            match on_the_host(
+                &repository,
+                &epic,
+                forge,
+                remote,
+                &develop,
+                &last,
+                &with(&subject),
+            )? {
                 Ok(done) => done,
                 Err(reason) => return Ok(Err(reason)),
             }
@@ -189,12 +200,20 @@ pub fn close(dir: &Path) -> Answer {
     let report = cleanup(
         &repository,
         &epic,
+        forge,
         &branch,
         remote.as_deref(),
         &merge,
         pull_request,
     );
     let push = match (&remote, pull_request) {
+        (Some(remote), None) if matches!(connection, Connection::Offline(_)) => format!(
+            "\n{} did not answer, so the merge exists only here. Next step: push the merge \
+             commit to a branch (`git push {remote} {WORK}:refs/heads/{branch}`), open a pull \
+             request from it into {WORK} and merge it with a merge commit. A push of {WORK} \
+             itself is refused where {WORK} is guarded.\n",
+            forge.shown_name()
+        ),
         (Some(remote), None) => format!("\nNext step: `git push {remote} {WORK}`.\n"),
         _ => String::new(),
     };
@@ -205,9 +224,10 @@ pub fn close(dir: &Path) -> Answer {
 
 /// Pushes the branch, opens the pull request into `develop` and merges it with a merge commit,
 /// then brings that commit here. A step that is done stays done, and the same command goes on.
-fn on_github(
+fn on_the_host(
     repository: &Repository,
     epic: &Epic,
+    forge: &dyn Forge,
     remote: &str,
     develop: &str,
     last: &str,
@@ -218,8 +238,8 @@ fn on_github(
     let mut done: Vec<String> = Vec::new();
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
-            true => "Nothing was done on GitHub.".to_owned(),
-            false => format!("On GitHub: {}.", done.join(", ")),
+            true => format!("Nothing was done on {}.", forge.shown_name()),
+            false => format!("On {}: {}.", forge.shown_name(), done.join(", ")),
         };
         Ok(Err(format!(
             "the epic is not merged: {reason}. {seen} Correct it and run `devflow epic close` \
@@ -233,8 +253,8 @@ fn on_github(
     if repository.remote_commit(remote, WORK)?.is_none() {
         return stop(&done, format!("{WORK} is not on {remote}"));
     }
-    let existing = match github::pull_request(root, &branch) {
-        Ok(found) => found.filter(|found| found.state != github::State::Closed),
+    let existing = match forge.find_pull_request(root, &branch, None) {
+        Ok(found) => found.filter(|found| found.state != State::Closed),
         Err(reason) => {
             return stop(
                 &done,
@@ -250,7 +270,7 @@ fn on_github(
                 "Goal: {}\n\nThe epic was accepted by the developer.\n",
                 epic.goal
             );
-            match github::create_pull_request(root, WORK, &branch, &title, &body) {
+            match forge.create_pull_request(root, WORK, &branch, &title, &body) {
                 Ok(number) => {
                     done.push(format!("pull request #{number} is opened"));
                     number
@@ -266,11 +286,11 @@ fn on_github(
     };
     let (subject, body) = message.split_once("\n\n").unwrap_or((message, ""));
     let merged = match existing {
-        Some(github::PullRequest {
-            state: github::State::Merged,
+        Some(PullRequest {
+            state: State::Merged,
             ..
         }) => Ok(()),
-        _ => github::merge_pull_request(root, number, last, subject, body),
+        _ => forge.merge_pull_request(root, number, last, subject, body),
     };
     if let Err(reason) = merged {
         return stop(
@@ -298,6 +318,7 @@ fn on_github(
 pub(crate) fn cleanup(
     repository: &Repository,
     epic: &Epic,
+    forge: &dyn Forge,
     branch: &str,
     remote: Option<&str>,
     merge: &str,
@@ -323,10 +344,11 @@ pub(crate) fn cleanup(
                 Some(number) => format!("Done in #{number}."),
                 None => format!("Done in {merge:.7}."),
             };
-            report += &match github::close_issue(&repository.root, number, &comment) {
-                Ok(()) => format!("Its issue github#{number} is closed.\n"),
+            let reference = forge::reference(forge.name(), number);
+            report += &match forge.close_issue(&repository.root, number, &comment) {
+                Ok(()) => format!("Its issue {reference} is closed.\n"),
                 Err(reason) => format!(
-                    "Its issue github#{number} could not be closed ({reason}). Close it yourself; \
+                    "Its issue {reference} could not be closed ({reason}). Close it yourself; \
                      `devflow sync push` does it too.\n"
                 ),
             };

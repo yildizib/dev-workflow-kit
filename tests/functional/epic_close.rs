@@ -290,3 +290,53 @@ fn e08_t04_c5_an_epic_that_says_completed_without_its_merge_is_reported_and_goes
     let (_, text) = run(&dir, &["status"]).unwrap();
     assert!(!text.contains("says completed, but"), "{text}");
 }
+
+/// The fixture with a remote that has `develop`, and a stand-in `gh` that answers as `mode` says.
+fn with_remote(name: &str) -> io::Result<TempDir> {
+    let dir = finished(name, "trackers: github\n")?;
+    dir.script(
+        "bin/gh",
+        &GH.replace("-p \"$parent\" -F -", "-p \"$parent\" -p \"$sha\" -F -"),
+    )?;
+    let address = dir.path().join("remote.git").display().to_string();
+    dir.git(&["init", "--quiet", "--bare", &address])?;
+    dir.git(&["remote", "add", "origin", &address])?;
+    proven(&dir)?;
+    dir.git(&["push", "--quiet", "origin", "develop"])?;
+    Ok(dir)
+}
+
+#[test]
+fn e23_t01_c1_a_host_that_answers_gets_the_pull_request_and_the_merge() {
+    let dir = with_remote("close-answers").unwrap();
+    let (code, text) = devflow(&dir, "up", &["epic", "close"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert!(
+        log.contains("pr|create|--base|develop|--head|epic/E02-payment|"),
+        "{log}"
+    );
+    assert!(log.contains("pr|merge|1|--merge|"), "{log}");
+    assert!(!text.contains("did not answer"), "{text}");
+}
+
+#[test]
+fn e23_t01_c2_a_host_that_does_not_answer_gives_a_merge_here_and_a_pull_request_as_next_step() {
+    let dir = with_remote("close-down").unwrap();
+    let (code, text) = devflow(&dir, "down", &["epic", "close"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("is merged into develop"), "{text}");
+    assert!(
+        text.contains("GitHub did not answer, so the merge exists only here"),
+        "{text}"
+    );
+    assert!(
+        text.contains("git push origin develop:refs/heads/epic/E02-payment"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Next step: `git push origin develop`"),
+        "{text}"
+    );
+    assert!(!calls(&dir).contains("pr|create"), "{}", calls(&dir));
+}

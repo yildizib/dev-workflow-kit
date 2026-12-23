@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::path::Path;
 
+use super::{Found, check_version};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::Exit;
@@ -11,6 +12,7 @@ use crate::cli::secrets;
 use crate::cli::task::run_checks;
 use crate::core::kit::CONFIG;
 use crate::core::release;
+use crate::core::version;
 
 /// Where the proof of a release is kept: in the git folder, which no commit carries, because the
 /// release branch takes no commit of its own.
@@ -89,6 +91,11 @@ pub(crate) fn full_qa(
             "the QA is for committed code, and there are changes that are not committed."
                 .to_owned(),
         ));
+    }
+    match check_version(repository, &commit, version, "this branch")? {
+        Ok(Found::Same) => {}
+        Ok(Found::NotChecked) => writeln!(out, "{}", version::not_checked())?,
+        Err(reason) => return Ok(Err(reason)),
     }
     let code = repository.fingerprint(&commit)?.to_string();
     let (folder, _) = repository.copy_in("release", &repository.content(&commit)?)?;

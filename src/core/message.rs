@@ -21,6 +21,11 @@ pub enum Refused {
     Branch { branch: String },
     /// A commit of the agent that does not name its model.
     Tag,
+    /// A commit of the agent whose tag does not name the model that the session recorded.
+    Model {
+        recorded: String,
+        tagged: Vec<String>,
+    },
 }
 
 impl fmt::Display for Refused {
@@ -42,6 +47,12 @@ impl fmt::Display for Refused {
                 "a commit of an AI agent names its model on a line of its own: \
                  AI-<vendor>-<model>, for example AI-Anthropic-claude-opus-5-5. A command typed \
                  with `!` counts as the agent's; use a normal terminal for a commit of your own."
+            ),
+            Self::Model { recorded, tagged } => write!(
+                f,
+                "the tag of this commit names {}, and the model of this session is {recorded}. \
+                 Give the tag of the model that works now: AI-<vendor>-{recorded}.",
+                tagged.join(", ")
             ),
         }
     }
@@ -68,6 +79,27 @@ pub fn refused(text: &str, branch: Option<&str>, is_merge: bool, is_agent: bool)
         refused.push(Refused::Tag);
     }
     refused
+}
+
+/// Whether the tag of the agent's commit names the model that was recorded for the session. With
+/// no record nothing is asked (decision record 0007, point 4, stays open until every adapter
+/// records its model); a message without a tag is refused by `refused`.
+pub fn refused_for_model(text: &str, recorded: Option<&str>) -> Option<Refused> {
+    let recorded = recorded?;
+    let tagged: Vec<String> = text
+        .lines()
+        .filter(|line| is_tag(line))
+        .map(|line| line.trim_end().to_owned())
+        .collect();
+    let names_it = |tag: &String| {
+        tag.strip_prefix("AI-")
+            .and_then(|name| name.split_once('-'))
+            .is_some_and(|(_, model)| model == recorded)
+    };
+    (!tagged.is_empty() && !tagged.iter().any(names_it)).then(|| Refused::Model {
+        recorded: recorded.to_owned(),
+        tagged,
+    })
 }
 
 /// `Some` when the name of the branch does not say what it belongs to.
@@ -179,6 +211,23 @@ mod tests {
         }
         assert_eq!(refused("Merge", Some(TASK), true, false), []);
         assert_eq!(refused("Add a card", None, false, false), []);
+    }
+
+    #[test]
+    fn e24_t03_c1_a_tag_that_does_not_end_in_the_recorded_model_is_refused() {
+        let tagged = "E03-T02: Add a card\n\nAI-Vendor-model-a-1\n";
+        let refused = refused_for_model(tagged, Some("model-b-2")).unwrap();
+        let said = refused.to_string();
+        assert!(said.contains("AI-Vendor-model-a-1"), "{said}");
+        assert!(said.contains("model-b-2"), "{said}");
+        assert_eq!(refused_for_model(tagged, Some("model-a-1")), None);
+    }
+
+    #[test]
+    fn e24_t03_c3_without_a_record_or_a_tag_this_rule_asks_nothing() {
+        let tagged = "E03-T02: Add a card\n\nAI-Vendor-model-a-1\n";
+        assert_eq!(refused_for_model(tagged, None), None);
+        assert_eq!(refused_for_model("E03-T02: Add a card", Some("x")), None);
     }
 
     #[test]

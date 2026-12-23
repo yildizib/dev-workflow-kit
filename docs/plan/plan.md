@@ -117,16 +117,43 @@ Goal: Someone who installs devflow for the first time pastes one line into the t
 Out of scope: `update` of an installed devflow (E10)
 Notes: One `curl ... | sh` line for macOS and Linux that picks the package of the platform, checks it against SHA256SUMS, and installs it into `~/.devflow`; it stops with a clear message on a platform that is not supported. The same line stands in `README.md`, in a part below what devflow is and solves, and on the page of `gh-pages`, whose design stays: it gets an Install part below "Why it exists" with its own menu entry, and its status part is brought up to date. The names of the packages and the place of the install are the ones of E09 and are taken over by E10. `gh-pages` is never changed without asking the developer.
 
-## Release 0.3.0: existing projects
+## Release 0.3.0: forges and releases
 
 Must have:
-- a project can move to a newer devflow without losing its plan or configuration
+- a project can move to a newer devflow without losing its plan or configuration (E10, done)
+- a release or a hotfix cannot be verified or shipped with a version number that the project itself does not report (E21)
+- the debts that a small, self-contained change pays are paid, so the release does not carry them on (E24)
+- the core of devflow knows no code host by name; local and GitHub are the first two adapters (E22)
+- the packages of a release are built locally or on the host of the code, as the developer chooses, and no tag stands without its packages (E23)
 
 ### E10 update-and-migrate
 status: completed | depends: E09, E15
 Goal: An existing project moves to a new devflow version or into devflow.
 Out of scope: more agent tools
 Notes: Commands: `update`, `migrate kit`, `migrate all`. Decides how a version is fetched and checked. Brings the `.gitignore` groups of other languages, which `init` adds for the language it finds (11.1).
+
+### E21 release-version
+status: completed | depends: E10
+Goal: A release or a hotfix cannot go on when the version that the project reports is not the version number of the release.
+Out of scope: writing the version into a file for the project (6.10 stays: devflow writes it into no file)
+Notes: Release 0.2.0 shipped a program that calls itself 0.1.0, because `Cargo.toml` was never raised and nothing looked. `.devflow/config.yml` names the command that prints the version of the project (for devflow `cargo pkgid`); the core knows no build tool. A release is checked where its version is already raised on `develop`: `release check` and `release start`, and once more in `release verify` and `release ship`. A hotfix raises its version inside its fix epic, so it is checked in `fix verify` and `fix ship`, not in `fix start`. Tasks: T01 the setting and the comparison in those commands; T02 this repository sets `Cargo.toml` and `Cargo.lock` to 0.3.0, writes `.devflow/version` from the kit and renews the copy in `.devflow/bin`, so the git hooks run 0.3.0 and the test of the own kit passes; T03 documents (product document 6.10 and 6.11, `docs/commands.md`).
+
+### E24 debts
+status: completed | depends: E21
+Goal: The debts of earlier releases that need no new design are paid, and the records of debts that are already paid are closed.
+Out of scope: debts that only a real run against GitHub can pay; signing the packages; a musl build; publishing pages; moving `release verify` into the background
+Notes: Tasks: T01 a command of an agent that sets `DEVFLOW_COMMIT` is blocked by the hook of the tool (E09); T02 the lines of each agent tool in `.gitignore` move into the adapter of that tool, and the doubled record of this debt goes (E16); T03 the git hook reads the recorded model and refuses a tag that does not fit it, while a commit without a recorded model goes on as today until each adapter has proven that it records one (E16, decision record 0007); T04 the release notes list the release-fix epics (E13); T05 `install.sh` takes the newest release that has a package for the platform; the file on `gh-pages` changes only with the approval of the developer, by a pull request from a `pages/` branch (E15); T06 the records of E12 (the byte slice in `status` is gone) and E13 (the plan of a hotfix that changed on both sides is brought together, with a test) are closed with their proof. `migrate all --apply` keeps asking on standard input: a flag that answers for the developer would let an agent give the approval.
+
+### E22 forge-core
+status: completed | depends: E24
+Goal: The core of devflow and the commands know no code host by name; local and GitHub are the first two adapters of a contract that another host can fill.
+Out of scope: GitLab and Jira themselves, which are the epics that come after this contract
+Notes: Today 13 files of `src/cli` call `github::` and 7 files of `src/core` name GitHub or `gh`. The contract covers issue, pull request, merge, release and the connection. The connection has three answers: local (no tracker), offline (a tracker that cannot be reached now) and connected. Local and offline merge on this machine through one path of the core, and offline is recorded as pending for `sync push`. The host is chosen by the existing `trackers:` setting (section 12), with no new setting; `local` is the adapter when none is named. The rules for the program of the host that an agent runs (`gh`) come from its adapter, and none is weaker. A test fails when `src/core` or `src/cli` names a host or its program, except the branch `gh-pages` and the files of the old kit. Behaviour does not change: the tests of today pass with the same expectations, as in E16. A tracker without a code host, such as Jira, gets its own part of the contract.
+### E23 remote-packages
+status: completed | depends: E22
+Goal: At `release ship` the developer chooses whether the packages are built here or on the host of the code, and a release counts as shipped only with its checked packages.
+Out of scope: signing the packages; building other targets than `macos_arm64` and `linux_x64`
+Notes: `local` stays as it is (Docker, OrbStack). `remote` is the adapter of the host; for GitHub a workflow `.github/workflows/release.yml`, written by `init` and `migrate kit`, run by the tag and by hand with the tag as input, that builds the tag in a clean copy and attaches the packages with their checksums. `release ship` waits for the run and stops when it fails. It pays the two debts of E09: a package that cannot be built no longer leaves a tag without a release, and a published release is not published twice. The version check in `release ship` and `fix ship` gets a test of its own: E23 rewrites the package step of `release ship`, so the way to drive a ship that needs the developer's terminal is built there (the debt of E21). The wait for a run of the host is added to the contract of E22 here, where it is first used.
 
 ## Not planned yet
 
@@ -146,3 +173,7 @@ Parts of the product document that no epic covers so far:
 - 2026-12-22: epic E12 debts added before E09, which now depends on it. It pays the three debts that the review of E11 wrote down (asked by the developer).
 - 2026-12-22: epic E09 split: it keeps the `release` commands, the packages and the notes; the `fix` commands become the new epic E13 after it. Both were one epic, too large for tasks of a day (asked by the developer).
 - 2026-12-22: epics E16 agent-core and E17 agent-adapters added to release 0.2.0, before E09: the core of devflow must know no agent by name, Claude Code becomes the first adapter, Codex and OpenCode follow (asked by the developer). Epic E14 loose-ends added (the test script of macOS and the real session test of the Claude hooks) and E15 install-page (one line to install devflow for the first time); E10 now also depends on E15. Order of work in release 0.2.0: E16, E17, E14, E09, E13, E15.
+- 2026-12-23: 0.3.0, E21, E22, E23: The developer approved the order for release 0.3.0: E21 release-version, E22 forge-core, E23 remote-packages, after release 0.2.0 shipped with a program that reports 0.1.0.
+- 2026-12-23: 0.3.0, E21, E22, E23: The developer approved the corrections of E21, E22 and E23 after the review of the order: the version check for a hotfix moves to fix verify and fix ship, E22 uses the trackers setting and a local adapter, E23 pays the two debts of E09.
+- 2026-12-23: 0.3.0, E22, E24: The developer approved the epic E24 debts (T01 to T06) in release 0.3.0 before E22, and E22 now depends on E24.
+- 2026-12-23: 0.3.0, E22, E23: The developer approved the three-state connection of E22 (local, offline, connected, with one local merge path in the core), the rules of the host program in E22, and the wait for a run of the host in E23.

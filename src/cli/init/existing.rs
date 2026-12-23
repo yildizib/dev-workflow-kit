@@ -197,7 +197,12 @@ fn set_up(
             }
             continue;
         }
-        match kit::with_devflow(file.path, &text, guides) {
+        match kit::with_devflow(
+            file.path,
+            &text,
+            guides,
+            &crate::adapters::agents::ignored_files(),
+        ) {
             Some(Ok(new)) if new != text => {
                 written.change(root, file.path, &new).map_err(not_written)?;
                 changed.push(file.path);

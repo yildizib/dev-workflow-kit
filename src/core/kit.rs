@@ -74,6 +74,18 @@ const IGNORE: &str = ".gitignore";
 /// The line with which the guide of a tool names the main guide.
 const IMPORT: &str = "@AGENTS.md";
 
+/// The block of `.gitignore` as devflow writes it: its own lines, then the files of one machine
+/// that the tools name (`ignored`, from the adapters), then the groups of the languages.
+pub fn gitignore(ignored: &[&str]) -> String {
+    let kit = include_str!("kit/gitignore");
+    if ignored.is_empty() {
+        return kit.to_owned();
+    }
+    let (own, languages) = kit.split_once("\n\n").unwrap_or((kit, ""));
+    let tools: String = ignored.iter().map(|file| format!("{file}\n")).collect();
+    format!("{own}\n\n# Agent tools: the files of one machine\n{tools}\n{languages}")
+}
+
 /// A file as `devflow init` writes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
@@ -83,7 +95,7 @@ pub struct File {
 }
 
 /// Everything that is written into a new project.
-pub fn new_project(guides: &[&'static str]) -> Vec<File> {
+pub fn new_project(guides: &[&'static str], ignored: &[&str]) -> Vec<File> {
     let guide = format!(
         "# Agent guide\n\n{}\n## Project\n\nNot written yet: the agent fills this in when the plan is made.\n",
         include_str!("kit/agents.md")
@@ -95,7 +107,7 @@ pub fn new_project(guides: &[&'static str]) -> Vec<File> {
     let mut all = vec![
         file(CONFIG, include_str!("kit/config.yml")),
         file(VERSION, concat!(env!("CARGO_PKG_VERSION"), "\n")),
-        file(IGNORE, include_str!("kit/gitignore")),
+        file(IGNORE, &gitignore(ignored)),
         file(GUIDE, &guide),
     ];
     all.extend(guides.iter().map(|path| file(path, &format!("{IMPORT}\n"))));
@@ -145,10 +157,15 @@ pub fn calls_devflow(text: &str, name: &str) -> bool {
 
 /// The text of a file that the project shares with devflow, with the part of devflow in it.
 /// `None` for a file that belongs to one of them alone; `Err` is the line of a broken marker.
-pub fn with_devflow(path: &str, text: &str, guides: &[&str]) -> Option<Result<String, usize>> {
+pub fn with_devflow(
+    path: &str,
+    text: &str,
+    guides: &[&str],
+    ignored: &[&str],
+) -> Option<Result<String, usize>> {
     match path {
         // The last matching rule wins, so the rules of the project come after ours.
-        IGNORE => Some(block::put(text, include_str!("kit/gitignore"), Place::Top)),
+        IGNORE => Some(block::put(text, &gitignore(ignored), Place::Top)),
         GUIDE => Some(block::put(
             text,
             include_str!("kit/agents.md"),
@@ -167,7 +184,7 @@ mod tests {
     #[test]
     fn a_new_project_gets_every_file_of_the_kit() {
         let guides = ["TOOL.md"];
-        let written = new_project(&guides);
+        let written = new_project(&guides, &[]);
         for file in files(&guides) {
             assert!(written.iter().any(|new| new.path == file), "{file}");
         }

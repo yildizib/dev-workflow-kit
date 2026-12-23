@@ -88,6 +88,9 @@ impl Adapter for Plain {
     fn guide_file(&self) -> Option<&'static str> {
         None
     }
+    fn ignored_files(&self) -> &'static [&'static str] {
+        &[".plain/local.json"]
+    }
     fn hooks_file(&self) -> &'static str {
         ".plain/hooks.txt"
     }
@@ -128,6 +131,7 @@ fn decide(
         pull_request_base: None,
         proof: &proven,
         protected,
+        hosts: &[],
     };
     let Some(request) = event.request else {
         return Ok(None);

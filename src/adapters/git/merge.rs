@@ -26,15 +26,15 @@ impl Repository {
         Ok(lines)
     }
 
-    /// A commit with the whole content of `of` that follows `parent`. No branch has it yet.
+    /// A commit with the whole content of `of` that follows `parent`. No branch has it yet. It is
+    /// the merge commit with one parent: a merge on this machine is made in one place.
     pub fn commit_content(
         &self,
         of: &str,
         parent: &str,
         message: &str,
     ) -> Result<String, GitError> {
-        let tree = self.content(of)?;
-        self.fed(&["commit-tree", &tree, "-p", parent], message.as_bytes())
+        self.merge_commit(of, &[parent], message)
     }
 
     /// A commit with the whole content of `of` and these parents, the first one being the branch

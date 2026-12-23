@@ -166,6 +166,10 @@ impl Adapter for Codex {
         None
     }
 
+    fn ignored_files(&self) -> &'static [&'static str] {
+        &[".codex/log/", ".codex/auth.json"]
+    }
+
     fn hooks_file(&self) -> &'static str {
         HOOKS_FILE
     }

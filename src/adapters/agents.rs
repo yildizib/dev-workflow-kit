@@ -66,8 +66,7 @@ pub fn is_marked() -> bool {
 /// suffix such as `[1m]`. The git hook finds it through the variable of the session of the tool.
 pub fn remember_model(repository: &Repository, who: &Who) -> Result<(), String> {
     let Who { session, model } = who;
-    let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
-    if session.len() > 128 || !session.chars().all(is_name) || session.starts_with('.') {
+    if !is_safe_session(session) {
         return Err("the session has no name that is safe to write".to_owned());
     }
     let model = model.split('[').next().unwrap_or(model).trim();
@@ -79,6 +78,41 @@ pub fn remember_model(repository: &Repository, who: &Who) -> Result<(), String> 
         .map_err(|error| error.to_string())?;
     let file = format!("devflow/agent/{session}");
     project_files::put(&folder, &file, &format!("{model}\n")).map_err(|error| error.to_string())
+}
+
+/// The model that the hook of the tool recorded for the session of the commit that is made, or
+/// `None` when no tool names a session, or nothing was recorded for it.
+pub fn recorded_model(repository: &Repository) -> Option<String> {
+    let session = all_adapters().iter().find_map(|adapter| {
+        let name = adapter.session_variable()?;
+        std::env::var(name).ok().filter(|value| !value.is_empty())
+    })?;
+    if !is_safe_session(&session) {
+        return None;
+    }
+    let folder = repository.common_folder().ok()?;
+    let text = std::fs::read_to_string(folder.join(format!("devflow/agent/{session}"))).ok()?;
+    let model = text.trim();
+    (!model.is_empty()).then(|| model.to_owned())
+}
+
+fn is_safe_session(session: &str) -> bool {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    session.len() <= 128 && session.chars().all(is_name) && !session.starts_with('.')
+}
+
+/// The files of one machine that every tool names, each once, in the order of the adapters.
+pub fn ignored_files() -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = Vec::new();
+    for file in all_adapters()
+        .iter()
+        .flat_map(|adapter| adapter.ignored_files())
+    {
+        if !all.contains(file) {
+            all.push(file);
+        }
+    }
+    all
 }
 
 /// The guide files of the tools that have one of their own, each once.
@@ -104,14 +138,35 @@ pub fn protected_files() -> Vec<Protected> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn e24_t02_c1_every_adapter_names_the_files_of_its_tool_and_the_kit_names_none() {
+        let kit = crate::core::kit::gitignore(&[]);
+        for adapter in super::all() {
+            assert!(!adapter.ignored_files().is_empty(), "{}", adapter.name());
+            for file in adapter.ignored_files() {
+                assert!(!kit.contains(file), "{file} stands in the kit");
+            }
+        }
+    }
+
+    #[test]
+    fn e24_t02_c2_the_block_of_the_adapters_is_the_one_that_the_kit_had() {
+        let block = crate::core::kit::gitignore(&super::ignored_files());
+        let section = "# Agent tools: the files of one machine\n.claude/settings.local.json\n.claude/worktrees/\nCLAUDE.local.md\n.codex/log/\n.codex/auth.json\n.opencode/node_modules/\n.opencode/*.lock\n\n# Node.js\n";
+        assert!(block.contains(section), "{block}");
+        assert!(block.starts_with("# devflow:start"), "{block}");
+        assert!(block.trim_end().ends_with("# devflow:end"), "{block}");
+        assert_eq!(block.matches("# Agent tools").count(), 1);
+    }
+
+    #[test]
     fn e16_t05_c4_the_guides_of_a_new_project_come_from_the_registry() {
         let guides = super::guide_files();
         assert_eq!(guides, ["CLAUDE.md"]);
-        let written = crate::core::kit::new_project(&guides);
+        let written = crate::core::kit::new_project(&guides, &[]);
         let paths: Vec<&str> = written.iter().map(|file| file.path).collect();
         assert!(paths.contains(&"CLAUDE.md"), "{paths:?}");
         // With no tool in the registry, no guide of a tool is written.
-        let none = crate::core::kit::new_project(&[]);
+        let none = crate::core::kit::new_project(&[], &[]);
         assert!(none.iter().all(|file| file.path != "CLAUDE.md"));
     }
 

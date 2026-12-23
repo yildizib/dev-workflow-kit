@@ -4,12 +4,15 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::adapters::git::Repository;
-use crate::adapters::{agent, github, project_files, terminal};
+use crate::adapters::{agent, project_files, terminal};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, proved_and_reviewed, ready};
-use crate::cli::release::{Publication, Standing, connection, full_qa, publish, standing};
+use crate::cli::release::{
+    Built, Publication, Standing, ask_where_built, connection, full_qa, publish, standing,
+};
 use crate::cli::task::OnEpic;
+use crate::core::forge::{PullRequest, State};
 use crate::core::kit::PLAN;
 use crate::core::release::{self, Part};
 use crate::formats::epic as epic_file;
@@ -65,7 +68,14 @@ pub fn ship(
                 .to_owned(),
         ));
     }
-    let tags = repository.tags()?;
+    // A ship that stopped after the tag was set goes on with the same version: the tag of it
+    // is not the last tag that counts.
+    let own_tag = release::tag(version);
+    let tags: Vec<String> = repository
+        .tags()?
+        .into_iter()
+        .filter(|tag| *tag != own_tag)
+        .collect();
     match release::next_patch(&tags) {
         Some(next) if next == version => {}
         Some(next) => {
@@ -86,7 +96,7 @@ pub fn ship(
     if let Err(reason) = proved_and_reviewed(&repository, &on, &code, "devflow fix verify")? {
         return Ok(Err(reason));
     }
-    let (config, remote) = match connection(&repository)? {
+    let (config, remote, forge) = match connection(&repository)? {
         Ok(found) => found,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -96,19 +106,7 @@ pub fn ship(
             "the plan has no release {version}; `devflow fix start` adds it."
         )));
     };
-    let about = project_files::text(
-        &repository.root,
-        &format!("{}/epic.md", project_files::epic_folder(&on.epic)),
-    )?
-    .unwrap_or_default();
-    let part = Part {
-        title: format!("{} {}", on.epic.id, on.epic.name),
-        goal: on.epic.goal.clone(),
-        criteria: epic_file::criteria(&about)
-            .into_iter()
-            .map(|line| line.trim_start_matches("- ").to_owned())
-            .collect(),
-    };
+    let part = epic_part(&repository, &on)?;
     let notes = release::notes(found, &[part]);
     let file = release::notes_file(version);
     if project_files::text(&repository.root, &file)?.as_deref() != Some(&notes) {
@@ -120,12 +118,17 @@ pub fn ship(
         return Ok(Err("there is no commit yet.".to_owned()));
     };
     writeln!(out, "The full QA of the hotfix:")?;
-    if full_qa(&repository, version, out)? != Ok(Exit::Passed) {
-        return Ok(Err(
-            "the full QA is not green. The failures are above; correct them and run \
-             `devflow fix ship` again."
-                .to_owned(),
-        ));
+    match full_qa(&repository, version, out)? {
+        Ok(Exit::Passed) => {}
+        // The QA could not start, for example because the version is not the one that is shipped.
+        Err(reason) => return Ok(Err(reason)),
+        Ok(_) => {
+            return Ok(Err(
+                "the full QA is not green. The failures are above; correct them and run \
+                 `devflow fix ship` again."
+                    .to_owned(),
+            ));
+        }
     }
     let code = repository.fingerprint(&commit)?.to_string();
     if standing(&repository, version, &code)? != Standing::Green {
@@ -142,7 +145,11 @@ pub fn ship(
             "hotfix {version} was not shipped: the answer was not yes."
         )));
     }
-    if let Some(description) = &config.package {
+    let built = match config.package.is_some() {
+        true => ask_where_built(forge)?,
+        false => Built::Here,
+    };
+    if let (Some(description), Built::Here) = (&config.package, built) {
         writeln!(
             out,
             "The packages are tried first, before anything is pushed"
@@ -151,8 +158,9 @@ pub fn ship(
             crate::cli::release::preflight(&repository, version, &commit, description, out)?
         {
             return Ok(Err(format!(
-                "the hotfix is not shipped: {reason}. Nothing was done on GitHub, in the remote \
-                 or in the tags."
+                "the hotfix is not shipped: {reason}. Nothing was done on {}, in the remote \
+                 or in the tags.",
+                forge.shown_name()
             )));
         }
     }
@@ -164,6 +172,8 @@ pub fn ship(
         title: "Hotfix",
         merge_message: format!("{}: Merge the hotfix into {MAIN}", on.epic.id),
         again: "`devflow fix ship`",
+        built,
+        forge,
     };
     let (merge, files) = match publish(dir, out, &repository, &config, &remote, &publication)? {
         Ok(done) => done,
@@ -219,7 +229,7 @@ fn ship_release_fix(
             on.epic.id
         )));
     };
-    let (_, remote) = match connection(repository)? {
+    let (_, remote, forge) = match connection(repository)? {
         Ok(found) => found,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -252,7 +262,7 @@ fn ship_release_fix(
     }
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
-            true => "Nothing was done on GitHub.".to_owned(),
+            true => format!("Nothing was done on {}.", forge.shown_name()),
             false => format!("Done: {}.", done.join(", ")),
         };
         Ok(Err(format!(
@@ -260,13 +270,15 @@ fn ship_release_fix(
              what is done is not repeated."
         )))
     };
+    // The notes of the release name the fix, in a commit that the squash brings along.
+    let commit = add_to_notes(repository, on, &version, commit)?;
     let mut done: Vec<String> = Vec::new();
     if let Err(error) = repository.push_branch(&remote, &branch) {
         return stop(&done, error.to_string());
     }
     done.push(format!("{branch} is pushed"));
-    let existing = match github::pull_request_into(root, &branch, &target) {
-        Ok(found) => found.filter(|found| found.state != github::State::Closed),
+    let existing = match forge.find_pull_request(root, &branch, Some(&target)) {
+        Ok(found) => found.filter(|found| found.state != State::Closed),
         Err(reason) => {
             return stop(
                 &done,
@@ -279,7 +291,7 @@ fn ship_release_fix(
         None => {
             let title = format!("{}: Fix {version}", on.epic.id);
             let body = "The fix was verified and reviewed, and the developer said yes.";
-            match github::create_pull_request(root, &target, &branch, &title, body) {
+            match forge.create_pull_request(root, &target, &branch, &title, body) {
                 Ok(number) => {
                     done.push(format!("pull request #{number} is opened"));
                     number
@@ -294,11 +306,11 @@ fn ship_release_fix(
         }
     };
     let merged = match existing {
-        Some(github::PullRequest {
-            state: github::State::Merged,
+        Some(PullRequest {
+            state: State::Merged,
             ..
         }) => Ok(()),
-        _ => github::squash_pull_request(
+        _ => forge.squash_pull_request(
             root,
             number,
             &commit,
@@ -334,6 +346,7 @@ fn ship_release_fix(
     let mut report = cleanup(
         repository,
         &on.epic,
+        forge,
         &branch,
         Some(&remote),
         &merge,
@@ -388,4 +401,44 @@ fn set_completed(
         Ok(()) => format!("The epic is completed in {target}.\n"),
         Err(error) => format!("The epic is completed in {target}, but not pushed ({error}).\n"),
     })
+}
+
+/// What the fix epic brings to the notes of a release: its goal and its epic criteria.
+fn epic_part(repository: &Repository, on: &OnEpic) -> Result<Part, DocumentError> {
+    let about = project_files::text(
+        &repository.root,
+        &format!("{}/epic.md", project_files::epic_folder(&on.epic)),
+    )?
+    .unwrap_or_default();
+    Ok(Part {
+        title: format!("{} {}", on.epic.id, on.epic.name),
+        goal: on.epic.goal.clone(),
+        criteria: epic_file::criteria(&about)
+            .into_iter()
+            .map(|line| line.trim_start_matches("- ").to_owned())
+            .collect(),
+    })
+}
+
+/// Adds the release fix to the notes of its release, as one commit of devflow on the fix branch,
+/// so the squash brings it into the release. Returns the commit of the branch afterwards. A
+/// release without a notes file is left as it is.
+fn add_to_notes(
+    repository: &Repository,
+    on: &OnEpic,
+    version: &str,
+    commit: String,
+) -> Result<String, DocumentError> {
+    let file = release::notes_file(version);
+    let Some(notes) = project_files::text(&repository.root, &file)? else {
+        return Ok(commit);
+    };
+    let new = release::with_part(&notes, &epic_part(repository, on)?);
+    if new == notes {
+        return Ok(commit);
+    }
+    project_files::put(&repository.root, &file, &new)?;
+    let message = format!("{}: Add the fix to the release notes", on.epic.id);
+    repository.commit_as_devflow(&[&file], &message)?;
+    Ok(repository.commit_of("HEAD")?.unwrap_or(commit))
 }

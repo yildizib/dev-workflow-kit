@@ -3,15 +3,6 @@
 docs/session.md
 docs/logs/
 
-# Agent tools: the files of one machine
-.claude/settings.local.json
-.claude/worktrees/
-CLAUDE.local.md
-.codex/log/
-.codex/auth.json
-.opencode/node_modules/
-.opencode/*.lock
-
 # Node.js
 node_modules/
 .npm/
