@@ -21,7 +21,7 @@ Out of scope: finding why a run of E22 took the offline path once, when `gh` ans
 Documents: none
 
 ## T02 wait-for-a-run
-status: verified | issue: github#365 | branch: feature/E23-T02-wait-for-a-run | pr: | depends: T01
+status: completed | issue: github#365 | branch: feature/E23-T02-wait-for-a-run | pr: #366 (4745a79) | depends: T01
 Goal: The contract of a code host can start the run that builds a release, wait for it, and list what the release holds.
 - [x] E23-T02-C1: The contract has the operations start a run for a tag, wait for it (success, failure, or no run found within the time) and list the files of the release of a tag, and a host that fills only the issues does not have to fill them.
 - [x] E23-T02-C2: The GitHub adapter does them with `gh workflow run`, `gh run list`, `gh run watch` and `gh release view`, which tests show with a stand-in `gh`: success, a failed run, no run and a release without files.
