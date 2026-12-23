@@ -13,11 +13,11 @@ that no test can prove E10-T01-C3 [manual]: ...
 -->
 
 ## T01 update
-status: in_progress | issue: github#306 | branch: feature/E10-T01-update | pr: | depends: none
+status: verified | issue: github#306 | branch: feature/E10-T01-update | pr: | depends: none
 Goal: The installed devflow is brought to the newest release, or stays as it was.
-- [ ] E10-T01-C1: `devflow update` finds the newest release, fetches the package of this platform and its checksum, checks it, and replaces the program of the devflow home with it; it then says the old and the new version. It needs no project and changes none.
-- [ ] E10-T01-C2: It says the program is the newest already, and changes nothing, when the release is not newer than the running version.
-- [ ] E10-T01-C3: A checksum that does not match, a missing package, a release that cannot be found and a program that does not run from a devflow home each stop it with a message that names the cause, and the installed program stays as it was.
+- [x] E10-T01-C1: `devflow update` finds the newest release, fetches the package of this platform and its checksum, checks it, and replaces the program of the devflow home with it; it then says the old and the new version. It needs no project and changes none.
+- [x] E10-T01-C2: It says the program is the newest already, and changes nothing, when the release is not newer than the running version.
+- [x] E10-T01-C3: A checksum that does not match, a missing package, a release that cannot be found and a program that does not run from a devflow home each stop it with a message that names the cause, and the installed program stays as it was.
 Out of scope: the skill, a check of a signature, a schedule that updates by itself
 Documents: docs/commands.md (a part `update`)
 
