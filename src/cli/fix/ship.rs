@@ -109,12 +109,17 @@ pub fn ship(
         return Ok(Err("there is no commit yet.".to_owned()));
     };
     writeln!(out, "The full QA of the hotfix:")?;
-    if full_qa(&repository, version, out)? != Ok(Exit::Passed) {
-        return Ok(Err(
-            "the full QA is not green. The failures are above; correct them and run \
-             `devflow fix ship` again."
-                .to_owned(),
-        ));
+    match full_qa(&repository, version, out)? {
+        Ok(Exit::Passed) => {}
+        // The QA could not start, for example because the version is not the one that is shipped.
+        Err(reason) => return Ok(Err(reason)),
+        Ok(_) => {
+            return Ok(Err(
+                "the full QA is not green. The failures are above; correct them and run \
+                 `devflow fix ship` again."
+                    .to_owned(),
+            ));
+        }
     }
     let code = repository.fingerprint(&commit)?.to_string();
     if standing(&repository, version, &code)? != Standing::Green {

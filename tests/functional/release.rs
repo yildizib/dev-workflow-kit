@@ -841,3 +841,50 @@ fn e21_t01_c2_a_version_command_that_fails_names_itself() -> io::Result<()> {
     assert!(text.contains("broken"), "{text}");
     Ok(())
 }
+
+/// The project reports what `docs/version.txt` holds, which no fingerprint counts as code.
+const READS_VERSION: &str = "\nversion: cat docs/version.txt\n";
+
+fn write_version(dir: &TempDir, version: &str) -> io::Result<()> {
+    fs::write(dir.path().join("docs/version.txt"), format!("{version}\n"))?;
+    dir.commit_all()
+}
+
+#[test]
+fn e23_t04_c1_ship_refuses_a_wrong_version_before_the_host() -> io::Result<()> {
+    let dir = shippable("ship-version", &[], READS_VERSION)?;
+    write_version(&dir, "1.0.0")?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+
+    // The version changes after the QA; the code, which the proof is bound to, does not.
+    write_version(&dir, "0.9.0")?;
+    let (code, text) = ship(&dir, "yes\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("reports version 0.9.0"), "{text}");
+    assert!(!text.contains("Ship release 1.0.0?"), "{text}");
+    assert!(!calls(&dir).contains("pr|create"), "{}", calls(&dir));
+
+    Ok(())
+}
+
+#[test]
+fn e23_t04_c3_ship_with_the_right_version_asks_the_developer_and_an_agent_cannot_answer()
+-> io::Result<()> {
+    let dir = shippable("ship-question", &[], READS_VERSION)?;
+    write_version(&dir, "1.0.0")?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "no\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("Ship release 1.0.0?"), "{text}");
+    assert!(text.contains("the answer was not yes"), "{text}");
+    assert!(!calls(&dir).contains("pr|create"), "{}", calls(&dir));
+
+    // An agent has no terminal to answer in, and is stopped before the question.
+    let (code, text) = release(&dir, &["ship"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("only the developer ships"), "{text}");
+    assert!(!text.contains("Ship release 1.0.0?"), "{text}");
+    Ok(())
+}
