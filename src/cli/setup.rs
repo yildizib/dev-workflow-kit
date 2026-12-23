@@ -97,6 +97,22 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
         }
     }
 
+    writeln!(out, "\nShipped files")?;
+    match &config.package {
+        Some(package) => {
+            let gaps: Vec<String> = package
+                .missing()
+                .iter()
+                .map(|gap| format!("not described: {gap}"))
+                .collect();
+            in_order &= report(out, "package", &gaps)?;
+        }
+        None => {
+            start(out, "package")?;
+            writeln!(out, "not set: no compiled files are shipped")?;
+        }
+    }
+
     writeln!(out, "\nCommands of {CONFIG}")?;
     let mut without_command = false;
     if let Some(command) = &config.setup {

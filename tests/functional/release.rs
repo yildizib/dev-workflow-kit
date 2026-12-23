@@ -1,0 +1,688 @@
+//! `devflow release check` and `devflow release start`.
+
+use std::fs;
+use std::io;
+use std::process::Output;
+
+use crate::epic_start::project;
+use crate::hook_branches::{git, project_with};
+use crate::repository::TempDir;
+use crate::task_pull_request::{GH, calls, remote};
+
+const READY: &str = "\
+# Plan
+Status: accepted (2026-12-21)
+## Release 0.1.0: first
+Must have:
+- a card can be saved
+### E01 skeleton
+status: completed | depends: none
+Goal: It starts.
+Out of scope: the rest
+## Release 0.2.0: second
+Must have:
+- a card can be paid
+### E02 payment
+status: completed | depends: E01
+Goal: It pays.
+Out of scope: refunds
+";
+
+fn said(output: &Output) -> (Option<i32>, String) {
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&text).into_owned(),
+    )
+}
+
+fn release(dir: &TempDir, words: &[&str]) -> io::Result<(Option<i32>, String)> {
+    let args = [&["release"], words].concat();
+    Ok(said(&dir.devflow_with_name(dir.path(), &args)?))
+}
+
+const EPIC: &str = "# E02 payment\n\n## Epic criteria\n\n- A card is paid.\n- A card is refused when it is not valid.\n\n## Decisions\n";
+
+fn tagged(name: &str, plan: &str) -> io::Result<TempDir> {
+    let dir = project(name, plan)?;
+    fs::create_dir_all(dir.path().join("docs/plan/E02-payment"))?;
+    fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), EPIC)?;
+    dir.commit_all()?;
+    dir.git(&["tag", "v0.1.0"])?;
+    Ok(dir)
+}
+
+#[test]
+fn e09_t01_c1_check_names_the_epics_that_are_not_closed_and_prints_the_must_have_list() {
+    let plan = READY.replace(
+        "status: completed | depends: E01",
+        "status: planned | depends: E01",
+    );
+    let dir = tagged("release-check-open", &plan).unwrap();
+    let (code, text) = release(&dir, &["check"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("Release 0.2.0"), "{text}");
+    assert!(text.contains("Not ready: E02 payment (planned)"), "{text}");
+    assert!(text.contains("- a card can be paid"), "{text}");
+}
+
+#[test]
+fn e09_t01_c1_check_passes_when_every_epic_is_closed_and_a_version_can_be_named() {
+    let dir = tagged("release-check-ready", READY).unwrap();
+    let (code, text) = release(&dir, &["check"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Every epic is completed"), "{text}");
+    // The first release of the plan has its tag already.
+    let (code, text) = release(&dir, &["check", "0.1.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = release(&dir, &["check", "9.9.9"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("has no release 9.9.9"), "{text}");
+}
+
+#[test]
+fn e09_t01_c1_a_release_with_an_empty_must_have_list_is_refused() {
+    let plan = READY.replace("- a card can be paid\n", "");
+    let dir = tagged("release-check-empty", &plan).unwrap();
+    let (code, text) = release(&dir, &["check"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("must-have list is empty"), "{text}");
+}
+
+#[test]
+fn e09_t01_c2_start_cuts_the_release_branch_from_develop() {
+    let dir = tagged("release-start", READY).unwrap();
+    let develop = dir.git_answer(&["rev-parse", "develop"]).unwrap();
+    let (code, text) = release(&dir, &["start", "0.2.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        dir.git_answer(&["branch", "--show-current"]).unwrap(),
+        "release/0.2.0"
+    );
+    // One commit on top of develop: the notes.
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD~1"]).unwrap(), develop);
+    assert!(text.contains("docs/releases/0.2.0.md"), "{text}");
+    // The branch exists already.
+    dir.git(&["checkout", "--quiet", "develop"]).unwrap();
+    let (code, text) = release(&dir, &["start", "0.2.0"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("exists already"), "{text}");
+}
+
+#[test]
+fn e09_t01_c2_start_refuses_a_bad_version_and_a_release_that_is_not_ready() {
+    let dir = tagged("release-start-refused", READY).unwrap();
+    for (version, why) in [
+        ("0.1.0", "not higher than the last release"),
+        ("0.0.9", "not higher than the last release"),
+        ("1.2", "not a version"),
+        ("v1.2.0", "not a version"),
+        ("3.0.0", "has no release 3.0.0"),
+    ] {
+        let (code, text) = release(&dir, &["start", version]).unwrap();
+        assert_ne!(code, Some(0), "{version}: {text}");
+        assert!(text.contains(why), "{version}: {text}");
+    }
+    let plan = READY.replace(
+        "status: completed | depends: E01",
+        "status: in_progress | depends: E01",
+    );
+    let dir = tagged("release-start-notready", &plan).unwrap();
+    let (code, text) = release(&dir, &["start", "0.2.0"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("the release is not ready"), "{text}");
+    let branches = dir.git_answer(&["branch", "--list", "release/*"]).unwrap();
+    assert!(branches.is_empty(), "{branches}");
+}
+
+#[test]
+fn e09_t02_c1_start_commits_the_notes_made_from_the_closed_epics() {
+    let dir = tagged("release-notes", READY).unwrap();
+    let (code, text) = release(&dir, &["start", "0.2.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let notes = fs::read_to_string(dir.path().join("docs/releases/0.2.0.md")).unwrap();
+    assert!(notes.starts_with("# Release 0.2.0: second\n"), "{notes}");
+    assert!(notes.contains("## E02 payment\n\nIt pays.\n"), "{notes}");
+    assert!(
+        notes.contains("- A card is paid.\n- A card is refused when it is not valid.\n"),
+        "{notes}"
+    );
+    assert!(
+        !notes.contains("E01"),
+        "an epic of another release is in the notes: {notes}"
+    );
+    let message = dir.git_answer(&["log", "-1", "--format=%s"]).unwrap();
+    assert_eq!(message, "Release 0.2.0: Write the release notes");
+    assert!(dir.git_answer(&["status", "--short"]).unwrap().is_empty());
+}
+
+#[test]
+fn e09_t02_c2_a_release_branch_refuses_a_commit_that_devflow_did_not_write() {
+    use crate::hook_branches::{assert_stopped, git, project};
+    let dir = project("release-hook").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "release/1.0.0"])
+        .unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    fs::write(dir.path().join("code.txt"), "x").unwrap();
+    dir.git(&["add", "code.txt"]).unwrap();
+    let output = git(&dir, &["commit", "--quiet", "--message=change"]).unwrap();
+    assert_stopped(&dir, &output, "takes no commit of your own", &head).unwrap();
+}
+
+const CHECKS: [&str; 12] = [
+    "format",
+    "lint",
+    "unused_imports",
+    "compile",
+    "build",
+    "tests",
+    "architecture",
+    "functional",
+    "screen",
+    "end_to_end",
+    "coverage",
+    "dependency_scan",
+];
+
+/// In two parts, so that this file holds no secret itself.
+const TOKEN: [&str; 2] = ["ghp_k2Jd8sLq0Zx7Vb4N", "m1Rt6Yw3Pc9Ha5Ge2TfU"];
+
+/// A project on a release branch, in which every check has this command, except the ones named.
+fn on_release(name: &str, command: &str, except: &[(&str, &str)]) -> io::Result<TempDir> {
+    let dir = project_with(name, ["true"; 4])?;
+    let config = dir.path().join(".devflow/config.yml");
+    let mut text = fs::read_to_string(&config)?;
+    for check in CHECKS {
+        let command = except
+            .iter()
+            .find(|(name, _)| *name == check)
+            .map_or(command, |(_, command)| *command);
+        let old = format!("\n  {check}: true\n");
+        let old = if text.contains(&old) {
+            old
+        } else {
+            format!("\n  {check}:\n")
+        };
+        text = text.replace(&old, &format!("\n  {check}: {command}\n"));
+    }
+    fs::write(config, text)?;
+    dir.commit_all()?;
+    dir.git(&["checkout", "--quiet", "-b", "release/1.0.0"])?;
+    Ok(dir)
+}
+
+fn proof(dir: &TempDir) -> String {
+    fs::read_to_string(dir.path().join(".git/devflow/release/1.0.0.md")).unwrap_or_default()
+}
+
+#[test]
+fn e09_t03_c1_verify_runs_every_check_on_the_release_branch_and_writes_a_proof_for_its_code() {
+    let dir = on_release("release-verify", "true", &[]).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Release 1.0.0 is verified"), "{text}");
+    let proof = proof(&dir);
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    assert!(proof.contains("Fingerprint: "), "{proof}");
+    assert!(proof.contains("Result: verified"), "{proof}");
+    for check in CHECKS {
+        assert!(
+            proof.contains(&format!("- {check}: passed")),
+            "{check}: {proof}"
+        );
+    }
+    assert!(dir.git_answer(&["rev-parse", "HEAD"]).unwrap() == head);
+    // The proof is no commit of the release branch.
+    assert!(dir.git_answer(&["status", "--short"]).unwrap().is_empty());
+}
+
+#[test]
+fn e09_t03_c1_verify_is_for_a_release_branch_and_for_committed_code() {
+    let dir = on_release("release-verify-place", "true", &[]).unwrap();
+    dir.git(&["checkout", "--quiet", "develop"]).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("not a release branch"), "{text}");
+    dir.git(&["checkout", "--quiet", "release/1.0.0"]).unwrap();
+    fs::write(dir.path().join("code.rs"), "fn main() {}\n").unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("changes that are not committed"), "{text}");
+}
+
+#[test]
+fn e09_t03_c2_the_secret_scan_reads_the_whole_history_also_a_secret_taken_out_later() {
+    let dir = on_release("release-verify-secret", "true", &[]).unwrap();
+    fs::write(
+        dir.path().join("old.txt"),
+        format!("key {}\n", TOKEN.concat()),
+    )
+    .unwrap();
+    dir.git(&["add", "old.txt"]).unwrap();
+    let hooks = "core.hooksPath=/dev/null";
+    git(&dir, &["-c", hooks, "commit", "--quiet", "--message=old"]).unwrap();
+    dir.git(&["rm", "--quiet", "old.txt"]).unwrap();
+    git(&dir, &["-c", hooks, "commit", "--quiet", "--message=gone"]).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("old.txt"), "{text}");
+    assert!(!text.contains("k2Jd"), "{text}");
+    assert!(proof(&dir).contains("history secret scan: found secrets"));
+}
+
+#[test]
+fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green() {
+    let dir = on_release(
+        "release-verify-red",
+        "true",
+        &[("lint", "false"), ("tests", "false")],
+    )
+    .unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("is not verified"), "{text}");
+    let proof = proof(&dir);
+    assert!(proof.contains("- lint: failed"), "{proof}");
+    assert!(proof.contains("- tests: failed"), "{proof}");
+    assert!(proof.contains("Result: not verified"), "{proof}");
+    assert!(!proof.contains("Result: verified"), "{proof}");
+}
+
+const PACKAGE: &str = "\npackage:\n  name: tool\n  files: out/tool\n  macos_arm64: mkdir -p out && echo mac > out/tool\n  linux_x64: mkdir -p out && echo linux > out/tool\n";
+
+fn with_package(name: &str, package: &str) -> io::Result<TempDir> {
+    let dir = project_with(name, ["true"; 4])?;
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    fs::write(&config, format!("{text}{package}"))?;
+    fs::create_dir_all(dir.path().join("src"))?;
+    fs::write(dir.path().join("src/code.rs"), "fn main() {}\n")?;
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+fn setup_check(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    Ok(said(
+        &dir.devflow_with_name(dir.path(), &["setup", "check"])?,
+    ))
+}
+
+#[test]
+fn e09_t04_c1_setup_check_reports_a_package_description_that_is_missing_or_not_understood() {
+    let dir = with_package("package-setup", PACKAGE).unwrap();
+    let (_, text) = setup_check(&dir).unwrap();
+    assert!(
+        text.contains("package") && !text.contains("not described"),
+        "{text}"
+    );
+
+    let dir = with_package("package-gaps", "\npackage:\n  name: tool\n").unwrap();
+    let (code, text) = setup_check(&dir).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("not described: files"), "{text}");
+    assert!(text.contains("not described: a target"), "{text}");
+
+    let dir = with_package("package-wrong", "\npackage:\n  windows: make\n").unwrap();
+    let (code, text) = setup_check(&dir).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("unknown key 'windows'"), "{text}");
+}
+
+#[test]
+fn e09_t04_c2_a_package_is_built_from_the_tag_with_only_the_compiled_files_and_a_checksum() {
+    let dir = with_package("package-build", PACKAGE).unwrap();
+    let (code, text) = release(&dir, &["package", "1.0.0"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("no tag v1.0.0"), "{text}");
+
+    dir.git(&["tag", "v1.0.0"]).unwrap();
+    // What is not committed is not in the package.
+    fs::write(dir.path().join("src/late.rs"), "late\n").unwrap();
+    let (code, text) = release(&dir, &["package", "1.0.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    for target in ["macos_arm64", "linux_x64"] {
+        let name = format!("tool-1.0.0-{target}.tar.gz");
+        assert!(made.join(&name).is_file(), "{text}");
+        let sum = fs::read_to_string(made.join(format!("{name}.sha256"))).unwrap();
+        assert!(sum.trim_end().ends_with(&format!("  {name}")), "{sum}");
+        assert_eq!(sum.split_whitespace().next().unwrap().len(), 64, "{sum}");
+        let listing = dir
+            .command("tar", dir.path())
+            .args(["-tzf"])
+            .arg(made.join(&name))
+            .output()
+            .unwrap();
+        let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
+        assert_eq!(listing.trim(), "out/tool", "{listing}");
+    }
+    assert!(
+        dir.git_answer(&["status", "--short"])
+            .unwrap()
+            .replace("?? src/late.rs", "")
+            .trim()
+            .is_empty()
+    );
+}
+
+#[test]
+fn e09_t04_c2_a_build_that_fails_or_leaves_no_file_is_no_package() {
+    let broken = PACKAGE.replace("echo mac > out/tool", "false");
+    let dir = with_package("package-failed", &broken).unwrap();
+    dir.git(&["tag", "v1.0.0"]).unwrap();
+    let (code, text) = release(&dir, &["package", "1.0.0"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("build failed"), "{text}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    assert!(!made.join("tool-1.0.0-macos_arm64.tar.gz").exists());
+}
+
+/// A release branch that is verified, with a remote, the stand-in `gh` and its notes.
+fn shippable(name: &str, except: &[(&str, &str)], extra: &str) -> io::Result<TempDir> {
+    let dir = on_release(name, "true", except)?;
+    // Its merge makes a merge commit, and its pull requests are told apart by their base.
+    let gh = GH
+        .replace("-p \"$parent\" -F -", "-p \"$parent\" -p \"$sha\" -F -")
+        .replace("shift 2; head=\n", "shift 2; head=; base=\n")
+        .replace(
+            "[ \"$1\" = --head ] && { head=$2; shift; }; shift; done",
+            "[ \"$1\" = --head ] && { head=$2; shift; }; [ \"$1\" = --base ] && { base=$2; shift; }; shift; done",
+        )
+        .replace("pr-$(key \"$head\")\"", "pr-$(key \"$head\")-$base\"");
+    dir.script("bin/gh", &gh)?;
+    let address = dir.path().join("remote.git").display().to_string();
+    dir.git(&["init", "--quiet", "--bare", &address])?;
+    dir.git(&["remote", "add", "origin", &address])?;
+    dir.git(&["push", "--quiet", "origin", "main", "develop"])?;
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    let text = text.replace("\ntrackers:\n", "\ntrackers: github\n");
+    fs::write(&config, format!("{text}{extra}"))?;
+    let ignore = dir.path().join(".gitignore");
+    let text = fs::read_to_string(&ignore).unwrap_or_default();
+    fs::write(&ignore, format!("{text}/bin/\n/remote.git/\n"))?;
+    fs::create_dir_all(dir.path().join("docs/releases"))?;
+    fs::write(
+        dir.path().join("docs/releases/1.0.0.md"),
+        "# Release 1.0.0: first\n",
+    )?;
+    dir.git(&["add", "-A"])?;
+    let hooks = "core.hooksPath=/dev/null";
+    git(&dir, &["-c", hooks, "commit", "--quiet", "--message=notes"])?;
+    Ok(dir)
+}
+
+fn ship(dir: &TempDir, typed: &str) -> io::Result<(Option<i32>, String)> {
+    let bin = dir.path().join("bin");
+    let env = [
+        ("PATH", format!("{}:/usr/bin:/bin", bin.display())),
+        (
+            "GH_LOG",
+            dir.path().join(".git/gh.log").display().to_string(),
+        ),
+        (
+            "GH_STATE",
+            dir.path().join(".git/gh-state").display().to_string(),
+        ),
+        (
+            "GH_REMOTE",
+            dir.path().join("remote.git").display().to_string(),
+        ),
+        ("GH_MODE", "up".to_owned()),
+    ];
+    Ok(said(&dir.devflow_in_terminal_with(
+        &["release", "ship"],
+        typed,
+        &env,
+    )?))
+}
+
+#[test]
+fn e09_t05_c1_ship_needs_a_green_qa_for_this_code_and_the_yes_of_the_developer() {
+    let dir = shippable("ship-gate", &[], "").unwrap();
+    let (code, text) = ship(&dir, "yes\n").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("there is no full QA"), "{text}");
+
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    // An agent, or a command with no terminal, is refused.
+    let (code, text) = release(&dir, &["ship"]).unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("only the developer ships"), "{text}");
+
+    // Other code than the one that was checked.
+    fs::write(dir.path().join("late.txt"), "late\n").unwrap();
+    dir.git(&["add", "-A"]).unwrap();
+    git(
+        &dir,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "--quiet",
+            "--message=late",
+        ],
+    )
+    .unwrap();
+    let (code, text) = ship(&dir, "yes\n").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("for other code"), "{text}");
+
+    assert_eq!(release(&dir, &["verify"]).unwrap().0, Some(0));
+    let (code, text) = ship(&dir, "no\n").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("the answer was not yes"), "{text}");
+    assert!(!calls(&dir).contains("pr|create"), "{}", calls(&dir));
+}
+
+#[test]
+fn e09_t05_c1_a_red_qa_does_not_ship() {
+    let dir = shippable("ship-red", &[("lint", "false")], "").unwrap();
+    assert_eq!(release(&dir, &["verify"]).unwrap().0, Some(1));
+    let (code, text) = ship(&dir, "yes\n").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("is not green"), "{text}");
+    assert!(!calls(&dir).contains("pr|create"));
+}
+
+#[test]
+fn e09_t05_c2_ship_merges_by_pull_request_tags_the_merge_and_publishes_with_the_packages() {
+    let dir = shippable("ship-all", &[], PACKAGE).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert!(
+        log.contains("pr|create|--base|main|--head|release/1.0.0|--title|Release 1.0.0|"),
+        "{log}"
+    );
+    assert!(
+        log.contains("pr|merge|1|--merge|--match-head-commit|"),
+        "{log}"
+    );
+    assert!(log.contains("release|create|v1.0.0|--verify-tag|"), "{log}");
+    assert!(log.contains("tool-1.0.0-macos_arm64.tar.gz"), "{log}");
+    assert!(log.contains("tool-1.0.0-linux_x64.tar.gz.sha256"), "{log}");
+    let merge = remote(&dir, &["rev-parse", "refs/heads/main"]).unwrap();
+    assert_eq!(
+        remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"]).unwrap(),
+        merge
+    );
+    let parents = remote(&dir, &["log", "-1", "--format=%P", &merge]).unwrap();
+    assert_eq!(parents.split_whitespace().count(), 2, "{parents}");
+    assert_eq!(dir.git_answer(&["rev-parse", "main"]).unwrap(), merge);
+    // The release branch stays until `release finish`.
+    assert!(
+        dir.git_answer(&["branch", "--list", "release/1.0.0"])
+            .unwrap()
+            .contains("release/1.0.0")
+    );
+}
+
+fn finish(dir: &TempDir, mode: &str) -> io::Result<(Option<i32>, String)> {
+    crate::task_pull_request::devflow(dir, mode, &["release", "finish"])
+}
+
+/// A release that is shipped, on its branch.
+fn shipped(name: &str) -> io::Result<TempDir> {
+    let dir = shippable(name, &[], "")?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(dir)
+}
+
+fn branches(dir: &TempDir) -> io::Result<String> {
+    dir.git_answer(&["for-each-ref", "--format=%(refname:short)", "refs/heads"])
+}
+
+#[test]
+fn e09_t06_c1_finish_merges_the_release_into_develop_after_the_checks_ran_on_the_result() {
+    let dir = shippable("finish-unshipped", &[], "").unwrap();
+    let (code, text) = finish(&dir, "up").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("is not shipped"), "{text}");
+
+    let dir = shipped("finish-merge").unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    let (code, text) = finish(&dir, "up").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("The checks of a task run on the result of the merge"),
+        "{text}"
+    );
+    let log = calls(&dir);
+    assert!(
+        log.contains("pr|create|--base|develop|--head|release/1.0.0|"),
+        "{log}"
+    );
+    assert!(
+        log.contains("pr|merge|2|--merge|--match-head-commit|"),
+        "{log}"
+    );
+    let develop = remote(&dir, &["rev-parse", "refs/heads/develop"]).unwrap();
+    let parents = remote(&dir, &["log", "-1", "--format=%P", &develop]).unwrap();
+    assert_eq!(parents.split_whitespace().count(), 2, "{parents}");
+    assert!(parents.contains(&head), "{parents}");
+    assert_eq!(dir.git_answer(&["rev-parse", "develop"]).unwrap(), develop);
+}
+
+#[test]
+fn e09_t06_c1_a_merge_that_fails_its_checks_opens_no_pull_request() {
+    let dir = shipped("finish-red").unwrap();
+    // The checkout takes the ignored script away, so it is written again.
+    let gh = fs::read_to_string(dir.path().join("bin/gh")).unwrap();
+    dir.git(&["checkout", "--quiet", "develop"]).unwrap();
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        text.replace("\n  lint: true\n", "\n  lint: false\n"),
+    )
+    .unwrap();
+    dir.git(&["add", ".devflow/config.yml"]).unwrap();
+    git(
+        &dir,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "--quiet",
+            "--message=red",
+        ],
+    )
+    .unwrap();
+    dir.git(&["checkout", "--quiet", "release/1.0.0"]).unwrap();
+    dir.script("bin/gh", &gh).unwrap();
+    let (code, text) = finish(&dir, "up").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("does not pass its checks"), "{text}");
+    assert!(text.contains("lint"), "{text}");
+    assert!(!calls(&dir).contains("--base|develop"), "{}", calls(&dir));
+    assert!(branches(&dir).unwrap().contains("release/1.0.0"));
+}
+
+#[test]
+fn e09_t06_c2_the_branch_goes_only_after_the_merge_and_the_tag_stays() {
+    let dir = shipped("finish-branch").unwrap();
+    let (code, text) = finish(&dir, "nomerge").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("could not be merged"), "{text}");
+    assert!(!text.contains("is finished"), "{text}");
+    assert!(branches(&dir).unwrap().contains("release/1.0.0"));
+    let on_remote = remote(&dir, &["for-each-ref", "--format=%(refname)", "refs/heads"]).unwrap();
+    assert!(on_remote.contains("release/1.0.0"), "{on_remote}");
+
+    let (code, text) = finish(&dir, "up").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("is finished"), "{text}");
+    assert!(!branches(&dir).unwrap().contains("release/"));
+    let on_remote = remote(&dir, &["for-each-ref", "--format=%(refname)", "refs/heads"]).unwrap();
+    assert!(!on_remote.contains("release/1.0.0"), "{on_remote}");
+    assert_eq!(
+        dir.git_answer(&["tag", "--list", "v1.0.0"]).unwrap(),
+        "v1.0.0"
+    );
+    assert!(
+        remote(&dir, &["tag", "--list", "v1.0.0"])
+            .unwrap()
+            .contains("v1.0.0")
+    );
+    assert_eq!(
+        dir.git_answer(&["symbolic-ref", "--short", "HEAD"])
+            .unwrap(),
+        "develop"
+    );
+    assert_eq!(calls(&dir).matches("pr|create|--base|develop").count(), 1);
+}
+
+#[test]
+fn e09_t08_c1_a_package_that_cannot_be_built_stops_ship_before_anything_outside() {
+    let broken = PACKAGE.replace("echo linux > out/tool", "false");
+    let dir = shippable("ship-preflight", &[], &broken).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "yes\n").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("the package for linux_x64 cannot be built"),
+        "{text}"
+    );
+    assert!(text.contains("Nothing was done on GitHub"), "{text}");
+    assert_eq!(calls(&dir).matches("pr|").count(), 0, "{}", calls(&dir));
+    let on_remote = remote(&dir, &["for-each-ref", "--format=%(refname)"]).unwrap();
+    assert!(
+        !on_remote.contains("release/1.0.0") && !on_remote.contains("tags/"),
+        "{on_remote}"
+    );
+    assert_eq!(dir.git_answer(&["tag", "--list", "v1.0.0"]).unwrap(), "");
+}
+
+#[test]
+fn e09_t08_c2_ship_sets_no_tag_when_the_merge_holds_other_content_than_the_release() {
+    let dir = shippable("ship-content", &[], "").unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    // The stand-in merges the tree of the base, not of the release.
+    let path = dir.path().join("bin/gh");
+    let gh = fs::read_to_string(&path).unwrap();
+    let other = gh.replace(
+        "tree=$(git_remote rev-parse \"refs/heads/$head^{tree}\")",
+        "tree=$(git_remote rev-parse \"refs/heads/$base^{tree}\")",
+    );
+    assert_ne!(gh, other);
+    dir.script("bin/gh", &other).unwrap();
+    let (code, text) = ship(&dir, "yes\n").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("is not the content of release/1.0.0"),
+        "{text}"
+    );
+    assert_eq!(dir.git_answer(&["tag", "--list", "v1.0.0"]).unwrap(), "");
+    assert!(!calls(&dir).contains("release|create"));
+    let tags = remote(&dir, &["tag", "--list"]).unwrap();
+    assert!(tags.is_empty(), "{tags}");
+}

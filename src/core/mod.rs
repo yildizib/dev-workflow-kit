@@ -17,6 +17,7 @@ pub mod kit;
 pub mod message;
 pub mod plan;
 pub mod push;
+pub mod release;
 pub mod review;
 pub mod rights;
 pub mod secrets;

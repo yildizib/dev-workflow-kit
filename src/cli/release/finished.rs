@@ -1,0 +1,177 @@
+//! `devflow release finish`: the shipped release comes back into `develop` and its branch goes.
+
+use std::io::Write;
+use std::path::Path;
+
+use super::verify::on_release;
+use crate::adapters::git::Repository;
+use crate::adapters::{github, project_files};
+use crate::cli::Exit;
+use crate::cli::documents::DocumentError;
+use crate::cli::epic::newest;
+use crate::cli::task::run_checks;
+use crate::core::kit::WORK;
+use crate::core::{checks, release};
+
+/// Merges the release branch into `develop` by a pull request with a merge commit, after the
+/// checks of a task ran on the result of that merge, and then deletes the branch. The tag stays.
+pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {
+    let repository = Repository::find(dir)?;
+    let root = &repository.root;
+    let version = match on_release(&repository) {
+        Ok(version) => version,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let branch = release::branch(&version);
+    let tag = release::tag(&version);
+    if !repository.is_clean()? {
+        return Ok(Err("there are changes that are not committed.".to_owned()));
+    }
+    let Some(head) = repository.commit_of("HEAD")? else {
+        return Ok(Err("there is no commit yet.".to_owned()));
+    };
+    let shipped = match repository.commit_of(&format!("refs/tags/{tag}"))? {
+        Some(tagged) => repository.is_before(&head, &tagged)?,
+        None => false,
+    };
+    if !shipped {
+        return Ok(Err(format!(
+            "release {version} is not shipped: {tag} is not on a commit that holds {branch}. \
+             `devflow release ship` comes first."
+        )));
+    }
+    let config = project_files::config(root)?.unwrap_or_default();
+    let remote = repository.remote()?;
+    let connected = github::connection(&repository, &config)?.is_connected();
+    let (true, Some(remote)) = (connected, remote) else {
+        return Ok(Err(
+            "the release goes back by a pull request on GitHub: it needs the tracker github, a \
+             remote, and `gh` logged in."
+                .to_owned(),
+        ));
+    };
+    let develop = match newest(&repository, WORK)? {
+        Ok(develop) => develop,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let mut done: Vec<String> = Vec::new();
+    let stop = |done: &[String], reason: String| {
+        let seen = match done.is_empty() {
+            true => "Nothing was done on GitHub.".to_owned(),
+            false => format!("Done: {}.", done.join(", ")),
+        };
+        Ok(Err(format!(
+            "the release is not finished: {reason}. {seen} Correct it and run `devflow release \
+             finish` again; what is done is not repeated."
+        )))
+    };
+    let merged_here = repository.is_before(&head, &develop)?;
+    let mut number = None;
+    let mut merge = develop.clone();
+    if !merged_here {
+        let Some(tree) = repository.merged_tree(&develop, &head)? else {
+            return Ok(Err(format!(
+                "{branch} and {WORK} have a conflict. Nothing was changed. Resolve it by a fix \
+                 epic (E13), then run this again."
+            )));
+        };
+        let (folder, _) = repository.copy_in("release-finish", &tree)?;
+        let Some(checked) = project_files::config(&folder)? else {
+            return Ok(Err("the merged result has no configuration.".to_owned()));
+        };
+        writeln!(
+            out,
+            "The checks of a task run on the result of the merge in {}",
+            folder.display()
+        )?;
+        let outcome = run_checks(&folder, &checked, false, checks::of_a_task, out)?;
+        if !outcome.problems.is_empty() {
+            return Ok(Err(format!(
+                "the merge of {branch} into {WORK} does not pass its checks: {}. Nothing was \
+                 changed on GitHub.",
+                outcome.problems.join(", ")
+            )));
+        }
+        if let Err(error) = repository.push_branch(&remote, &branch) {
+            return stop(&done, error.to_string());
+        }
+        done.push(format!("{branch} is pushed"));
+        let existing = match github::pull_request_into(root, &branch, WORK) {
+            Ok(found) => found.filter(|found| found.state != github::State::Closed),
+            Err(reason) => {
+                return stop(
+                    &done,
+                    format!("the pull request could not be looked up ({reason})"),
+                );
+            }
+        };
+        let pr = match &existing {
+            Some(found) => found.number,
+            None => {
+                let title = format!("Release {version}: Back into {WORK}");
+                let body = "The release is shipped; its branch comes back into develop.\n";
+                match github::create_pull_request(root, WORK, &branch, &title, body) {
+                    Ok(pr) => {
+                        done.push(format!("pull request #{pr} is opened"));
+                        pr
+                    }
+                    Err(reason) => {
+                        return stop(
+                            &done,
+                            format!("the pull request could not be opened ({reason})"),
+                        );
+                    }
+                }
+            }
+        };
+        let already = matches!(&existing, Some(found) if found.state == github::State::Merged);
+        if !already {
+            let subject = format!("Release {version}: Merge the release into {WORK}");
+            if let Err(reason) = github::merge_pull_request(root, pr, &head, &subject, "") {
+                return stop(
+                    &done,
+                    format!("pull request #{pr} could not be merged ({reason})"),
+                );
+            }
+        }
+        done.push(format!("pull request #{pr} is merged"));
+        merge = match repository.fetch_branch(&remote, WORK) {
+            Ok(commit) => commit,
+            Err(error) => return stop(&done, error.to_string()),
+        };
+        if !repository.is_before(&head, &merge)? {
+            return stop(&done, format!("the merge of #{pr} does not hold {branch}"));
+        }
+        number = Some(pr);
+    }
+    // Only now, after the merge, the branch goes.
+    match repository.commit_of(&format!("refs/heads/{WORK}"))? {
+        Some(before) if repository.is_before(&before, &merge)? => {
+            repository.move_branch(WORK, &merge, Some(&before))?;
+        }
+        Some(_) => {}
+        None => repository.move_branch(WORK, &merge, None)?,
+    }
+    repository.switch(WORK)?;
+    let mut report = String::new();
+    match repository.delete_branch(&branch) {
+        Ok(()) => report += &format!("The branch {branch} is deleted.\n"),
+        Err(error) => report += &format!("The branch {branch} was kept ({error}).\n"),
+    }
+    match repository.remote_commit(&remote, &branch) {
+        Ok(Some(commit)) => match repository.delete_remote_branch(&remote, &branch, &commit) {
+            Ok(()) => report += &format!("The branch {branch} on {remote} is deleted.\n"),
+            Err(error) => {
+                report += &format!("The branch {branch} on {remote} was kept ({error}).\n")
+            }
+        },
+        Ok(None) => {}
+        Err(error) => report += &format!("{remote} could not be asked ({error}).\n"),
+    }
+    let by = number.map_or_else(String::new, |pr| format!(" by #{pr}"));
+    writeln!(
+        out,
+        "\nRelease {version} is finished: {branch} is merged into {WORK}{by}, {merge:.7}.\n{report}The tag {tag} stays."
+    )?;
+    Ok(Ok(Exit::Passed))
+}

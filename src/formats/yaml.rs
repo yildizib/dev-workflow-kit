@@ -109,7 +109,12 @@ fn key_and_value(content: &str) -> Result<(String, String), String> {
     let (key, value) = content
         .split_once(':')
         .filter(|(key, _)| {
-            !key.is_empty() && key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            // Lower case letters and '_', and digits after the first sign.
+            let mut signs = key.bytes();
+            let first = signs
+                .next()
+                .is_some_and(|b| b.is_ascii_lowercase() || b == b'_');
+            first && signs.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         })
         .filter(|(_, value)| value.is_empty() || value.starts_with(' '))
         .ok_or_else(|| format!("expected 'key: value', got '{content}'"))?;
@@ -221,6 +226,7 @@ empty:
             ("- a", 1, "expected 'key: value'"),
             ("just text", 1, "expected 'key: value'"),
             ("Upper: a", 1, "expected 'key: value'"),
+            ("1a: a", 1, "expected 'key: value'"),
             ("a:\n  b:\n    c: d", 3, "exactly two spaces"),
             ("a:\n\tb: c", 2, "exactly two spaces"),
             ("a:\n\t\tb: c", 2, "exactly two spaces"),

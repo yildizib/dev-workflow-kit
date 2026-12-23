@@ -259,7 +259,7 @@ A short look back before the next epic: what was learned, the idea box, the debt
 **Prepare**
 1. `devflow release check`: every epic of the release is closed and merged into `develop`, and its must-have list is covered.
 2. `devflow release start 1.2.0` cuts `release/1.2.0` from `develop`. From here on `develop` is free for the next epic; nothing new enters the release.
-3. The version number is set and the release notes are generated from the closed epics. devflow commits both on the release branch; it is the only direct commit a release branch accepts.
+3. The release notes (`docs/releases/<version>.md`) are generated from the closed epics. devflow commits them on the release branch; it is the only direct commit a release branch accepts. The version is the name of the branch and of the tag; devflow writes it into no other file.
 
 **Verify**
 4. `devflow release verify` runs the full QA on the release branch: every test of every epic, all screens, the whole end-to-end set, the secret scan over the history and the dependency scan. Nothing is narrowed to "what changed".
@@ -267,8 +267,8 @@ A short look back before the next epic: what was learned, the idea box, the debt
 
 **Ship** (every step here is the developer's decision)
 6. `devflow release ship` refuses without a green full QA for exactly this fingerprint. Then: pull request from `release/1.2.0` into `main`, merged with a merge commit.
-7. The tag `v1.2.0` is set on that merge commit and the release is published with its notes. If the project ships compiled files, they are built from the tag in a clean copy, packed with their checksums and attached to the release. The package holds only compiled files, no source. This is the only place where compiled files leave the machine: they are never committed to git (11.1).
-8. If the project publishes pages, they are updated by a pull request from a `pages/` branch into `gh-pages`.
+7. The tag `v1.2.0` is set on that merge commit and the release is published with its notes. If the project ships compiled files, they are built from the tag in a clean copy, packed with their checksums and attached to the release. The package holds only compiled files, no source. `devflow release package <version>` builds them for the targets that `package:` in `.devflow/config.yml` describes (`macos_arm64`, `linux_x64`); `release ship` calls it after the tag is set. This is the only place where compiled files leave the machine: they are never committed to git (11.1).
+8. If the project publishes pages, they are updated by a pull request from a `pages/` branch into `gh-pages`. (`release ship` does not do this yet; it is recorded as a debt.)
 
 **Return**
 9. `devflow release finish`: pull request from `release/1.2.0` back into `develop` (merge commit), so the fixes of step 5 are not lost. The task-level checks run on the merged result first. An open epic takes `develop` in at its next task boundary.

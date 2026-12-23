@@ -41,6 +41,7 @@ mod plan;
 mod platform_tests;
 mod product;
 mod program_copy;
+mod release;
 mod repository;
 mod rights;
 mod session;

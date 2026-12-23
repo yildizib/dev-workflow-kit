@@ -615,6 +615,8 @@ fn devflow(rest: &[&str]) -> Step {
         | ("epic", Some("check" | "update" | "review" | "verify" | "cancel"))
         | ("sync", Some("status"))
         | ("rights", Some("show"))
+        // A release is cut and checked by the agent; shipping it is the developer's (E09-T05).
+        | ("release", Some("check" | "start" | "verify" | "package"))
         | ("session", Some("start" | "stop"))
         | ("setup", Some("check"))
         | ("secrets", Some("scan" | "review"))
@@ -872,6 +874,23 @@ mod tests {
                 "{command}"
             );
         }
+    }
+
+    #[test]
+    fn e09_t02_the_agent_checks_and_cuts_a_release_but_the_rest_of_it_is_the_developers() {
+        let develop = Some("develop");
+        for command in ["devflow release check", "devflow release start 1.2.0"] {
+            assert_eq!(
+                decide_with(command, &[], develop, Proof::Complete),
+                Decision::Allow,
+                "{command}"
+            );
+        }
+        let decision = decide_with("devflow release ship", &all(), develop, Proof::Complete);
+        assert!(
+            matches!(&decision, Decision::Ask(text) if text.contains("developer")),
+            "{decision:?}"
+        );
     }
 
     #[test]

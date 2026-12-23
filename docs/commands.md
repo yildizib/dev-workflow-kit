@@ -10,6 +10,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Product and plan](#product-and-plan): `product`, `brainstorm`, `plan`
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
+- [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -162,6 +163,49 @@ Lists, then deletes what the finished tasks left: their branches (here and on th
 ### `devflow task next`
 
 Names what comes next: the open task, the cleanup, the first task that waits for no other, or that the epic is ready to close.
+
+## Release
+
+### `devflow release check [<version>]`
+Reads the plan on `develop` and says whether the release can start. Without a version it takes the first release of the plan that has no tag `v<version>` yet.
+- Lists every epic of the release that is neither completed nor cancelled; a closed epic is already merged into `develop`.
+- Prints the must-have list of the release. No program can tell whether a point is met: the developer reads the list.
+- Refuses a release with an empty must-have list. Exits 0 only when no epic is left and the list is not empty.
+
+### `devflow release start <version> [AI-<vendor>-<model>]`
+Cuts `release/<version>` from `develop` and checks it out, when `check` is clean. `develop` is free for the next epic; nothing new enters the release.
+- The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. devflow does not write the version into the files of the project: the project owns its version file.
+- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end.
+- A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commit). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, not an agent that sets it by hand.
+- Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, and a working copy with changes.
+
+### `devflow release verify`
+The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen copy of the branch.
+- Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
+- Writes the proof into the git folder (`.git/devflow/release/<version>.md`), because the release branch takes no commit of its own. It holds the fingerprint of the code, each check with its result, the scan, and `Result: verified` or `Result: not verified: <what>`.
+- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (E13), and the QA runs again after that pull request is merged.
+
+### `devflow release package <version>`
+Builds the compiled files of a release from its tag `v<version>`, which `devflow release ship` sets.
+- Describes in `.devflow/config.yml`: `package:` with `name`, `files` (paths of the compiled files, separated by commas), and a build command for `macos_arm64` and `linux_x64`. `devflow setup check` reports a description with gaps, and refuses one it does not understand.
+- Each target is built in a fresh copy of the tagged code, so nothing that is not committed gets in. The build must leave every listed file.
+- Writes `<name>-<version>-<target>.tar.gz` with a `.sha256` file into `.git/devflow/release/<version>/`. The archive holds only the listed files, no source. Nothing is committed.
+
+### `devflow release ship`
+The developer ships the verified release, in a terminal of their own. An agent is refused: the command is always the developer's.
+- Refuses unless the full QA (`devflow release verify`) is green for exactly the code of the release branch now, and the working copy is clean.
+- Shows the release notes and asks `yes`; any other answer ships nothing.
+- When `package:` is described, it first builds every target from the release commit in a clean copy and keeps nothing. A build that fails names its target and stops the command before anything is pushed, opened, merged or tagged.
+- Needs the tracker `github`, a remote and a logged-in `gh`. It pushes the release branch, opens the pull request into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit and pushes the tag.
+- After the merge it sets the tag only when the merge commit has the content of the release commit, otherwise it stops before the tag. Then it builds the packages from the tag (`devflow release package`) when `package:` is described, then publishes the GitHub release with the notes and every package and checksum file.
+- A step that is done is not repeated: the same command goes on after a failure. The release branch stays until `devflow release finish`.
+
+### `devflow release finish`
+The shipped release comes back into `develop`, and its branch goes. Run it on the release branch, with everything committed.
+- Refuses until the release is shipped: the tag `v<version>` must stand on a commit that holds the branch.
+- Merges the release into `develop` in a frozen copy first (a conflict stops it, and nothing is changed) and runs the checks of a task (format, lint, unused imports, compile, build, tests, architecture) on that result. A failed check names itself and nothing is opened on GitHub.
+- Then pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and brings `develop` here.
+- Only after that merge it switches to `develop` and deletes the release branch here and on the remote. The tag stays. A release is called finished only then; after a failure the same command goes on, and what is done is not repeated.
 
 ## GitHub
 

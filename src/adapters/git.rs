@@ -176,6 +176,11 @@ impl Repository {
         self.brought(commit, &without)
     }
 
+    /// Every file that any commit up to `commit` brought: the whole history.
+    pub fn history_blobs(&self, commit: &str) -> Result<Vec<Blob>, GitError> {
+        self.brought(commit, &[])
+    }
+
     /// Every file that the commits after `from` up to `commit` bring, whatever a remote has.
     pub fn blobs_since(&self, commit: &str, from: &str) -> Result<Vec<Blob>, GitError> {
         self.brought(commit, &[from])
@@ -412,6 +417,13 @@ impl Repository {
         Ok(found.lines().map(ToOwned::to_owned).collect())
     }
 
+    /// The names of the tags that start with `v`, as `v1.2.0`.
+    pub fn tags(&self) -> Result<Vec<String>, GitError> {
+        let found = answer(&self.root, &["tag", "--list", "v*"])?;
+        let found = String::from_utf8_lossy(&found);
+        Ok(found.lines().map(ToOwned::to_owned).collect())
+    }
+
     /// The branches whose names start with `kind`, such as `epic/`, here and as the last fetch
     /// saw them.
     pub fn branches(&self, kind: &str) -> Result<Vec<String>, GitError> {
@@ -546,6 +558,16 @@ impl Repository {
     pub fn commit(&self, files: &[&str], message: &str) -> Result<(), GitError> {
         answer(&self.root, &[&["add", "--force", "--"], files].concat())?;
         answer(&self.root, &["commit", "--quiet", "--message", message]).map(drop)
+    }
+
+    /// Commits `files` as devflow itself: the hooks see `DEVFLOW_COMMIT`, which a release branch
+    /// takes as the one kind of direct commit it accepts.
+    pub fn commit_as_devflow(&self, files: &[&str], message: &str) -> Result<(), GitError> {
+        answer(&self.root, &[&["add", "--force", "--"], files].concat())?;
+        let args = ["commit", "--quiet", "--message", message];
+        let mut commit = command(&self.root, &args);
+        commit.env("DEVFLOW_COMMIT", "1");
+        succeed(commit, &args).map(drop)
     }
 
     /// Goes back to `before`, a branch or a commit, and deletes the branches in `made`.
