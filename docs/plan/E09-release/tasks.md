@@ -41,7 +41,7 @@ Goal: The packages of a release are built from the tag in a clean copy, with the
 Out of scope: publishing the packages (T05)
 Documents: docs/commands.md (`release`), .devflow/config.yml (no change: this project ships no compiled files yet; the `package:` part is described in docs/commands.md)
 ## T05 ship
-status: verified | issue: github#271 | branch: feature/E09-T05-ship | pr: | depends: T03, T04
+status: completed | issue: github#271 | branch: feature/E09-T05-ship | pr: #272 (50660f5) | depends: T03, T04
 Goal: A verified release reaches `main`, is tagged and is published with its notes and packages.
 - [x] E09-T05-C1: `devflow release ship` refuses without a green full QA for exactly this fingerprint, and without the answer of the developer in a terminal of their own.
 - [x] E09-T05-C2: `ship` opens the pull request from the release branch into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit, and publishes the release with its notes and its packages.
