@@ -582,6 +582,23 @@ impl Repository {
         succeed(commit, &args).map(drop)
     }
 
+    /// Moves a tracked file, with its history, to a place whose folder is made when it is missing.
+    pub fn move_file(&self, from: &str, to: &str) -> Result<(), GitError> {
+        if let Some(folder) = Path::new(to).parent() {
+            let made = std::fs::create_dir_all(self.root.join(folder));
+            made.map_err(|error| GitError::Unreadable {
+                file: folder.to_path_buf(),
+                error,
+            })?;
+        }
+        answer(&self.root, &["mv", "--", from, to]).map(drop)
+    }
+
+    /// Brings the index and the files back to the last commit.
+    pub fn discard_changes(&self) -> Result<(), GitError> {
+        answer(&self.root, &["reset", "--quiet", "--hard"]).map(drop)
+    }
+
     /// Goes back to `before`, a branch or a commit, and deletes the branches in `made`.
     /// The files must be as they were in the last commit; the index is brought back here.
     pub fn go_back(&self, before: &str, made: &[String]) -> Result<(), GitError> {

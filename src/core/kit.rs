@@ -43,6 +43,9 @@ pub const WORK: &str = "develop";
 /// The branch on which devflow enters a project that has commits already.
 pub const INSTALL: &str = "kit/devflow-install";
 
+/// The branch on which `devflow migrate all --apply` moves the files of an older layout.
+pub const LAYOUT: &str = "docs/devflow-layout";
+
 /// The branch on which `devflow migrate kit` renews the kit of a project.
 pub const MIGRATE: &str = "kit/devflow-update";
 

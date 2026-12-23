@@ -1,9 +1,11 @@
 //! `devflow init`: sets devflow up in a project.
 
+mod apply;
 mod existing;
 mod migrate;
 mod survey;
 
+pub use apply::apply as migrate_apply;
 pub use migrate::kit as migrate_kit;
 pub use survey::preview as migrate_preview;
 

@@ -28,7 +28,7 @@ pub fn run(repository: &Repository, tools: &Tools) -> Result<String, InitError> 
     let start = start.and_then(|missing| missing.start.as_deref());
     let start = start.unwrap_or(WORK);
 
-    if repository.holds(start, ".devflow")? {
+    if repository.holds(start, kit::VERSION)? || repository.holds(start, CONFIG)? {
         return Err(InitError::HasDevflow);
     }
     if repository.holds(start, PLAN)? {

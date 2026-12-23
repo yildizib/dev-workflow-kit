@@ -16,7 +16,35 @@ fn refused(text: &str) -> InitError {
     InitError::Refused(text.to_owned())
 }
 
+/// What the survey of a project under way found.
+pub(super) struct Found {
+    pub repository: Repository,
+    pub tree: String,
+    pub survey: Survey,
+    pub obstacles: Vec<String>,
+}
+
 pub fn preview(dir: &Path) -> Result<String, InitError> {
+    let found = inspect(dir)?;
+    text(
+        &found.repository,
+        &found.tree,
+        &found.survey,
+        &found.obstacles,
+    )
+}
+
+pub(super) fn describe(found: &Found) -> Result<String, InitError> {
+    text(
+        &found.repository,
+        &found.tree,
+        &found.survey,
+        &found.obstacles,
+    )
+}
+
+/// Surveys a project, and refuses one that `migrate all` is not for.
+pub(super) fn inspect(dir: &Path) -> Result<Found, InitError> {
     let Some(repository) = Repository::find_any(dir)? else {
         return Err(refused(
             "this folder is not in a git repository. `devflow init` sets up a new project.",
@@ -57,7 +85,12 @@ pub fn preview(dir: &Path) -> Result<String, InitError> {
              `devflow init` sets devflow up in a project without a plan.",
         ));
     }
-    text(&repository, &tree, &survey, &obstacles)
+    Ok(Found {
+        repository,
+        tree,
+        survey,
+        obstacles,
+    })
 }
 
 /// What stands in the way, one line each.
