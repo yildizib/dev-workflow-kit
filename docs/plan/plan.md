@@ -100,7 +100,7 @@ Out of scope: new commands
 Notes: Tasks: T01 `scripts/test-macos.sh` removes its tmux socket file; T02 `devflow setup claude` in this project and the two negative tests in a real session (a write on `CLAUDE.md` and `git push origin develop:main` are denied) (`[manual]`).
 
 ### E09 release
-status: in_progress | depends: E12
+status: completed | depends: E12
 Goal: A release reaches `main` after the full QA, with its notes and its compiled packages, by commands.
 Out of scope: hotfix and release fix (E13), publishing pages
 Notes: Commands: `release check`, `start`, `verify`, `ship`, `finish` (product document 6.10). Tasks: T01 `check` and `start`; T02 the release notes from the closed epics; T03 `verify`, the full QA with the secret scan over the whole history; T04 the packages, built from the tag in a clean copy with their checksums, for macOS on Apple Silicon and Linux x64, described under `package:` in `.devflow/config.yml`; T05 `ship`; T06 `finish`. Decisions: devflow does not write the version into the files of the project, the project owns its version file; the version is the argument of `release start` and must be higher than the last tag.
