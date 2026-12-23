@@ -691,3 +691,72 @@ fn e09_t08_c2_ship_sets_no_tag_when_the_merge_holds_other_content_than_the_relea
     let tags = remote(&dir, &["tag", "--list"]).unwrap();
     assert!(tags.is_empty(), "{tags}");
 }
+
+/// The `package:` part of the configuration of devflow itself.
+fn own_package() -> String {
+    let text = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/.devflow/config.yml"))
+        .unwrap_or_default();
+    let from = text.find("package:").unwrap_or(text.len());
+    format!("\n{}", &text[from..])
+}
+
+#[test]
+fn e15_t01_c1_devflow_describes_its_own_package_for_both_platforms() {
+    let package = own_package();
+    assert!(package.contains("name: devflow"), "{package}");
+    assert!(package.contains("files: devflow\n"), "{package}");
+    for target in ["macos_arm64", "linux_x64"] {
+        assert!(
+            package.contains(&format!("{target}: sh scripts/build-package.sh {target}")),
+            "{package}"
+        );
+    }
+    let dir = with_package("own-package", &package).unwrap();
+    let (_, text) = setup_check(&dir).unwrap();
+    assert!(
+        text.contains("package") && !text.contains("not described"),
+        "{text}"
+    );
+    // The build script is there, and refuses a target that it does not know.
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/build-package.sh");
+    let output = std::process::Command::new("sh")
+        .args([script, "windows"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown target: windows"));
+}
+
+#[test]
+fn e15_t01_c2_the_archive_of_a_package_holds_the_single_file_devflow_at_its_root() {
+    let build = "mkdir -p target && echo program > devflow";
+    let own = own_package();
+    let package = own
+        .lines()
+        .map(|line| match line.trim_start().split_once(':') {
+            Some((target @ ("macos_arm64" | "linux_x64"), _)) => format!("  {target}: {build}"),
+            _ => line.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let dir = with_package("own-archive", &package).unwrap();
+    dir.git(&["tag", "v1.0.0"]).unwrap();
+    let (code, text) = release(&dir, &["package", "1.0.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    for target in ["macos_arm64", "linux_x64"] {
+        let name = format!("devflow-1.0.0-{target}.tar.gz");
+        let listing = std::process::Command::new("tar")
+            .arg("-tzf")
+            .arg(made.join(&name))
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&listing.stdout).trim(),
+            "devflow",
+            "{target}"
+        );
+        let sum = fs::read_to_string(made.join(format!("{name}.sha256"))).unwrap();
+        assert!(sum.trim_end().ends_with(&name), "{sum}");
+    }
+}
