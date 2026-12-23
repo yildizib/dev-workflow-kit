@@ -30,7 +30,7 @@ Out of scope: the workflow file; the choice at `release ship`
 Documents: docs/forge-adapters.md
 
 ## T03 release-workflow
-status: verified | issue: github#367 | branch: feature/E23-T03-release-workflow | pr: | depends: T02
+status: completed | issue: github#367 | branch: feature/E23-T03-release-workflow | pr: #368 (35c5ff3) | depends: T02
 Goal: A project on GitHub gets the workflow that builds its release packages on the host.
 - [x] E23-T03-C1: The contract lets an adapter give files that its host needs in the project, and `init` and `migrate kit` write them for the host that `trackers:` names, without overwriting a file that the developer changed.
 - [x] E23-T03-C2: The workflow of the GitHub adapter starts on a tag and by hand with the tag as input, builds each target of the package setting in a clean checkout of the tag on a runner of its platform, and attaches the archive and its checksum file under the names of `release package`; a test reads the generated file for each of these parts.
