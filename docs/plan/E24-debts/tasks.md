@@ -30,7 +30,7 @@ Out of scope: a choice of the tools for `.gitignore`
 Documents: none
 
 ## T03 recorded-model
-status: verified | issue: github#336 | branch: feature/E24-T03-recorded-model | pr: | depends: T02
+status: completed | issue: github#336 | branch: feature/E24-T03-recorded-model | pr: #337 (ded974a) | depends: T02
 Goal: The git hook uses the model that the hook of the tool recorded for the session.
 - [x] E24-T03-C1: An agent commit whose tag `AI-<vendor>-<model>` does not end in the recorded model is refused, and the message names both.
 - [x] E24-T03-C2: After a change of the model the recorded model is the new one, and a commit with the old tag is refused.
