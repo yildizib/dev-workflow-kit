@@ -57,11 +57,11 @@ Out of scope: the build on the host
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.10)
 
 ## T06 ship-on-the-host
-status: in_progress | issue: github#373 | branch: feature/E23-T06-ship-on-the-host | pr: | depends: T05
+status: verified | issue: github#373 | branch: feature/E23-T06-ship-on-the-host | pr: | depends: T05
 Goal: With the choice of the host, `release ship` pushes the tag, waits for the run of the workflow and counts the release as shipped only when its packages are there.
-- [ ] E23-T06-C1: With the host chosen, after the tag is pushed `release ship` starts or finds the run of the tag and waits for it, and it stops with the reason when the run fails or none starts.
-- [ ] E23-T06-C2: After a good run it checks that the release has the archive and the checksum file of every target of the package setting, and it stops naming what is missing; only then it says that the release is shipped.
-- [ ] E23-T06-C3: A stopped ship leaves the tag and the merge as they are, and the same command goes on from the run without a second tag or a second release.
-- [ ] E23-T06-C4: `fix ship` takes the same two ways to the packages, because it uses the same step.
+- [x] E23-T06-C1: With the host chosen, after the tag is pushed `release ship` starts or finds the run of the tag and waits for it, and it stops with the reason when the run fails or none starts.
+- [x] E23-T06-C2: After a good run it checks that the release has the archive and the checksum file of every target of the package setting, and it stops naming what is missing; only then it says that the release is shipped.
+- [x] E23-T06-C3: A stopped ship leaves the tag and the merge as they are, and the same command goes on from the run without a second tag or a second release.
+- [x] E23-T06-C4: `fix ship` takes the same two ways to the packages, because it uses the same step.
 Out of scope: signing; a real run on GitHub
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.10)
