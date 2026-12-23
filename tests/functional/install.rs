@@ -228,3 +228,35 @@ fn e15_t02_c3_the_path_is_told_about_the_profile_is_left_alone_and_the_mark_goes
     assert!(!dir.path().join("xattr.log").exists());
     Ok(())
 }
+
+const LINE: &str =
+    "curl -fsSL https://raw.githubusercontent.com/yildizib/dev-workflow-kit/main/install.sh | sh";
+
+fn own_file(path: &str) -> io::Result<String> {
+    fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
+}
+
+#[test]
+fn e15_t03_c1_the_readme_has_the_install_part_below_what_devflow_solves_and_a_status_that_is_right()
+-> io::Result<()> {
+    let readme = own_file("README.md")?;
+    let problem = readme.find("## The problem").unwrap_or(usize::MAX);
+    let install = readme.find("## Install").unwrap_or(usize::MAX);
+    let how = readme.find("## How it works").unwrap_or(0);
+    assert!(
+        problem < install && install < how,
+        "Install lies between the problem and how it works"
+    );
+    let part = &readme[install..how];
+    assert!(part.contains(LINE), "{part}");
+    assert!(
+        part.contains("macOS on Apple processors") && part.contains("Linux on x86-64"),
+        "{part}"
+    );
+    // The text no longer says that releases and hotfixes are missing.
+    assert!(!readme.contains("Releases, hotfixes,"), "{readme}");
+    assert!(readme.contains("`update` and `migrate`"), "{readme}");
+    // The install script that the line names is in the repository.
+    assert!(own_file("install.sh")?.starts_with("#!/bin/sh"));
+    Ok(())
+}
