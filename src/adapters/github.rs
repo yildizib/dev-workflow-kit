@@ -7,7 +7,7 @@ use std::process::{Command, Output, Stdio};
 
 use super::shell::OF_A_HOOK;
 use crate::core::connection::{Connection, Local, Offline, Reached};
-use crate::core::forge::{self, CodeHost, Effect, Forge, HostProgram};
+use crate::core::forge::{self, CodeHost, Effect, Forge, HostProgram, RunEnd};
 use crate::core::rights::Right;
 use crate::core::sync::{Issue, Pull};
 
@@ -243,6 +243,98 @@ pub fn create_release(
     succeeded(dir, &args).map(drop)
 }
 
+/// The workflow that builds the release of a tag.
+const WORKFLOW: &str = "release.yml";
+
+/// The seconds between two looks at a run.
+const LOOK_EVERY: u64 = 10;
+
+/// Starts by hand the workflow that builds the release of `tag`, with the tag as its input.
+pub fn start_run(dir: &Path, tag: &str) -> Result<(), String> {
+    let input = format!("tag={tag}");
+    let args = ["workflow", "run", WORKFLOW, "--ref", tag, "-f", &input];
+    succeeded(dir, &args).map(drop)
+}
+
+/// Waits up to `seconds` for the newest run of the workflow for `tag`.
+pub fn wait_for_run(dir: &Path, tag: &str, seconds: u64) -> Result<RunEnd, String> {
+    let ask = |args: &[&str]| succeeded(dir, args);
+    let pause = |seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds));
+    wait_with(&ask, &pause, tag, seconds)
+}
+
+/// The waiting itself, with the way to ask `gh` and the way to pause given, so that no process
+/// and no time is needed to test it.
+fn wait_with(
+    ask: &dyn Fn(&[&str]) -> Result<String, String>,
+    pause: &dyn Fn(u64),
+    tag: &str,
+    seconds: u64,
+) -> Result<RunEnd, String> {
+    let mut left = seconds;
+    let mut seen = false;
+    loop {
+        let said = ask(&[
+            "run",
+            "list",
+            "--workflow",
+            WORKFLOW,
+            "--branch",
+            tag,
+            "--limit",
+            "1",
+            "--json",
+            "status,conclusion",
+            "--jq",
+            ".[0] | select(.) | \"\\(.status) \\(.conclusion)\"",
+        ])?;
+        let mut words = said.split_whitespace();
+        match (words.next(), words.next()) {
+            (Some("completed"), Some("success")) => return Ok(RunEnd::Passed),
+            (Some("completed"), other) => {
+                let how = other.unwrap_or("without a result");
+                return Ok(RunEnd::Failed(format!("the run ended: {how}")));
+            }
+            (Some(_), _) => seen = true,
+            (None, _) => {}
+        }
+        if left == 0 {
+            return Ok(match seen {
+                true => RunEnd::Failed(format!("the run did not end within {seconds} seconds")),
+                false => RunEnd::NoRun,
+            });
+        }
+        let step = left.min(LOOK_EVERY);
+        pause(step);
+        left -= step;
+    }
+}
+
+/// The files that the release of `tag` holds; `None` when GitHub has no such release.
+pub fn release_files(dir: &Path, tag: &str) -> Result<Option<Vec<String>>, String> {
+    files_with(&|args| succeeded(dir, args), tag)
+}
+
+fn files_with(
+    ask: &dyn Fn(&[&str]) -> Result<String, String>,
+    tag: &str,
+) -> Result<Option<Vec<String>>, String> {
+    let args = [
+        "release",
+        "view",
+        tag,
+        "--json",
+        "assets",
+        "--jq",
+        ".assets[].name",
+    ];
+    match ask(&args) {
+        Ok(said) => Ok(Some(said.lines().map(str::to_owned).collect())),
+        Err(reason) if reason.to_lowercase().contains("not found") => Ok(None),
+        Err(reason) => Err(reason),
+    }
+}
+
 /// What GitHub says about an issue.
 pub fn issue_state(dir: &Path, number: u64) -> Result<Issue, String> {
     let number = number.to_string();
@@ -440,6 +532,18 @@ impl CodeHost for GitHub {
     ) -> Result<(), String> {
         create_release(dir, tag, title, notes_file, assets)
     }
+
+    fn start_run(&self, dir: &Path, tag: &str) -> Result<(), String> {
+        start_run(dir, tag)
+    }
+
+    fn wait_for_run(&self, dir: &Path, tag: &str, seconds: u64) -> Result<RunEnd, String> {
+        wait_for_run(dir, tag, seconds)
+    }
+
+    fn release_files(&self, dir: &Path, tag: &str) -> Result<Option<Vec<String>>, String> {
+        release_files(dir, tag)
+    }
 }
 
 impl Forge for GitHub {
@@ -612,5 +716,84 @@ mod tests {
         );
         assert!(matches!(host.effect("api", None), Effect::Anything(_)));
         assert_eq!(host.effect("gist", Some("create")), Effect::Unknown);
+    }
+
+    /// A `gh` that answers the looks at a run one after the other, and counts the pauses.
+    fn looks(
+        answers: &[&str],
+    ) -> (
+        impl Fn(&[&str]) -> Result<String, String>,
+        std::cell::Cell<u64>,
+    ) {
+        let queue = std::cell::RefCell::new(
+            answers
+                .iter()
+                .map(|text| (*text).to_owned())
+                .collect::<Vec<_>>(),
+        );
+        let ask = move |_: &[&str]| {
+            let mut queue = queue.borrow_mut();
+            Ok(match queue.len() {
+                0 => String::new(),
+                1 => queue[0].clone(),
+                _ => queue.remove(0),
+            })
+        };
+        (ask, std::cell::Cell::new(0))
+    }
+
+    #[test]
+    fn e23_t02_c2_a_good_run_passes_and_a_failed_one_says_how_it_ended() {
+        let (ask, paused) = looks(&["in_progress ", "completed success"]);
+        let pause = |seconds: u64| paused.set(paused.get() + seconds);
+        assert_eq!(wait_with(&ask, &pause, "v1.0.0", 60), Ok(RunEnd::Passed));
+        assert_eq!(
+            paused.get(),
+            LOOK_EVERY,
+            "it waited once, between two looks"
+        );
+        let (ask, _) = looks(&["completed failure"]);
+        assert_eq!(
+            wait_with(&ask, &|_| {}, "v1.0.0", 60),
+            Ok(RunEnd::Failed("the run ended: failure".to_owned()))
+        );
+    }
+
+    #[test]
+    fn e23_t02_c2_no_run_and_a_run_that_does_not_end_are_told_apart() {
+        let (ask, paused) = looks(&[""]);
+        let pause = |seconds: u64| paused.set(paused.get() + seconds);
+        assert_eq!(wait_with(&ask, &pause, "v1.0.0", 25), Ok(RunEnd::NoRun));
+        assert_eq!(paused.get(), 25, "it waited the whole time and no longer");
+        let (ask, _) = looks(&["in_progress "]);
+        assert_eq!(
+            wait_with(&ask, &|_| {}, "v1.0.0", 20),
+            Ok(RunEnd::Failed(
+                "the run did not end within 20 seconds".to_owned()
+            ))
+        );
+        let broken = |_: &[&str]| Err("no answer".to_owned());
+        assert_eq!(
+            wait_with(&broken, &|_| {}, "v1.0.0", 0),
+            Err("no answer".to_owned())
+        );
+    }
+
+    #[test]
+    fn e23_t02_c2_the_files_of_a_release_are_listed_and_a_release_that_is_not_there_is_none() {
+        let two = |_: &[&str]| Ok("a.tar.gz\na.tar.gz.sha256\n".to_owned());
+        assert_eq!(
+            files_with(&two, "v1"),
+            Ok(Some(vec![
+                "a.tar.gz".to_owned(),
+                "a.tar.gz.sha256".to_owned()
+            ]))
+        );
+        let none = |_: &[&str]| Err("release not found".to_owned());
+        assert_eq!(files_with(&none, "v1"), Ok(None));
+        let empty = |_: &[&str]| Ok(String::new());
+        assert_eq!(files_with(&empty, "v1"), Ok(Some(Vec::new())));
+        let down = |_: &[&str]| Err("HTTP 502".to_owned());
+        assert_eq!(files_with(&down, "v1"), Err("HTTP 502".to_owned()));
     }
 }

@@ -28,6 +28,9 @@ The contract is four traits. An adapter implements each method; the line says wh
 - `pull_state` says whether it is open, merged or closed.
 - `pull_request_base` gives the branch that it merges into.
 - `create_release` publishes the release of a tag with its notes and files.
+- `start_run` starts by hand the run that builds the release of a tag, for a tag that started none.
+- `wait_for_run` waits up to a number of seconds for the run of the tag and says how it ended: passed, failed (with how) or not found. A host that builds nothing does not fill the three run methods; the default refuses them.
+- `release_files` names the files that the release of a tag holds, or says that there is no release. `release ship` uses it to check that every package is there.
 
 **`Forge`**, the host as a whole:
 - `name` is the name for `trackers:` and for a reference in a plan (`github` makes `github#41`).
