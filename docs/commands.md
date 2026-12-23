@@ -11,6 +11,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
+- [Fix](#fix): `fix start`, `fix start --release`, `fix verify`, `fix ship`, `fix finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -206,6 +207,55 @@ The shipped release comes back into `develop`, and its branch goes. Run it on th
 - Merges the release into `develop` in a frozen copy first (a conflict stops it, and nothing is changed) and runs the checks of a task (format, lint, unused imports, compile, build, tests, architecture) on that result. A failed check names itself and nothing is opened on GitHub.
 - Then pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and brings `develop` here.
 - Only after that merge it switches to `develop` and deletes the release branch here and on the remote. The tag stays. A release is called finished only then; after a failure the same command goes on, and what is done is not repeated.
+
+## Fix
+
+A fix epic is a small epic on one branch, `hotfix/E<ID>-<topic>`, with no task branches. It is open beside the open epic, one at a time.
+
+The agent may run `fix start` and `fix verify`. `fix ship` and `fix finish` are the developer's, as `release ship` is; `devflow status` lists every open fix epic beside the open epic.
+
+### `devflow fix start <topic>`
+
+Opens a hotfix. Takes the next free epic ID from the plan on `develop`, cuts `hotfix/E<ID>-<topic>` from `main`, writes the frames of `epic.md` and `tasks.md`, and adds the epic to `plan.md` on that branch, in a release of its own: the next patch version after the last tag (for example `## Release 0.2.1: hotfix`), marked with `| fix: hotfix` on the status line.
+
+- Works while another epic is open; that epic stays as it is.
+- Refuses a second fix epic while a `hotfix/` branch exists, here or on the remote; a topic that is not a plain word (ASCII letters, digits and `-`); a project without a tag; a project without `main`; and a working copy with changes that are not committed.
+
+### `devflow fix start <topic> --release <version>`
+
+Opens a release fix, for the failures of the full QA. Reads the proof that `devflow release verify` wrote for `<version>`, cuts `hotfix/E<ID>-<topic>` from `release/<version>`, and writes one task for each failure of that proof, with a criterion that says the failure is gone. The epic goes into the release it fixes, at the end of its block, marked with `| fix: release`.
+
+- Refuses a release with no release branch, with no proof, or with a proof that is green; and every case that `fix start <topic>` refuses, except the tag and `main`.
+
+### `devflow fix verify`
+
+Checks a fix epic on its branch, in the foreground. Runs the checks of a task (not the medium QA of an epic) on a frozen copy, runs the tests of every criterion of every task (a fix epic has no task branches, so no task is ever finished), and writes the proof of the epic with the fingerprint of the code, as `devflow epic verify` does.
+
+- A red check, a red test and a criterion without a test are named.
+- Then `devflow epic review` works on the fix branch for the same code. There is no acceptance step: the developer decides at the ship step.
+- `devflow epic verify` refuses a fix epic, and `devflow fix verify` an ordinary one.
+
+### `devflow fix ship [<version>]` (developer)
+
+Ships a verified hotfix: `<version>` goes into `main` with its tag and its release. Only the developer, in a terminal of their own. Refused unless:
+
+- the version is the next patch version after the last tag;
+- the proof of `fix verify` is green for this code, and the review of the epic is complete for it;
+- the tracker is `github`, there is a remote, and `gh` is logged in.
+
+Then it writes the release notes (`docs/releases/<version>.md`, from the epic) as one commit by devflow, runs the full QA on this code (with the secret scan over the whole history) and writes its proof, and shows the notes and asks `yes`. After `yes` it tries the packages, pushes the branch, opens the pull request into `main` and merges it with a merge commit, sets the tag on the merge, builds the packages from the tag and publishes the release, as `release ship` does. What is done is not repeated when it runs again.
+
+For a **release fix** (`fix start --release`) it is `devflow fix ship` without a version: the fix goes into its release, and there is no tag, no packages and no full QA here, because `devflow release verify` runs the full QA again on the release branch. Refused unless the proof of `fix verify` is green for this code and the review is complete, and the release branch is on the remote. After the answer `yes` it pushes the fix branch, opens the pull request into `release/<version>` and merges it with one squash commit. Then it moves the release branch here, writes `completed` for the epic into its plan (one commit by devflow, pushed), closes the issue of the epic, deletes the fix branch here and on the remote, and says to run `devflow release verify` again. What is done is not repeated when it runs again.
+
+### `devflow fix finish`
+
+Takes a shipped hotfix back into `develop`. Run on the hotfix branch, after `devflow fix ship <version>`; refused while the tag of the version is not on a commit that holds the branch.
+
+- Writes `completed` for the epic into the plan of the branch, as one commit by devflow.
+- When the plan of the branch and the plan of `develop` both changed so that git cannot merge them, it merges `develop` into the branch with the plan of `develop` plus the release of the hotfix; a conflict in any other file is named and nothing is changed.
+- Runs the checks of a task on the result of the merge into `develop`; a red check stops it before anything is pushed.
+- Pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and closes the issue of the epic with that merge.
+- Deletes the branch here and on the remote only after the merge. The tag stays. What is done is not repeated when it runs again.
 
 ## GitHub
 

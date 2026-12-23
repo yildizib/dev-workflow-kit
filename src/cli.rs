@@ -4,6 +4,7 @@ mod agents;
 mod brainstorm;
 mod documents;
 mod epic;
+mod fix;
 mod handover;
 mod hook;
 mod hooks;
@@ -94,6 +95,15 @@ Commands:
   session start Show where the work stopped, compare it with the real state, and name the next step
   session stop [<note>]
                 Write docs/session.md; the agent adds a note of what no script knows
+  fix start <topic> [--release <version>]
+                Open a fix epic on hotfix/E<ID>-<topic>: a hotfix from main, or with --release the
+                failures of a full QA from release/<version>
+  fix verify
+                Run the checks of a task and the tests of every criterion on the fix branch
+  fix ship [<version>]
+                Ship a verified hotfix: its full QA, a pull request into main, the tag and the release
+  fix finish
+                Take a shipped hotfix back into develop, and delete its branch
   release check [<version>]
                 Say which epics keep a release from starting, and show its must-have list
   release start <version> [AI-<vendor>-<model>]
@@ -200,6 +210,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         }
         "sync" => "status or push",
         "release" => "check, start, verify, package, ship or finish",
+        "fix" => "start, verify, ship or finish",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -249,6 +260,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan show"
             | "plan change"
             | "epic start"
+            | "fix start"
+            | "fix verify"
+            | "fix ship"
+            | "fix finish"
             | "epic check"
             | "epic update"
             | "epic review"
@@ -299,6 +314,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "hook session-start" | "hook session-end" | "brainstorm new" | "task start"
         | "sync push" | "rights grant" | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
+        "fix start" => 3,
+        "fix verify" => 0,
+        "fix ship" => 1,
+        "fix finish" => 0,
         "release check" => 1,
         "release start" => 2,
         "release verify" => 0,
@@ -451,6 +470,27 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 }
             };
             match epic::update(&dir, cancel, reason.as_deref()) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "fix start" => {
+            let words: Vec<String> = rest
+                .iter()
+                .map(|w| w.to_string_lossy().into_owned())
+                .collect();
+            let (topic, release) = match words.as_slice() {
+                [topic] => (topic, None),
+                [topic, flag, version] if flag == "--release" => (topic, Some(version.as_str())),
+                _ => {
+                    return wrong_use(
+                        err,
+                        "it is `devflow fix start <topic>` or `devflow fix start <topic> --release <version>`",
+                    );
+                }
+            };
+            match fix::start(&std::env::current_dir()?, topic, release) {
                 Ok(Ok(text)) => text,
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),
@@ -664,6 +704,24 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Err(error) => return failed(err, &error),
         },
         "epic verify" => match epic::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "fix finish" => match fix::finish(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "fix ship" => {
+            let version = rest.first().map(|word| word.to_string_lossy().into_owned());
+            match fix::ship(&std::env::current_dir()?, version.as_deref(), out) {
+                Ok(Ok(exit)) => return Ok(exit),
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "fix verify" => match epic::verify_fix(&std::env::current_dir()?, out) {
             Ok(Ok(exit)) => return Ok(exit),
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
             Err(error) => return failed(err, &error),

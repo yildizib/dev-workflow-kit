@@ -378,7 +378,7 @@ fn e09_t04_c2_a_build_that_fails_or_leaves_no_file_is_no_package() {
 }
 
 /// A release branch that is verified, with a remote, the stand-in `gh` and its notes.
-fn shippable(name: &str, except: &[(&str, &str)], extra: &str) -> io::Result<TempDir> {
+pub fn shippable(name: &str, except: &[(&str, &str)], extra: &str) -> io::Result<TempDir> {
     let dir = on_release(name, "true", except)?;
     // Its merge makes a merge commit, and its pull requests are told apart by their base.
     let gh = GH
@@ -388,7 +388,7 @@ fn shippable(name: &str, except: &[(&str, &str)], extra: &str) -> io::Result<Tem
             "[ \"$1\" = --head ] && { head=$2; shift; }; shift; done",
             "[ \"$1\" = --head ] && { head=$2; shift; }; [ \"$1\" = --base ] && { base=$2; shift; }; shift; done",
         )
-        .replace("pr-$(key \"$head\")\"", "pr-$(key \"$head\")-$base\"");
+        .replace("pr-$(key \"$head\")\"", "pr-$(key \"$head\")-$(key \"$base\")\"");
     dir.script("bin/gh", &gh)?;
     let address = dir.path().join("remote.git").display().to_string();
     dir.git(&["init", "--quiet", "--bare", &address])?;
@@ -413,8 +413,18 @@ fn shippable(name: &str, except: &[(&str, &str)], extra: &str) -> io::Result<Tem
 }
 
 fn ship(dir: &TempDir, typed: &str) -> io::Result<(Option<i32>, String)> {
+    let env = gh_env(dir);
+    Ok(said(&dir.devflow_in_terminal_with(
+        &["release", "ship"],
+        typed,
+        &env,
+    )?))
+}
+
+/// The environment that makes the stand-in `gh` work in `dir`.
+pub fn gh_env(dir: &TempDir) -> [(&'static str, String); 5] {
     let bin = dir.path().join("bin");
-    let env = [
+    [
         ("PATH", format!("{}:/usr/bin:/bin", bin.display())),
         (
             "GH_LOG",
@@ -429,12 +439,7 @@ fn ship(dir: &TempDir, typed: &str) -> io::Result<(Option<i32>, String)> {
             dir.path().join("remote.git").display().to_string(),
         ),
         ("GH_MODE", "up".to_owned()),
-    ];
-    Ok(said(&dir.devflow_in_terminal_with(
-        &["release", "ship"],
-        typed,
-        &env,
-    )?))
+    ]
 }
 
 #[test]

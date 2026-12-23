@@ -32,6 +32,12 @@ pub fn last_version(tags: &[String]) -> Option<(u64, u64, u64)> {
     versions.max()
 }
 
+/// The version after the last tag with the patch number one higher, for a hotfix.
+pub fn next_patch(tags: &[String]) -> Option<String> {
+    let (major, minor, patch) = last_version(tags)?;
+    Some(format!("{major}.{minor}.{}", patch + 1))
+}
+
 /// The release of the plan with this version.
 pub fn find<'a>(plan: &'a Plan, version: &str) -> Option<&'a Release> {
     plan.releases

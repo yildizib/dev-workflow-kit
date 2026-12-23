@@ -617,6 +617,8 @@ fn devflow(rest: &[&str]) -> Step {
         | ("rights", Some("show"))
         // A release is cut and checked by the agent; shipping it is the developer's (E09-T05).
         | ("release", Some("check" | "start" | "verify" | "package"))
+        // A fix is opened and checked by the agent; shipping and finishing it are the developer's.
+        | ("fix", Some("start" | "verify"))
         | ("session", Some("start" | "stop"))
         | ("setup", Some("check"))
         | ("secrets", Some("scan" | "review"))
@@ -635,7 +637,7 @@ fn devflow(rest: &[&str]) -> Step {
         ("epic", Some("accept" | "close")) => {
             found.developer = Some("the acceptance, the cancelling and the closing of an epic");
         }
-        ("release" | "fix", _) => found.developer = Some("releases"),
+        ("release" | "fix", _) => found.developer = Some("releases and their fixes"),
         _ => return unknown(&name, "this devflow command has no kind of step yet"),
     }
     found
@@ -891,6 +893,34 @@ mod tests {
             matches!(&decision, Decision::Ask(text) if text.contains("developer")),
             "{decision:?}"
         );
+    }
+
+    #[test]
+    fn e13_t07_c1_the_agent_opens_and_verifies_a_fix_but_ships_and_finishes_it_only_with_the_developer()
+     {
+        let fix = Some("hotfix/E04-crash");
+        for command in [
+            "devflow fix start card-crash",
+            "devflow fix start qa --release 1.0.0",
+            "devflow fix verify",
+        ] {
+            assert_eq!(
+                decide_with(command, &[], fix, Proof::Complete),
+                Decision::Allow,
+                "{command}"
+            );
+        }
+        for command in [
+            "devflow fix ship 1.0.1",
+            "devflow fix ship",
+            "devflow fix finish",
+        ] {
+            let decision = decide_with(command, &all(), fix, Proof::Complete);
+            assert!(
+                matches!(&decision, Decision::Ask(text) if text.contains("developer")),
+                "{command}: {decision:?}"
+            );
+        }
     }
 
     #[test]

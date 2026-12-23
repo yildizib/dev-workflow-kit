@@ -5,9 +5,44 @@ use std::path::Path;
 use super::review::{self, ready};
 use crate::adapters::git::Repository;
 use crate::adapters::{agent, project_files, terminal};
-use crate::cli::documents::{Answer, today};
-use crate::cli::task::seal;
+use crate::cli::documents::{Answer, DocumentError, today};
+use crate::cli::task::{OnEpic, seal};
 use crate::formats::proof;
+
+/// The proof of the epic, when it is green for `code`, written by devflow, and the review is
+/// complete for it. `verify` is the command that makes the proof.
+pub(crate) fn proved_and_reviewed(
+    repository: &Repository,
+    on: &OnEpic,
+    code: &str,
+    verify: &str,
+) -> Result<Result<String, String>, DocumentError> {
+    let name = format!("{} {}", on.epic.id, on.epic.name);
+    let file = project_files::epic_proof_file(&on.epic);
+    let again = format!("Run `{verify}` and commit the proof.");
+    let Some(text) = project_files::text(&repository.root, &file)? else {
+        return Ok(Err(format!("epic {name} has no proof. {again}")));
+    };
+    if proof::fingerprint(&text) != Some(code) {
+        return Ok(Err(format!(
+            "the proof of {name} is for other code. {again}"
+        )));
+    }
+    let seal_name = format!("{}-epic", on.epic.id);
+    if !seal::holds(repository, &seal_name, &file)? {
+        return Ok(Err(seal::broken(&file).replace("task", "epic")));
+    }
+    if !proof::is_verified(&text) {
+        return Ok(Err(format!(
+            "the proof of {name} is not green; the results are in {file}. Correct that, then \
+             `{verify}`."
+        )));
+    }
+    if let Some(problem) = review::problem(repository, &on.epic, code)? {
+        return Ok(Err(format!("{problem}. The review comes first.")));
+    }
+    Ok(Ok(text))
+}
 
 /// Records the acceptance in the proof of the epic, for the code that was verified.
 pub fn accept(dir: &Path) -> Answer {
@@ -28,30 +63,11 @@ pub fn accept(dir: &Path) -> Answer {
         Err(reason) => return Ok(Err(reason.replace("a review", "an acceptance"))),
     };
     let file = project_files::epic_proof_file(&on.epic);
-    let again = "Run `devflow epic verify` and commit the proof.";
-    let Some(text) = project_files::text(root, &file)? else {
-        return Ok(Err(format!("epic {name} has no proof. {again}")));
-    };
-    if proof::fingerprint(&text) != Some(&code) {
-        return Ok(Err(format!(
-            "the proof of {name} is for other code. {again}"
-        )));
-    }
     let seal_name = format!("{}-epic", on.epic.id);
-    if !seal::holds(&repository, &seal_name, &file)? {
-        return Ok(Err(seal::broken(&file).replace("task", "epic")));
-    }
-    if !proof::is_verified(&text) {
-        return Ok(Err(format!(
-            "the proof of {name} is not green; the results are in {file}. Correct that, then \
-             `devflow epic verify`."
-        )));
-    }
-    if let Some(problem) = review::problem(&repository, &on.epic, &code)? {
-        return Ok(Err(format!(
-            "{problem}. The review comes before the acceptance."
-        )));
-    }
+    let text = match proved_and_reviewed(&repository, &on, &code, "devflow epic verify")? {
+        Ok(text) => text,
+        Err(reason) => return Ok(Err(reason)),
+    };
 
     let date = today(root)?;
     let mut text = text;

@@ -82,7 +82,7 @@ pub fn start(dir: &Path, id: EpicId) -> Answer {
 }
 
 /// A file that is there already stays as it is.
-fn write(
+pub(crate) fn write(
     root: &Path,
     written: &mut WrittenFiles,
     epic: &Epic,
