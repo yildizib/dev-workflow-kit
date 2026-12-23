@@ -25,3 +25,5 @@ Out of scope: debts that only a real run against GitHub can pay; signing the pac
 - The file of `install.sh` on `gh-pages` is the developer's decision, by a pull request from a `pages/` branch.
 
 ## Change log
+
+- 2026-12-23: T05: The developer approved the new text of E24-T05-C2: the install page fetches install.sh from main, so nothing goes to gh-pages.

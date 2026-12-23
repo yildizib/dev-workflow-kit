@@ -6,7 +6,9 @@
 # changed before the package is checked, and no file of the shell is ever edited.
 #
 #   DEVFLOW_HOME          where the program goes (default ~/.devflow)
-#   DEVFLOW_VERSION       the version to install (default: the latest release)
+#   DEVFLOW_VERSION       the version to install (default: the newest release that has a package
+#                         for this platform)
+#   DEVFLOW_RELEASES_URL  the list of releases, newest first, as the API of GitHub gives it
 #   DEVFLOW_RELEASE_URL   the folder that holds the package files (default: the release on GitHub)
 set -eu
 
@@ -32,8 +34,22 @@ for tool in curl tar; do
     command -v "$tool" >/dev/null 2>&1 || fail "$tool is needed and was not found."
 done
 
-# The version: the latest release is the one that GitHub redirects to.
+# The version: the newest release that has a package for this platform. A newer release without
+# one (a failed build, another platform only) is skipped. When the list cannot be read, the
+# release that GitHub names as the latest is meant.
 version=${DEVFLOW_VERSION:-}
+if [ -z "$version" ]; then
+    listing=${DEVFLOW_RELEASES_URL:-https://api.github.com/repos/yildizib/dev-workflow-kit/releases?per_page=30}
+    tags=$(curl -fsSL "$listing" 2>/dev/null |
+        sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p') || tags=
+    for candidate in $tags; do
+        folder=${DEVFLOW_RELEASE_URL:-$repository/releases/download/v$candidate}
+        if curl -fsSL -r 0-0 -o /dev/null "$folder/devflow-$candidate-$target.tar.gz" 2>/dev/null; then
+            version=$candidate
+            break
+        fi
+    done
+fi
 if [ -z "$version" ]; then
     latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$repository/releases/latest") ||
         fail "the latest release could not be found at $repository."
