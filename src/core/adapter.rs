@@ -140,6 +140,13 @@ pub trait Adapter {
     /// developer (decision record 0007).
     fn mark(&self) -> Option<&'static str>;
 
+    /// The variable of the environment that holds the session of the tool for the commands that
+    /// it starts; the git hook finds the model recorded for that session with it. `None` for a
+    /// tool that sets none, whose commits are then not compared with a model.
+    fn session_variable(&self) -> Option<&'static str> {
+        None
+    }
+
     /// What a real session showed about the commands of a tool with no mark: that they do not
     /// come from an interactive terminal (decision record 0007). `None` when it was not shown.
     fn terminal_proof(&self) -> Option<&'static str> {
@@ -170,6 +177,10 @@ pub trait Adapter {
 
     /// The guide that the tool reads, from the root of the project, when it has one of its own.
     fn guide_file(&self) -> Option<&'static str>;
+
+    /// The files of the tool that belong to one machine, so `.gitignore` names them: settings of
+    /// one developer, logs, credentials.
+    fn ignored_files(&self) -> &'static [&'static str];
 
     /// The file that holds the hooks of devflow, from the root of the project.
     fn hooks_file(&self) -> &'static str;
@@ -289,6 +300,9 @@ pub mod tests {
         }
         fn guide_file(&self) -> Option<&'static str> {
             None
+        }
+        fn ignored_files(&self) -> &'static [&'static str] {
+            &[".stand/local.json"]
         }
         fn hooks_file(&self) -> &'static str {
             ".stand/hooks.json"

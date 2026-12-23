@@ -260,3 +260,78 @@ fn e15_t03_c1_the_readme_has_the_install_part_below_what_devflow_solves_and_a_st
     assert!(own_file("install.sh")?.starts_with("#!/bin/sh"));
     Ok(())
 }
+
+/// Runs the script without a version: the newest release with a package for the platform.
+fn install_newest(dir: &TempDir, system: &str, machine: &str) -> io::Result<Run> {
+    let fake = fake_tools(dir, system, machine)?;
+    let home = dir.path().join("home");
+    fs::create_dir_all(&home)?;
+    let release = dir.path().join("release");
+    let listing = dir.path().join("releases.json");
+    let tags = ["v3.0.0", "v2.0.0", "v1.0.0"];
+    let entries: Vec<String> = tags
+        .iter()
+        .map(|tag| format!("  {{\n    \"tag_name\": \"{tag}\",\n    \"draft\": false\n  }}"))
+        .collect();
+    fs::write(&listing, format!("[\n{}\n]\n", entries.join(",\n")))?;
+    let output = Command::new("/bin/sh")
+        .arg(SCRIPT)
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", format!("{fake}:{TOOLS}"))
+        .env("TMPDIR", dir.path())
+        .env(
+            "DEVFLOW_RELEASES_URL",
+            format!("file://{}", listing.display()),
+        )
+        .env(
+            "DEVFLOW_RELEASE_URL",
+            format!("file://{}", release.display()),
+        )
+        .output()?;
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    Ok(Run {
+        code: output.status.code(),
+        said: String::from_utf8_lossy(&text).into_owned(),
+    })
+}
+
+#[test]
+fn e24_t05_c1_without_a_version_the_newest_release_with_a_package_for_the_platform_is_taken()
+-> io::Result<()> {
+    // 3.0.0 has no package at all, 2.0.0 only for macOS, 1.0.0 for both.
+    let dir = TempDir::new("install-newest-linux")?;
+    release_folder(&dir, "1.0.0")?;
+    release_folder(&dir, "2.0.0")?;
+    fs::remove_file(dir.path().join("release/devflow-2.0.0-linux_x64.tar.gz"))?;
+    let run = install_newest(&dir, "Linux", "x86_64")?;
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    assert!(
+        run.said.contains("devflow 1.0.0 is installed"),
+        "{}",
+        run.said
+    );
+
+    let dir = TempDir::new("install-newest-mac")?;
+    release_folder(&dir, "1.0.0")?;
+    release_folder(&dir, "2.0.0")?;
+    fs::remove_file(dir.path().join("release/devflow-2.0.0-linux_x64.tar.gz"))?;
+    let run = install_newest(&dir, "Darwin", "arm64")?;
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    assert!(
+        run.said.contains("devflow 2.0.0 is installed"),
+        "{}",
+        run.said
+    );
+
+    // A version that is named is taken as it is, also when it is not the newest.
+    let dir = TempDir::new("install-named")?;
+    release_folder(&dir, "1.0.0")?;
+    let run = install(&dir, "Linux", "x86_64", TOOLS)?;
+    assert!(
+        run.said.contains("devflow 1.0.0 is installed"),
+        "{}",
+        run.said
+    );
+    Ok(())
+}

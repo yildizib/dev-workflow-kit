@@ -21,7 +21,7 @@ For Claude Code:
 1. **Mark.** `CLAUDE_CODE_CHILD_SESSION=1`.
 2. **Not `CLAUDECODE`.** IDE extensions set it in the developer's own terminal too.
 3. **Model.** The PreToolUse hook gets the `model` in its input; `CLAUDE_CODE_SESSION_ID` equals its `session_id`.
-4. **Unknown model.** The decision was that a commit is refused when no model is recorded, and that the tag is the recorded model. The code does not do it yet: it is a debt (`docs/plan/debts.md`). No name is guessed.
+4. **Unknown model.** The decision was that a commit is refused when no model is recorded, and that the tag is the recorded model. Done so far (E24): the git hook reads the model recorded for the session, found through `session_variable` of the adapter, and refuses an agent commit whose tag does not name it; a change of the model changes the record, so the old tag is refused. Not done: a commit with no record at all still goes on, because a tool without a session variable, or a session that recorded nothing, would otherwise refuse the agent for no fault of its own. The hard rule comes when every adapter has proven that it records its model; it stays a debt (`docs/plan/debts.md`). No name is guessed.
 5. **A command typed with `!`.** It counts as the agent's, because Claude Code marks it too and a git hook cannot tell the two apart. The developer runs their own commits and developer-only steps in a normal terminal, and the message of a refusal says so.
 
 ## Why not

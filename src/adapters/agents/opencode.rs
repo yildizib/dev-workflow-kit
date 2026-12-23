@@ -202,6 +202,10 @@ impl Adapter for OpenCode {
         None
     }
 
+    fn ignored_files(&self) -> &'static [&'static str] {
+        &[".opencode/node_modules/", ".opencode/*.lock"]
+    }
+
     fn hooks_file(&self) -> &'static str {
         HOOKS_FILE
     }
