@@ -21,11 +21,11 @@ Out of scope: finding why a run of E22 took the offline path once, when `gh` ans
 Documents: none
 
 ## T02 wait-for-a-run
-status: in_progress | issue: github#365 | branch: feature/E23-T02-wait-for-a-run | pr: | depends: T01
+status: verified | issue: github#365 | branch: feature/E23-T02-wait-for-a-run | pr: | depends: T01
 Goal: The contract of a code host can start the run that builds a release, wait for it, and list what the release holds.
-- [ ] E23-T02-C1: The contract has the operations start a run for a tag, wait for it (success, failure, or no run found within the time) and list the files of the release of a tag, and a host that fills only the issues does not have to fill them.
-- [ ] E23-T02-C2: The GitHub adapter does them with `gh workflow run`, `gh run list`, `gh run watch` and `gh release view`, which tests show with a stand-in `gh`: success, a failed run, no run and a release without files.
-- [ ] E23-T02-C3: The local adapter refuses them, and the rules of the steps of an agent give the same answers as before for the commands of runs and releases.
+- [x] E23-T02-C1: The contract has the operations start a run for a tag, wait for it (success, failure, or no run found within the time) and list the files of the release of a tag, and a host that fills only the issues does not have to fill them.
+- [x] E23-T02-C2: The GitHub adapter does them with `gh workflow run`, `gh run list`, `gh run watch` and `gh release view`, which tests show with a stand-in `gh`: success, a failed run, no run and a release without files.
+- [x] E23-T02-C3: The local adapter refuses them, and the rules of the steps of an agent give the same answers as before for the commands of runs and releases.
 Out of scope: the workflow file; the choice at `release ship`
 Documents: docs/forge-adapters.md
 
