@@ -39,7 +39,7 @@ Out of scope: a real run of the workflow (a debt that stays); signing; other tar
 Documents: docs/forge-adapters.md, docs/commands.md
 
 ## T04 ship-version-check-tests
-status: verified | issue: github#369 | branch: feature/E23-T04-ship-version-check-tests | pr: | depends: T03
+status: completed | issue: github#369 | branch: feature/E23-T04-ship-version-check-tests | pr: #370 (d2db0a8) | depends: T03
 Goal: A ship that needs the developer's terminal can be driven by a test, and the version check of `release ship` and `fix ship` has tests of its own.
 - [x] E23-T04-C1: A functional test runs `release ship` with the answers on standard input and a stand-in `gh`, and shows that a project that reports another version than the release is refused before anything is asked of the host.
 - [x] E23-T04-C2: The same for `fix ship`.
