@@ -8,10 +8,10 @@ use crate::adapters::{agent, github, project_files, terminal};
 use crate::cli::documents::{Answer, DocumentError, today};
 use crate::cli::epic::{check_open, newest};
 use crate::cli::secrets;
+use crate::core::connection::merged_here;
 use crate::core::kit::CONFIG;
 use crate::core::message::{self, is_tag};
 use crate::core::{criteria, cycle, documents, epic, review as review_rules};
-use crate::formats::config::Tracker;
 use crate::formats::status_line::with_value;
 use crate::formats::tasks::{self, ProofKind};
 use crate::formats::terms::Status;
@@ -299,10 +299,11 @@ fn squash(repository: &Repository, ready: &Ready) -> Result<Result<Merged, Strin
         &ready.base,
         &ready.with_trailers(&ready.message),
     )?;
-    // A project that is carried to GitHub has something to catch up with.
-    let place = match config.trackers.contains(&Tracker::Github) {
-        true => format!("pending (local {commit:.7})"),
-        false => format!("local ({commit:.7})"),
+    // A project that is carried to a host has something to catch up with.
+    let Some(place) = merged_here(&connection, &commit) else {
+        return Ok(Err(
+            "the host is connected, so the merge is made there and not on this machine.".to_owned(),
+        ));
     };
     Ok(Ok(Merged {
         commit,
