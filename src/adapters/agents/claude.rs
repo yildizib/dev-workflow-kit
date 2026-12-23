@@ -233,6 +233,14 @@ impl Adapter for Claude {
         Some("CLAUDE.md")
     }
 
+    fn ignored_files(&self) -> &'static [&'static str] {
+        &[
+            ".claude/settings.local.json",
+            ".claude/worktrees/",
+            "CLAUDE.local.md",
+        ]
+    }
+
     fn hooks_file(&self) -> &'static str {
         HOOKS_FILE
     }

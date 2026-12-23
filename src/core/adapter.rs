@@ -171,6 +171,10 @@ pub trait Adapter {
     /// The guide that the tool reads, from the root of the project, when it has one of its own.
     fn guide_file(&self) -> Option<&'static str>;
 
+    /// The files of the tool that belong to one machine, so `.gitignore` names them: settings of
+    /// one developer, logs, credentials.
+    fn ignored_files(&self) -> &'static [&'static str];
+
     /// The file that holds the hooks of devflow, from the root of the project.
     fn hooks_file(&self) -> &'static str;
 
@@ -289,6 +293,9 @@ pub mod tests {
         }
         fn guide_file(&self) -> Option<&'static str> {
             None
+        }
+        fn ignored_files(&self) -> &'static [&'static str] {
+            &[".stand/local.json"]
         }
         fn hooks_file(&self) -> &'static str {
             ".stand/hooks.json"

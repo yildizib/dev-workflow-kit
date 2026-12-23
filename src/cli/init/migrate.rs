@@ -143,7 +143,12 @@ fn renewed(repository: &Repository, work: &str, project: &str) -> Result<Vec<Cha
             continue;
         }
         let base = old.clone().unwrap_or_default();
-        match kit::with_devflow(path, &base, &guides) {
+        match kit::with_devflow(
+            path,
+            &base,
+            &guides,
+            &crate::adapters::agents::ignored_files(),
+        ) {
             Some(Ok(text)) => consider(path, old, text),
             Some(Err(line)) => {
                 return Err(refused(format!(
