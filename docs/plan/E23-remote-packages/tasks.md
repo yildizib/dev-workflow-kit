@@ -13,7 +13,7 @@ that no test can prove E23-T01-C3 [manual]: ...
 -->
 
 ## T01 epic-close-path
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#363 | branch: feature/E23-T01-epic-close-path | pr: | depends: none
 Goal: `epic close` opens and merges the pull request when the host answers, and tells the truth and the next step when it merges on this machine.
 - [ ] E23-T01-C1: With a host that answers, `epic close` pushes the branch, opens the pull request into `develop` and merges it, which a test shows with a stand-in `gh` and its log of calls.
 - [ ] E23-T01-C2: With a host that is named but does not answer, `epic close` merges on this machine, says that it did, and names as its next step a pull request from a branch that holds the merge commit, not a push to `develop`.
