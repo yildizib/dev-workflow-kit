@@ -12,13 +12,13 @@ use crate::adapters::{agent, github, project_files, terminal};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::core::release;
+use crate::formats::config::Config;
 
 const MAIN: &str = "main";
 
 /// Ships the release of the checked-out branch, for the code that the full QA was green for.
 pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {
     let repository = Repository::find(dir)?;
-    let root = &repository.root;
     let version = match on_release(&repository) {
         Ok(version) => version,
         Err(reason) => return Ok(Err(reason)),
@@ -57,15 +57,9 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
             )));
         }
     }
-    let config = project_files::config(root)?.unwrap_or_default();
-    let remote = repository.remote()?;
-    let connected = github::connection(&repository, &config)?.is_connected();
-    let (true, Some(remote)) = (connected, remote) else {
-        return Ok(Err(
-            "a release is shipped by a pull request on GitHub: it needs the tracker github, a \
-             remote, and `gh` logged in."
-                .to_owned(),
-        ));
+    let (config, remote) = match connection(&repository)? {
+        Ok(found) => found,
+        Err(reason) => return Ok(Err(reason)),
     };
     let Some(notes) = repository.file_in(&commit, &release::notes_file(&version))? else {
         return Ok(Err(format!(
@@ -96,6 +90,80 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
             )));
         }
     }
+    let branch = release::branch(&version);
+    let publication = Publication {
+        version: &version,
+        branch: &branch,
+        commit: &commit,
+        notes: &notes,
+        title: "Release",
+        merge_message: format!("Release {version}: Merge the release into {MAIN}"),
+        again: "`devflow release ship`",
+    };
+    let (merge, files) = match publish(dir, out, &repository, &config, &remote, &publication)? {
+        Ok(done) => done,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    writeln!(
+        out,
+        "\nRelease {version} is shipped: {MAIN} is at {merge:.7}, the tag is {tag}, and the \
+         release is published with {files} files.\n\nNext step: `devflow release finish` takes \
+         {branch} back into {WORK}.",
+        WORK = crate::core::kit::WORK
+    )?;
+    Ok(Ok(Exit::Passed))
+}
+
+/// The settings of the project and the remote, when a pull request can be made on GitHub.
+pub(crate) fn connection(
+    repository: &Repository,
+) -> Result<Result<(Config, String), String>, DocumentError> {
+    let config = project_files::config(&repository.root)?.unwrap_or_default();
+    let remote = repository.remote()?;
+    let connected = github::connection(repository, &config)?.is_connected();
+    let (true, Some(remote)) = (connected, remote) else {
+        return Ok(Err(
+            "a release is shipped by a pull request on GitHub: it needs the tracker github, a \
+             remote, and `gh` logged in."
+                .to_owned(),
+        ));
+    };
+    Ok(Ok((config, remote)))
+}
+
+/// What goes to GitHub: the branch, the pull request into `main`, the tag and the release.
+pub(crate) struct Publication<'a> {
+    pub version: &'a str,
+    pub branch: &'a str,
+    pub commit: &'a str,
+    pub notes: &'a str,
+    /// The first word of the pull request: `Release` or `Hotfix`.
+    pub title: &'a str,
+    pub merge_message: String,
+    /// The command to run again after a failure, as the developer types it.
+    pub again: &'a str,
+}
+
+/// Pushes the branch, merges its pull request into `main`, sets the tag, builds the packages and
+/// publishes the release. Gives the merge commit and the number of files of the release.
+pub(crate) fn publish(
+    dir: &Path,
+    out: &mut dyn Write,
+    repository: &Repository,
+    config: &Config,
+    remote: &str,
+    publication: &Publication<'_>,
+) -> Result<Result<(String, usize), String>, DocumentError> {
+    let root = &repository.root;
+    let Publication {
+        version,
+        branch,
+        commit,
+        notes,
+        title: kind,
+        ..
+    } = publication;
+    let tag = release::tag(version);
     let mut done: Vec<String> = Vec::new();
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
@@ -103,19 +171,19 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
             false => format!("Done: {}.", done.join(", ")),
         };
         Ok(Err(format!(
-            "the release is not shipped: {reason}. {seen} Correct it and run `devflow release \
-             ship` again; what is done is not repeated."
+            "the release is not shipped: {reason}. {seen} Correct it and run {} again; what is \
+             done is not repeated.",
+            publication.again
         )))
     };
-    let branch = release::branch(&version);
-    if let Err(error) = repository.push_branch(&remote, &branch) {
+    if let Err(error) = repository.push_branch(remote, branch) {
         return stop(&done, error.to_string());
     }
     done.push(format!("{branch} is pushed"));
-    if repository.remote_commit(&remote, MAIN)?.is_none() {
+    if repository.remote_commit(remote, MAIN)?.is_none() {
         return stop(&done, format!("{MAIN} is not on {remote}"));
     }
-    let existing = match github::pull_request_into(root, &branch, MAIN) {
+    let existing = match github::pull_request_into(root, branch, MAIN) {
         Ok(found) => found.filter(|found| found.state != github::State::Closed),
         Err(reason) => {
             return stop(
@@ -127,9 +195,9 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
     let number = match &existing {
         Some(found) => found.number,
         None => {
-            let title = format!("Release {version}");
+            let title = format!("{kind} {version}");
             let body = format!("The release was verified and the developer said yes.\n\n{notes}");
-            match github::create_pull_request(root, MAIN, &branch, &title, &body) {
+            match github::create_pull_request(root, MAIN, branch, &title, &body) {
                 Ok(number) => {
                     done.push(format!("pull request #{number} is opened"));
                     number
@@ -148,13 +216,7 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
             state: github::State::Merged,
             ..
         }) => Ok(()),
-        _ => github::merge_pull_request(
-            root,
-            number,
-            &commit,
-            &format!("Release {version}: Merge the release into {MAIN}"),
-            "",
-        ),
+        _ => github::merge_pull_request(root, number, commit, &publication.merge_message, ""),
     };
     if let Err(reason) = merged {
         return stop(
@@ -163,17 +225,17 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
         );
     }
     done.push(format!("pull request #{number} is merged"));
-    let merge = match repository.fetch_branch(&remote, MAIN) {
+    let merge = match repository.fetch_branch(remote, MAIN) {
         Ok(merge) => merge,
         Err(error) => return stop(&done, error.to_string()),
     };
-    if !repository.is_before(&commit, &merge)? {
+    if !repository.is_before(commit, &merge)? {
         return stop(
             &done,
             format!("the merge of #{number} does not hold {branch}"),
         );
     }
-    if repository.content(&merge)? != repository.content(&commit)? {
+    if repository.content(&merge)? != repository.content(commit)? {
         return stop(
             &done,
             format!(
@@ -197,7 +259,7 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
             }
         }
     }
-    if let Err(error) = repository.push_tag(&remote, &tag) {
+    if let Err(error) = repository.push_tag(remote, &tag) {
         return stop(&done, error.to_string());
     }
     done.push(format!("the tag {tag} is set"));
@@ -209,7 +271,7 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
     let mut assets = Vec::new();
     if config.package.is_some() {
         writeln!(out, "Packages")?;
-        match package(dir, &version, out)? {
+        match package(dir, version, out)? {
             Ok(Exit::Passed) => {}
             Ok(_) => return stop(&done, "a package could not be built".to_owned()),
             Err(reason) => return stop(&done, reason),
@@ -217,7 +279,7 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
         let made = repository
             .common_folder()?
             .join("devflow/release")
-            .join(&version);
+            .join(version);
         let listed = fs::read_dir(&made).map_err(DocumentError::Output)?;
         for entry in listed {
             let path = entry.map_err(DocumentError::Output)?.path();
@@ -233,10 +295,10 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
     let folder = repository
         .common_folder()?
         .join("devflow/release")
-        .join(&version);
+        .join(version);
     fs::create_dir_all(&folder).map_err(DocumentError::Output)?;
     let notes_path = folder.join("notes.md");
-    fs::write(&notes_path, &notes).map_err(DocumentError::Output)?;
+    fs::write(&notes_path, notes).map_err(DocumentError::Output)?;
     if let Err(reason) = github::create_release(
         root,
         &tag,
@@ -249,13 +311,5 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
             format!("the release could not be published ({reason})"),
         );
     }
-    writeln!(
-        out,
-        "\nRelease {version} is shipped: {MAIN} is at {merge:.7}, the tag is {tag}, and the \
-         release is published with {} files.\n\nNext step: `devflow release finish` takes {branch} \
-         back into {WORK}.",
-        assets.len(),
-        WORK = crate::core::kit::WORK
-    )?;
-    Ok(Ok(Exit::Passed))
+    Ok(Ok((merge, assets.len())))
 }

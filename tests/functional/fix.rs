@@ -4,6 +4,8 @@ use std::fs;
 use std::io;
 
 use crate::epic_start::{PLAN, project};
+use crate::hook_branches::git;
+use crate::release::{gh_env, shippable};
 use crate::repository::TempDir;
 use crate::task_start::{EPIC, TASKS, project_with, run};
 use crate::task_verify::{CONFIG, change, read, tests};
@@ -230,5 +232,139 @@ fn e13_t03_c2_the_review_works_on_a_fix_branch_for_the_code_of_the_proof() -> io
     let (code, text) = run(&dir, &["epic", "verify"])?;
     assert_ne!(code, Some(0), "{text}");
     assert!(text.contains("fix verify"), "{text}");
+    Ok(())
+}
+
+const HOTFIX_PLAN: &str = "\
+# Plan
+
+Status: accepted (2026-12-21)
+
+## Release 1.0.1: hotfix
+
+Must have:
+- crash is fixed
+
+### E02 payment
+status: in_progress | depends: none | fix: hotfix
+Goal: It pays again.
+Out of scope: refunds
+";
+
+const HOTFIX_TASKS: &str = "\
+# E02 payment: tasks
+
+## T01 crash
+status: planned | issue: | branch: | pr: | depends: none
+Goal: The crash is gone.
+- [ ] E02-T01-C1 [manual]: The crash is gone.
+Out of scope: refunds
+Documents: none
+";
+
+fn commit(dir: &TempDir, message: &str) -> io::Result<()> {
+    dir.git(&["add", "-A"])?;
+    let args = [
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "--quiet",
+        "--message",
+        message,
+    ];
+    git(dir, &args).map(|_| ())
+}
+
+/// A hotfix epic that is verified and reviewed, with a remote, the stand-in `gh`, and the tag
+/// `v1.0.0` on `main`.
+fn shippable_hotfix(name: &str, extra: &str) -> io::Result<TempDir> {
+    let dir = shippable(name, &[], extra)?;
+    dir.git(&["tag", "v1.0.0", "main"])?;
+    dir.git(&["checkout", "--quiet", "-b", "hotfix/E02-payment"])?;
+    let folder = dir.path().join("docs/plan/E02-payment");
+    fs::create_dir_all(&folder)?;
+    fs::write(dir.path().join("docs/plan/plan.md"), HOTFIX_PLAN)?;
+    fs::write(folder.join("epic.md"), EPIC)?;
+    fs::write(folder.join("tasks.md"), HOTFIX_TASKS)?;
+    fs::remove_file(dir.path().join("docs/releases/1.0.0.md"))?;
+    commit(&dir, "E02: Plan the epic")?;
+    let (code, text) = run(&dir, &["fix", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    commit(&dir, "E02: Record the proof")?;
+    let (code, text) = run(&dir, &["epic", "review", "clean"])?;
+    assert_eq!(code, Some(0), "{text}");
+    commit(&dir, "E02: Record the review")?;
+    Ok(dir)
+}
+
+fn fix_ship(dir: &TempDir, version: &str, typed: &str) -> io::Result<(Option<i32>, String)> {
+    let output = dir.devflow_in_terminal_with(&["fix", "ship", version], typed, &gh_env(dir))?;
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    Ok((
+        output.status.code(),
+        String::from_utf8_lossy(&text).into_owned(),
+    ))
+}
+
+#[test]
+fn e13_t04_c1_a_hotfix_ships_only_with_review_proof_version_qa_and_the_developer() -> io::Result<()>
+{
+    let dir = shippable_hotfix("fix-ship-gate", "")?;
+    // An agent, or a command with no terminal.
+    let (code, text) = run(&dir, &["fix", "ship", "1.0.1"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("only the developer ships"), "{text}");
+    // The version must be the next patch after the last tag.
+    let (code, text) = fix_ship(&dir, "1.1.0", "yes\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("next patch version after the last tag: 1.0.1"),
+        "{text}"
+    );
+    // The answer must be yes.
+    let (code, text) = fix_ship(&dir, "1.0.1", "no\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("was not shipped"), "{text}");
+    assert!(dir.git_answer(&["tag", "--list", "v1.0.1"])?.is_empty());
+    // Other code than the one that was proved and reviewed.
+    fs::write(dir.path().join("late.txt"), "late\n")?;
+    commit(&dir, "E02: late")?;
+    let (code, text) = fix_ship(&dir, "1.0.1", "yes\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("is for other code"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e13_t04_c2_a_hotfix_is_merged_into_main_tagged_and_published() -> io::Result<()> {
+    let dir = shippable_hotfix("fix-ship-all", "")?;
+    let (code, text) = fix_ship(&dir, "1.0.1", "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Hotfix 1.0.1 is shipped"), "{text}");
+    let notes = fs::read_to_string(dir.path().join("docs/releases/1.0.1.md"))?;
+    assert!(notes.contains("## E02 payment"), "{notes}");
+    // The notes are one commit by devflow.
+    let subject = dir.git_answer(&["log", "-1", "--format=%s", "--", "docs/releases/1.0.1.md"])?;
+    assert!(
+        subject.contains("Write the release notes of the hotfix"),
+        "{subject}"
+    );
+    let log = crate::task_pull_request::calls(&dir);
+    assert!(
+        log.contains("pr|create|--base|main|--head|hotfix/E02-payment|--title|Hotfix 1.0.1|"),
+        "{log}"
+    );
+    assert!(
+        log.contains("pr|merge|1|--merge|--match-head-commit|"),
+        "{log}"
+    );
+    assert!(log.contains("release|create|v1.0.1|--verify-tag|"), "{log}");
+    let merge = crate::task_pull_request::remote(&dir, &["rev-parse", "refs/heads/main"])?;
+    assert_eq!(
+        crate::task_pull_request::remote(&dir, &["rev-parse", "refs/tags/v1.0.1^{commit}"])?,
+        merge
+    );
+    let parents = crate::task_pull_request::remote(&dir, &["log", "-1", "--format=%P", &merge])?;
+    assert_eq!(parents.split_whitespace().count(), 2, "{parents}");
     Ok(())
 }

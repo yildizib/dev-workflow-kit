@@ -100,6 +100,8 @@ Commands:
                 failures of a full QA from release/<version>
   fix verify
                 Run the checks of a task and the tests of every criterion on the fix branch
+  fix ship <version>
+                Ship a verified hotfix: its full QA, a pull request into main, the tag and the release
   release check [<version>]
                 Say which epics keep a release from starting, and show its must-have list
   release start <version> [AI-<vendor>-<model>]
@@ -206,7 +208,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         }
         "sync" => "status or push",
         "release" => "check, start, verify, package, ship or finish",
-        "fix" => "start or verify",
+        "fix" => "start, verify or ship",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -258,6 +260,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "epic start"
             | "fix start"
             | "fix verify"
+            | "fix ship"
             | "epic check"
             | "epic update"
             | "epic review"
@@ -310,6 +313,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "epic start" => 2,
         "fix start" => 3,
         "fix verify" => 0,
+        "fix ship" => 1,
         "release check" => 1,
         "release start" => 2,
         "release verify" => 0,
@@ -700,6 +704,16 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
             Err(error) => return failed(err, &error),
         },
+        "fix ship" => {
+            let Some(version) = rest.first().map(|word| word.to_string_lossy().into_owned()) else {
+                return wrong_use(err, "it is `devflow fix ship <version>`, as 0.2.1");
+            };
+            match fix::ship(&std::env::current_dir()?, &version, out) {
+                Ok(Ok(exit)) => return Ok(exit),
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
         "fix verify" => match epic::verify_fix(&std::env::current_dir()?, out) {
             Ok(Ok(exit)) => return Ok(exit),
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),

@@ -11,7 +11,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
-- [Fix](#fix): `fix start`, `fix start --release`, `fix verify`
+- [Fix](#fix): `fix start`, `fix start --release`, `fix verify`, `fix ship`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -232,6 +232,16 @@ Checks a fix epic on its branch, in the foreground. Runs the checks of a task (n
 - A red check, a red test and a criterion without a test are named.
 - Then `devflow epic review` works on the fix branch for the same code. There is no acceptance step: the developer decides at the ship step.
 - `devflow epic verify` refuses a fix epic, and `devflow fix verify` an ordinary one.
+
+### `devflow fix ship <version>` (developer)
+
+Ships a verified hotfix: `<version>` goes into `main` with its tag and its release. Only the developer, in a terminal of their own. Refused unless:
+
+- the version is the next patch version after the last tag;
+- the proof of `fix verify` is green for this code, and the review of the epic is complete for it;
+- the tracker is `github`, there is a remote, and `gh` is logged in.
+
+Then it writes the release notes (`docs/releases/<version>.md`, from the epic) as one commit by devflow, runs the full QA on this code (with the secret scan over the whole history) and writes its proof, and shows the notes and asks `yes`. After `yes` it tries the packages, pushes the branch, opens the pull request into `main` and merges it with a merge commit, sets the tag on the merge, builds the packages from the tag and publishes the release, as `release ship` does. What is done is not repeated when it runs again.
 
 ## GitHub
 

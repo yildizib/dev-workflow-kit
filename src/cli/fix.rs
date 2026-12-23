@@ -13,6 +13,10 @@ use crate::core::{epic, fix, release};
 use crate::formats::plan;
 use crate::formats::terms::is_name;
 
+mod ship;
+
+pub use ship::ship;
+
 const MAIN: &str = "main";
 
 /// Opens a hotfix: the branch `hotfix/E<ID>-<topic>` from `main`, the frames of its two files,

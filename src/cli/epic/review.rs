@@ -20,7 +20,7 @@ pub enum Reading<'a> {
 }
 
 /// The epic that is checked out, when its tasks are all closed and nothing is left to clean.
-pub(super) fn ready(repository: &Repository) -> Result<Result<OnEpic, String>, DocumentError> {
+pub(crate) fn ready(repository: &Repository) -> Result<Result<OnEpic, String>, DocumentError> {
     let on = repository.branch.as_deref().unwrap_or_default();
     // A fix epic is open beside the open epic, and has no task branches to close.
     let is_fix = on.starts_with("hotfix/");

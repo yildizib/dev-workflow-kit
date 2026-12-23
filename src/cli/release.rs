@@ -24,7 +24,10 @@ use crate::formats::terms::Status;
 
 pub use finished::finish as back;
 pub use package::package;
+pub(crate) use package::preflight;
 pub use ship::ship;
+pub(crate) use ship::{Publication, connection, publish};
+pub(crate) use verify::{Standing, full_qa, standing};
 pub use verify::{proof_file, verify};
 
 /// The plan as `develop` holds it, or why there is none.
