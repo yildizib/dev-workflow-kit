@@ -322,11 +322,29 @@ fn changes_git(name: &str) -> bool {
         || ["GIT_DIR", "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR"].contains(&name)
 }
 
+/// The variable with which devflow marks a commit of its own. A branch of a release trusts it, so
+/// an agent must not set it: neither in front of a command nor by `export` or `env`.
+const COMMIT_OF_DEVFLOW: &str = "DEVFLOW_COMMIT";
+
+fn sets_commit_of_devflow(segment: &Segment) -> bool {
+    segment.env.iter().any(|name| name == COMMIT_OF_DEVFLOW)
+        || segment.words.iter().any(|word| {
+            word.strip_prefix(COMMIT_OF_DEVFLOW)
+                .is_some_and(|rest| rest.starts_with('='))
+        })
+}
+
 fn classify(segment: &Segment, context: &Context<'_>) -> Step {
     let words = &segment.words;
     let Some(first) = words.first() else {
         return Step::default();
     };
+    if sets_commit_of_devflow(segment) {
+        return Step {
+            blocked: Some("setting the mark of a commit that only devflow makes"),
+            ..step("DEVFLOW_COMMIT")
+        };
+    }
     let program = program(first);
     let rest: Vec<&str> = words[1..].iter().map(String::as_str).collect();
     match program {
@@ -920,6 +938,32 @@ mod tests {
                 matches!(&decision, Decision::Ask(text) if text.contains("developer")),
                 "{command}: {decision:?}"
             );
+        }
+    }
+
+    #[test]
+    fn e24_t01_c1_an_agent_cannot_set_the_mark_of_a_commit_of_devflow() {
+        let feature = Some("feature/E24-T01-x");
+        for command in [
+            "DEVFLOW_COMMIT=1 git commit -m x",
+            "export DEVFLOW_COMMIT=1",
+            "env DEVFLOW_COMMIT=1 git commit -m x",
+            "git add . && DEVFLOW_COMMIT=1 git commit -m x",
+        ] {
+            let decision = decide_with(command, &all(), feature, Proof::Complete);
+            assert!(
+                matches!(&decision, Decision::Block(text) if text.contains("DEVFLOW_COMMIT")),
+                "{command}: {decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn e24_t01_c2_a_command_that_only_names_the_variable_is_not_blocked() {
+        let feature = Some("feature/E24-T01-x");
+        for command in ["grep DEVFLOW_COMMIT src/cli/hook.rs", "git status"] {
+            let decision = decide_with(command, &all(), feature, Proof::Complete);
+            assert!(!is_deny(&decision), "{command}: {decision:?}");
         }
     }
 
