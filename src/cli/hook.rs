@@ -84,7 +84,8 @@ fn place(repository: &Repository, staged: &[PathBuf]) -> Result<Vec<String>, Hoo
         }
         Content::Merge { is_from_work }
     };
-    let reason = commit::misplaced(branch, content);
+    let by_devflow = std::env::var_os("DEVFLOW_COMMIT").is_some_and(|value| value == "1");
+    let reason = commit::misplaced(branch, content, by_devflow);
     Ok(reason.iter().map(ToString::to_string).collect())
 }
 

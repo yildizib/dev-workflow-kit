@@ -1,6 +1,13 @@
 //! `devflow init`: sets devflow up in a project.
 
+mod apply;
 mod existing;
+mod migrate;
+mod survey;
+
+pub use apply::apply as migrate_apply;
+pub use migrate::kit as migrate_kit;
+pub use survey::preview as migrate_preview;
 
 use std::fmt::{self, Write};
 use std::fs;
@@ -8,11 +15,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::hooks;
+use crate::adapters::agents;
 use crate::adapters::git::{self, GitError, Repository};
 use crate::adapters::hooks::Hooks;
 use crate::adapters::program::Copy;
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::written_files::WrittenFiles;
+use crate::core::adapter::Adapter;
 use crate::core::kit::{self, BRANCHES, CONFIG, INSTALL, PAGES, PLAN, WORK};
 
 #[derive(Debug)]
@@ -41,11 +50,18 @@ pub enum InitError {
         file: String,
         error: io::Error,
     },
+    /// The hooks file of a tool is not understood, so the hooks of devflow are not written.
+    Hooks {
+        file: &'static str,
+        why: String,
+    },
     /// The first error, and what could not be brought back.
     Left {
         error: Box<InitError>,
         left: Vec<PathBuf>,
     },
+    /// `migrate` stops, and says why in its own words.
+    Refused(String),
     Text(fmt::Error),
 }
 
@@ -95,11 +111,17 @@ impl fmt::Display for InitError {
             Self::NotWritten { file, error } => {
                 write!(f, "{file} could not be written: {error}. Nothing was kept.")
             }
+            Self::Hooks { file, why } => write!(
+                f,
+                "{file} is not understood ({why}), so the hooks of devflow are not written. \
+                 Correct it by hand, or leave the tool out. Nothing was kept."
+            ),
             Self::Left { error, left } => {
                 write!(f, "{error} These could not be brought back:")?;
                 left.iter()
                     .try_for_each(|path| write!(f, " {}", path.display()))
             }
+            Self::Refused(text) => f.write_str(text),
             Self::Text(error) => error.fmt(f),
         }
     }
@@ -123,8 +145,85 @@ impl From<fmt::Error> for InitError {
     }
 }
 
+/// The agent tools that `init` sets up: their guide files and, when the developer chose them,
+/// their hooks.
+pub struct Tools {
+    adapters: Vec<&'static dyn Adapter>,
+    /// Whether the hooks file of each tool is written too.
+    with_hooks: bool,
+}
+
+impl Tools {
+    /// No choice was made: what `init` always wrote, the guide of Claude Code and no hooks.
+    pub fn as_before() -> Result<Self, String> {
+        Ok(Self {
+            adapters: vec![agents::find("claude")?],
+            with_hooks: false,
+        })
+    }
+
+    /// The tools that the developer named; one that the registry does not know is refused with
+    /// the names that it knows.
+    pub fn named(names: &[String]) -> Result<Self, String> {
+        let mut adapters: Vec<&'static dyn Adapter> = Vec::new();
+        for name in names {
+            let adapter = agents::find(name)?;
+            if !adapters.iter().any(|known| known.name() == adapter.name()) {
+                adapters.push(adapter);
+            }
+        }
+        Ok(Self {
+            adapters,
+            with_hooks: true,
+        })
+    }
+
+    fn guides(&self) -> Vec<&'static str> {
+        let mut guides: Vec<&'static str> = Vec::new();
+        for guide in self
+            .adapters
+            .iter()
+            .filter_map(|adapter| adapter.guide_file())
+        {
+            if !guides.contains(&guide) {
+                guides.push(guide);
+            }
+        }
+        guides
+    }
+
+    /// The hooks files that are written, from the root of the project.
+    fn hook_paths(&self) -> Vec<&'static str> {
+        match self.with_hooks {
+            true => self
+                .adapters
+                .iter()
+                .map(|adapter| adapter.hooks_file())
+                .collect(),
+            false => Vec::new(),
+        }
+    }
+
+    /// Every file of the kit, with the hooks of devflow written beside what a hooks file holds.
+    fn files(&self, root: &Path) -> Result<Vec<kit::File>, InitError> {
+        let mut files = kit::new_project(&self.guides());
+        if !self.with_hooks {
+            return Ok(files);
+        }
+        for adapter in &self.adapters {
+            let path = adapter.hooks_file();
+            let old = project_files::text(root, path)?;
+            let text = adapter
+                .add_hooks(old.as_deref())
+                .map_err(|why| InitError::Hooks { file: path, why })?;
+            files.push(kit::File { path, text });
+        }
+        Ok(files)
+    }
+}
+
 /// Sets the project in `dir` up and gives the text that says what was done and what is next.
-pub fn run(dir: &Path) -> Result<String, InitError> {
+pub fn run(dir: &Path, tools: &Tools) -> Result<String, InitError> {
     let found = Repository::find_any(dir)?;
     if let Some(repository) = &found
         && !is_same(dir, &repository.root)
@@ -140,17 +239,19 @@ pub fn run(dir: &Path) -> Result<String, InitError> {
         return Err(InitError::HasPlan);
     }
     match found {
-        Some(repository) if repository.has_commits()? => existing::run(&repository),
-        found => new(dir, found),
+        Some(repository) if repository.has_commits()? => existing::run(&repository, tools),
+        found => new(dir, found, tools),
     }
 }
 
 /// Without a repository, or in one without commits.
-fn new(dir: &Path, found: Option<Repository>) -> Result<String, InitError> {
-    let files = kit::new_project();
+fn new(dir: &Path, found: Option<Repository>, tools: &Tools) -> Result<String, InitError> {
+    let files = tools.files(dir)?;
+    let hook_paths = tools.hook_paths();
     let mut existing = Vec::new();
     for file in &files {
-        if project_files::exists(dir, file.path)? {
+        // A hooks file that is there holds the hooks of devflow beside what it had.
+        if !hook_paths.contains(&file.path) && project_files::exists(dir, file.path)? {
             existing.push(file.path);
         }
     }
@@ -167,7 +268,7 @@ fn new(dir: &Path, found: Option<Repository>) -> Result<String, InitError> {
     let is_new = found.is_none();
     let mut written = WrittenFiles::default();
     let had_copy = copy.exists();
-    match set_up(dir, found, &files, &copy, &mut written) {
+    match set_up(dir, found, &files, &hook_paths, &copy, &mut written) {
         Ok(repository) => report(&repository),
         Err(error) => {
             let mut left = take_back(written, &copy, had_copy);
@@ -225,6 +326,7 @@ fn set_up(
     dir: &Path,
     found: Option<Repository>,
     files: &[kit::File],
+    hook_paths: &[&str],
     copy: &Copy,
     written: &mut WrittenFiles,
 ) -> Result<Repository, InitError> {
@@ -233,12 +335,15 @@ fn set_up(
         None => Repository::create(dir)?,
     };
     for file in files {
-        written
-            .write(dir, file.path, &file.text)
-            .map_err(|error| InitError::NotWritten {
-                file: file.path.to_owned(),
-                error,
-            })?;
+        let is_there = hook_paths.contains(&file.path) && project_files::exists(dir, file.path)?;
+        let result = match is_there {
+            true => written.change(dir, file.path, &file.text),
+            false => written.write(dir, file.path, &file.text),
+        };
+        result.map_err(|error| InitError::NotWritten {
+            file: file.path.to_owned(),
+            error,
+        })?;
     }
     put_copy(copy)?;
     switch_off_hooks(&repository)?;

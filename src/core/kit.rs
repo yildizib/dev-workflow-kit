@@ -24,7 +24,12 @@ pub const GUIDE: &str = "AGENTS.md";
 pub const SESSION: &str = "docs/session.md";
 
 /// Every file of the kit except the configuration, without which nothing can be checked.
-pub const FILES: [&str; 4] = [VERSION, IGNORE, GUIDE, CLAUDE];
+/// `guides` are the guide files of the tools, which their adapters name.
+pub fn files(guides: &[&'static str]) -> Vec<&'static str> {
+    let mut all = vec![VERSION, IGNORE, GUIDE];
+    all.extend(guides);
+    all
+}
 
 /// The three permanent branches of every project.
 pub const BRANCHES: [&str; 3] = ["main", "develop", "gh-pages"];
@@ -37,6 +42,12 @@ pub const WORK: &str = "develop";
 
 /// The branch on which devflow enters a project that has commits already.
 pub const INSTALL: &str = "kit/devflow-install";
+
+/// The branch on which `devflow migrate all --apply` moves the files of an older layout.
+pub const LAYOUT: &str = "docs/devflow-layout";
+
+/// The branch on which `devflow migrate kit` renews the kit of a project.
+pub const MIGRATE: &str = "kit/devflow-update";
 
 /// What is built, for whom, and what is out.
 pub const PRODUCT: &str = "docs/product.md";
@@ -60,8 +71,7 @@ pub const STANDARDS: &str = "docs/coding-standards.md";
 pub const DECISIONS: &str = "docs/architecture/adr";
 
 const IGNORE: &str = ".gitignore";
-/// The guide of Claude Code; it only names the other one.
-pub const CLAUDE: &str = "CLAUDE.md";
+/// The line with which the guide of a tool names the main guide.
 const IMPORT: &str = "@AGENTS.md";
 
 /// A file as `devflow init` writes it.
@@ -73,7 +83,7 @@ pub struct File {
 }
 
 /// Everything that is written into a new project.
-pub fn new_project() -> Vec<File> {
+pub fn new_project(guides: &[&'static str]) -> Vec<File> {
     let guide = format!(
         "# Agent guide\n\n{}\n## Project\n\nNot written yet: the agent fills this in when the plan is made.\n",
         include_str!("kit/agents.md")
@@ -82,17 +92,20 @@ pub fn new_project() -> Vec<File> {
         path,
         text: text.to_owned(),
     };
-    vec![
+    let mut all = vec![
         file(CONFIG, include_str!("kit/config.yml")),
         file(VERSION, concat!(env!("CARGO_PKG_VERSION"), "\n")),
         file(IGNORE, include_str!("kit/gitignore")),
         file(GUIDE, &guide),
-        file(CLAUDE, &format!("{IMPORT}\n")),
-        // git keeps no empty folder.
+    ];
+    all.extend(guides.iter().map(|path| file(path, &format!("{IMPORT}\n"))));
+    // git keeps no empty folder.
+    all.extend([
         file("docs/brainstorm/.gitkeep", ""),
         file("docs/architecture/adr/.gitkeep", ""),
         file("docs/plan/.gitkeep", ""),
-    ]
+    ]);
+    all
 }
 
 /// The lines with which a shell script in the hooks of git calls devflow and stops when
@@ -132,7 +145,7 @@ pub fn calls_devflow(text: &str, name: &str) -> bool {
 
 /// The text of a file that the project shares with devflow, with the part of devflow in it.
 /// `None` for a file that belongs to one of them alone; `Err` is the line of a broken marker.
-pub fn with_devflow(path: &str, text: &str) -> Option<Result<String, usize>> {
+pub fn with_devflow(path: &str, text: &str, guides: &[&str]) -> Option<Result<String, usize>> {
     match path {
         // The last matching rule wins, so the rules of the project come after ours.
         IGNORE => Some(block::put(text, include_str!("kit/gitignore"), Place::Top)),
@@ -141,7 +154,7 @@ pub fn with_devflow(path: &str, text: &str) -> Option<Result<String, usize>> {
             include_str!("kit/agents.md"),
             Place::Bottom,
         )),
-        CLAUDE => Some(Ok(block::add_line(text, IMPORT))),
+        _ if guides.contains(&path) => Some(Ok(block::add_line(text, IMPORT))),
         _ => None,
     }
 }
@@ -153,8 +166,9 @@ mod tests {
 
     #[test]
     fn a_new_project_gets_every_file_of_the_kit() {
-        let written = new_project();
-        for file in FILES {
+        let guides = ["TOOL.md"];
+        let written = new_project(&guides);
+        for file in files(&guides) {
             assert!(written.iter().any(|new| new.path == file), "{file}");
         }
     }

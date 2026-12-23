@@ -38,9 +38,11 @@ pub fn verified(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
     wait_for_the_end(&folder)?;
     let log = fs::read_to_string(folder.join("epic-verify.log"))?;
     let result = fs::read_to_string(folder.join("epic-verify.result"))?;
-    let code = match result.lines().next() {
-        Some("passed") => Some(0),
-        _ => Some(1),
+    let exit = result.split_whitespace().next();
+    let code = if exit == Some("passed") {
+        Some(0)
+    } else {
+        Some(1)
     };
     Ok((code, format!("{started}{log}")))
 }
@@ -256,7 +258,7 @@ fn e11_t03_c2_the_status_says_that_the_run_goes_on_and_shows_the_result() {
     wait_for_the_end(&folder(&dir)).unwrap();
     let (_, text) = run(&dir, &["status"]).unwrap();
     assert!(
-        text.contains("Epic verify: the last run is done: verified."),
+        text.contains("Epic verify: the last run is for the code of now and is done: verified."),
         "{text}"
     );
     let _ = fs::remove_file(&gate);
@@ -324,4 +326,78 @@ fn e11_t06_c2_an_epic_verify_inside_a_run_of_epic_verify_is_a_call_of_its_own() 
     // The call of the check started a run in the inner project; it ends on its own.
     wait_for_the_end(&folder(&inner)).unwrap();
     assert!(read(&inner, PROOF).unwrap().contains("verified"));
+}
+
+/// The result file of the last run: its first line is the exit and the fingerprint of the code.
+fn result_of(dir: &TempDir) -> io::Result<String> {
+    fs::read_to_string(folder(dir).join("epic-verify.result"))
+}
+
+#[test]
+fn e12_t02_c1_a_run_writes_the_fingerprint_of_its_code_into_its_result() {
+    let dir = finished("epic-verify-fingerprint").unwrap();
+    let (code, text) = verified(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let result = result_of(&dir).unwrap();
+    let first = result.lines().next().unwrap_or_default();
+    let (exit, print) = first.split_once(' ').unwrap_or_default();
+    assert_eq!(exit, "passed", "{result}");
+    assert_eq!(print.len(), 40, "{result}");
+    assert!(print.chars().all(|c| c.is_ascii_hexdigit()), "{result}");
+    // It is the one that the proof of the epic names.
+    assert!(read(&dir, PROOF).unwrap().contains(print), "{print}");
+}
+
+#[test]
+fn e12_t02_c2_the_status_says_whether_the_last_run_is_for_the_code_of_now() {
+    let dir = finished("epic-verify-now").unwrap();
+    let (code, text) = verified(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (_, now) = run(&dir, &["status"]).unwrap();
+    assert!(
+        now.contains("the last run is for the code of now and is done: verified"),
+        "{now}"
+    );
+    // New committed code: the result is for older code.
+    change(&dir, "more.txt", "new code\n").unwrap();
+    let (_, older) = run(&dir, &["status"]).unwrap();
+    assert!(
+        older.contains("the last run is for older code ("),
+        "{older}"
+    );
+    assert!(
+        older.contains("`devflow epic verify` runs it again"),
+        "{older}"
+    );
+    // Code that is not committed cannot be compared.
+    fs::write(dir.path().join("more.txt"), "changed again\n").unwrap();
+    let (_, open) = run(&dir, &["status"]).unwrap();
+    assert!(open.contains("changes that are not committed"), "{open}");
+}
+
+#[test]
+fn e12_t02_c3_a_result_for_older_code_is_never_called_a_proof_to_commit() {
+    let dir = finished("epic-verify-older").unwrap();
+    let (code, text) = verified(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    change(&dir, "more.txt", "new code\n").unwrap();
+    let (_, older) = run(&dir, &["status"]).unwrap();
+    let said = older
+        .lines()
+        .find(|line| line.starts_with("Epic verify:"))
+        .unwrap_or_default();
+    assert!(!said.contains("proof is written"), "{said}");
+    assert!(!said.contains("commit it"), "{said}");
+    // A result from before the fingerprint was kept does not count either.
+    fs::write(
+        folder(&dir).join("epic-verify.result"),
+        "passed\nverified\n",
+    )
+    .unwrap();
+    let (_, unknown) = run(&dir, &["status"]).unwrap();
+    assert!(
+        unknown.contains("did not say which code it ran on"),
+        "{unknown}"
+    );
+    assert!(!unknown.contains("proof is written"), "{unknown}");
 }

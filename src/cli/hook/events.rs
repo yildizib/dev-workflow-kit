@@ -1,6 +1,6 @@
-//! The other events of Claude Code: the start and the end of a session, what follows a command
-//! of the agent, and the moment the agent wants to stop. Each answers in the format of Claude
-//! Code, and none of them fails a session: what cannot be done is left unsaid.
+//! The other events of the tool of the agent: the start and the end of a session, what follows a
+//! command of the agent, and the moment the agent wants to stop. The adapter of the tool reads each
+//! and writes its answer, and none of them fails a session: what cannot be done is left unsaid.
 
 use std::path::Path;
 
@@ -8,45 +8,42 @@ use super::HookError;
 use crate::adapters::git::Repository;
 use crate::cli::session;
 use crate::cli::task;
+use crate::core::adapter::{Adapter, Incoming, Request};
+use crate::core::agent::Event;
 use crate::core::tasks as task_rules;
-use crate::formats::json::{self, Json};
 use crate::formats::terms::Status;
 
 /// The event, and the folder it belongs to.
-fn read(dir: &Path, input: &str) -> Option<(Json, std::path::PathBuf)> {
-    let event = json::read(input).ok()?;
-    let cwd = event
-        .get("cwd")
-        .and_then(Json::as_str)
-        .filter(|cwd| !cwd.is_empty());
-    let folder = cwd.map_or_else(|| dir.to_path_buf(), std::path::PathBuf::from);
+fn read(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<(Incoming, std::path::PathBuf)> {
+    let event = adapter.read(input).ok()?;
+    let folder = event
+        .folder
+        .as_deref()
+        .map_or_else(|| dir.to_path_buf(), std::path::PathBuf::from);
     Some((event, folder))
 }
 
-/// Text that Claude Code adds to what the agent knows.
-fn context(event: &str, text: &str) -> String {
-    format!(
-        "{{\"hookSpecificOutput\":{{\"hookEventName\":\"{event}\",\"additionalContext\":\"{}\"}}}}\n",
-        json::escape(text)
-    )
+/// Text that the tool adds to what the agent knows.
+fn context(adapter: &dyn Adapter, event: Event, text: &str) -> String {
+    adapter.context_text(event, text)
 }
 
 /// SessionStart: where the work stopped, and the next step.
-pub fn session_start(dir: &Path, input: &str) -> String {
-    let Some((_, folder)) = read(dir, input) else {
+pub fn session_start(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
+    let Some((_, folder)) = read(adapter, dir, input) else {
         return String::new();
     };
     match session::start(&folder) {
-        Ok(Ok(text)) => context("SessionStart", &text),
+        Ok(Ok(text)) => context(adapter, Event::SessionStart, &text),
         // The text of a refusal is still worth reading; an error is not.
-        Ok(Err(reason)) => context("SessionStart", &reason),
+        Ok(Err(reason)) => context(adapter, Event::SessionStart, &reason),
         Err(_) => String::new(),
     }
 }
 
 /// SessionEnd: `session stop`, when the agent did not run it. It says nothing; nobody reads it.
-pub fn session_end(dir: &Path, input: &str) -> String {
-    let Some((_, folder)) = read(dir, input) else {
+pub fn session_end(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
+    let Some((_, folder)) = read(adapter, dir, input) else {
         return String::new();
     };
     let Ok(repository) = Repository::find(&folder) else {
@@ -69,17 +66,14 @@ fn is_end_of_a_step(command: &str) -> bool {
 }
 
 /// PostToolUse: after a pull request, a merge or `task finish`, the cleanup and the next step.
-pub fn post_tool_use(dir: &Path, input: &str) -> String {
-    let Some((event, folder)) = read(dir, input) else {
+pub fn post_tool_use(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
+    let Some((event, folder)) = read(adapter, dir, input) else {
         return String::new();
     };
-    let command = event
-        .get("tool_input")
-        .and_then(|input| input.get("command"))
-        .and_then(Json::as_str);
-    if event.get("tool_name").and_then(Json::as_str) != Some("Bash")
-        || !command.is_some_and(is_end_of_a_step)
-    {
+    let Some(Request::Shell(Some(command))) = event.request else {
+        return String::new();
+    };
+    if !is_end_of_a_step(&command) {
         return String::new();
     }
     let Ok(repository) = Repository::find(&folder) else {
@@ -90,7 +84,8 @@ pub fn post_tool_use(dir: &Path, input: &str) -> String {
         _ => return String::new(),
     };
     context(
-        "PostToolUse",
+        adapter,
+        Event::AfterTool,
         &format!(
             "devflow: a step is done. What it left is removed by `devflow task clean`, and no new task starts before. Next step: {step}"
         ),
@@ -99,21 +94,18 @@ pub fn post_tool_use(dir: &Path, input: &str) -> String {
 
 /// Stop: a task with work and without a proof for it is not done. The agent is told once what
 /// is missing; when it was told already (`stop_hook_active`), it may stop.
-pub fn stop(dir: &Path, input: &str) -> String {
-    let Some((event, folder)) = read(dir, input) else {
+pub fn stop(adapter: &dyn Adapter, dir: &Path, input: &str) -> String {
+    let Some((event, folder)) = read(adapter, dir, input) else {
         return String::new();
     };
-    if matches!(event.get("stop_hook_active"), Some(Json::Bool(true))) {
+    if event.stopped_before {
         return String::new();
     }
     let Ok(repository) = Repository::find(&folder) else {
         return String::new();
     };
     match missing_proof(&repository) {
-        Ok(Some(reason)) => format!(
-            "{{\"decision\":\"block\",\"reason\":\"{}\"}}\n",
-            json::escape(&reason)
-        ),
+        Ok(Some(reason)) => adapter.hold_back_text(&reason),
         _ => String::new(),
     }
 }

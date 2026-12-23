@@ -22,6 +22,8 @@ pub enum Content<'a> {
 pub enum Misplaced {
     /// A permanent branch.
     Permanent { branch: String, is_merge: bool },
+    /// A release branch, and a commit that devflow did not write.
+    Release { branch: String },
     /// An epic branch, and files outside of the plan.
     Files { branch: String, files: Vec<PathBuf> },
     /// An epic branch, and a merge of something else than `develop`.
@@ -58,6 +60,11 @@ impl fmt::Display for Misplaced {
                 }
                 Ok(())
             }
+            Self::Release { branch } => write!(
+                f,
+                "{branch} takes no commit of your own: only the commit that `devflow release start` \
+                 writes. Fixes come by the pull request of a fix epic; code belongs on a task branch."
+            ),
             Self::Files { branch, files } => {
                 write!(
                     f,
@@ -83,7 +90,7 @@ pub fn list(f: &mut impl fmt::Write, files: &[PathBuf]) -> fmt::Result {
 }
 
 /// `None` when the commit may be made on `branch`.
-pub fn misplaced(branch: &str, content: Content) -> Option<Misplaced> {
+pub fn misplaced(branch: &str, content: Content, by_devflow: bool) -> Option<Misplaced> {
     let is_epic = branch.starts_with("epic/");
     let is_permanent = BRANCHES.contains(&branch);
     let branch = branch.to_owned();
@@ -91,6 +98,9 @@ pub fn misplaced(branch: &str, content: Content) -> Option<Misplaced> {
         _ if is_permanent => {
             let is_merge = matches!(content, Content::Merge { .. });
             Some(Misplaced::Permanent { branch, is_merge })
+        }
+        _ if branch.starts_with("release/") => {
+            (!by_devflow).then_some(Misplaced::Release { branch })
         }
         _ if !is_epic => None,
         Content::Merge { is_from_work } => (!is_from_work).then_some(Misplaced::Merge { branch }),
@@ -113,7 +123,7 @@ mod tests {
     const PLAN: &str = "docs/plan/E03-payment/tasks.md";
 
     fn message(branch: &str, content: Content) -> Option<String> {
-        misplaced(branch, content).map(|reason| reason.to_string())
+        misplaced(branch, content, false).map(|reason| reason.to_string())
     }
 
     #[test]
@@ -152,6 +162,21 @@ mod tests {
     }
 
     #[test]
+    fn e09_t02_c2_a_release_branch_takes_only_the_commit_that_devflow_writes() {
+        let files = Content::Files(&["docs/releases/1.0.0.md".into()]);
+        let text = misplaced("release/1.0.0", files, false)
+            .unwrap()
+            .to_string();
+        assert!(
+            text.contains("only the commit that `devflow release start`"),
+            "{text}"
+        );
+        let merge = Content::Merge { is_from_work: true };
+        assert!(misplaced("release/1.0.0", merge, false).is_some());
+        assert_eq!(misplaced("release/1.0.0", files, true), None);
+    }
+
+    #[test]
     fn every_other_branch_takes_any_file_and_any_merge() {
         for branch in [
             "feature/E03-T01-card",
@@ -161,11 +186,14 @@ mod tests {
             "hotfix/E09-crash",
             "main-menu",
         ] {
-            assert_eq!(misplaced(branch, Content::Files(&["a".into()])), None);
+            assert_eq!(
+                misplaced(branch, Content::Files(&["a".into()]), false),
+                None
+            );
             let merge = Content::Merge {
                 is_from_work: false,
             };
-            assert_eq!(misplaced(branch, merge), None);
+            assert_eq!(misplaced(branch, merge, false), None);
         }
     }
 }

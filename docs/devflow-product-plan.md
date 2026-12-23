@@ -96,7 +96,7 @@ Rules:
 Purpose: the tool is in place before the first document is written, so that every later file has a branch, a hook and a check.
 
 1. `devflow init` (section 14) makes the first commit and the three permanent branches `main`, `develop` and `gh-pages` (5.1). It brings the kit, the configuration file, the document skeleton, `AGENTS.md` with devflow's own part (11.2) and the default `.gitignore` (11.1). The first push that creates the branches on the remote is done by the developer; a project without a remote skips it (section 12).
-2. The git hooks and the agent's hooks are installed (Claude Code first).
+2. The git hooks and the agent's hooks are installed (Claude Code, Codex or OpenCode, as the developer chooses).
 3. The developer grants the rights they want to give (section 9).
 4. From here on every session begins with `devflow session start` and ends with `devflow session stop` (6.12).
 
@@ -259,7 +259,7 @@ A short look back before the next epic: what was learned, the idea box, the debt
 **Prepare**
 1. `devflow release check`: every epic of the release is closed and merged into `develop`, and its must-have list is covered.
 2. `devflow release start 1.2.0` cuts `release/1.2.0` from `develop`. From here on `develop` is free for the next epic; nothing new enters the release.
-3. The version number is set and the release notes are generated from the closed epics. devflow commits both on the release branch; it is the only direct commit a release branch accepts.
+3. The release notes (`docs/releases/<version>.md`) are generated from the closed epics. devflow commits them on the release branch; it is the only direct commit a release branch accepts. The version is the name of the branch and of the tag; devflow writes it into no other file.
 
 **Verify**
 4. `devflow release verify` runs the full QA on the release branch: every test of every epic, all screens, the whole end-to-end set, the secret scan over the history and the dependency scan. Nothing is narrowed to "what changed".
@@ -267,8 +267,8 @@ A short look back before the next epic: what was learned, the idea box, the debt
 
 **Ship** (every step here is the developer's decision)
 6. `devflow release ship` refuses without a green full QA for exactly this fingerprint. Then: pull request from `release/1.2.0` into `main`, merged with a merge commit.
-7. The tag `v1.2.0` is set on that merge commit and the release is published with its notes. If the project ships compiled files, they are built from the tag in a clean copy, packed with their checksums and attached to the release. The package holds only compiled files, no source. This is the only place where compiled files leave the machine: they are never committed to git (11.1).
-8. If the project publishes pages, they are updated by a pull request from a `pages/` branch into `gh-pages`.
+7. The tag `v1.2.0` is set on that merge commit and the release is published with its notes. If the project ships compiled files, they are built from the tag in a clean copy, packed with their checksums and attached to the release. The package holds only compiled files, no source. `devflow release package <version>` builds them for the targets that `package:` in `.devflow/config.yml` describes (`macos_arm64`, `linux_x64`); `release ship` calls it after the tag is set. This is the only place where compiled files leave the machine: they are never committed to git (11.1).
+8. If the project publishes pages, they are updated by a pull request from a `pages/` branch into `gh-pages`. (`release ship` does not do this yet; it is recorded as a debt.)
 
 **Return**
 9. `devflow release finish`: pull request from `release/1.2.0` back into `develop` (merge commit), so the fixes of step 5 are not lost. The task-level checks run on the merged result first. An open epic takes `develop` in at its next task boundary.
@@ -360,7 +360,7 @@ Which QA guards which merge: a task enters the epic branch after the task-level 
 - Rights are stored inside the `.git` directory of the clone: they are not committed, they do not make the working tree dirty, and they do not travel to another machine by accident.
 - Rights limit the agent. The quality gates of the git hooks apply to everyone, the developer included.
 - **Agent or developer.** The agent's hooks mark every command the agent runs. A developer-only step refuses a marked command. Marked or not, it always asks for confirmation in an interactive terminal and refuses without one, so it stays the developer's step in a tool without an adapter too.
-- **Agent tools without an adapter.** Rights are enforced only where an adapter exists (Claude Code first). In another tool the quality gates of the git hooks and of the devflow commands still hold, but tracker commands such as `gh` are not checked, and the AI tag and the agent's secret review (6.6) cannot be demanded; `devflow status` says so.
+- **Agent tools without an adapter.** Rights are enforced only where an adapter exists (Claude Code, Codex and OpenCode so far). In another tool the quality gates of the git hooks and of the devflow commands still hold, but tracker commands such as `gh` are not checked, and the AI tag and the agent's secret review (6.6) cannot be demanded; `devflow status` says so.
 
 ## 10. Enforcement
 
@@ -381,7 +381,7 @@ One core, and thin layers around it: the git hooks, and one adapter per agent to
 
 Git hooks can only pass or stop; asking is the job of the agent's hooks. An adapter whose tool cannot ask blocks instead.
 
-**Agents.** Claude Code is the first one supported. Codex and OpenCode follow as further thin adapters; until then only the quality gates of the git hooks and of the devflow commands apply there, and rights are not enforced (section 9).
+**Agents.** Claude Code, Codex and OpenCode are supported, each by one thin adapter (decision record 0009). The table above is the full set of Claude Code; Codex has the same events, except that it cannot ask, so every ask is a block, and OpenCode has hooks before and after a tool only (no stop and no session events). Another tool has only the quality gates of the git hooks and of the devflow commands, and rights are not enforced there (section 9). `docs/agent-adapters.md` has the details of each tool.
 
 ## 11. Files and names
 
@@ -532,8 +532,8 @@ devflow is one program, written in Rust with the standard library only. It needs
 
 | Command | When | What it does |
 |---|---|---|
-| `devflow init` | a new project, or one with code but without a plan | new install: the first commit if the repository has none, the permanent branches `main`, `develop` and `gh-pages` (created if missing), the kit, the document skeleton (`docs/`), `AGENTS.md` and `CLAUDE.md` (11.2), the configuration, the default `.gitignore` block (11.1), the git hooks and the agent hooks. Existing agent settings of the project are kept and merged. In a repository that already has commits it works on a `kit/devflow-install` branch, and the result enters `develop` by a pull request that the developer merges. The skeleton epic follows (6.4). |
-| `devflow update` | devflow itself is outdated | brings the installed devflow (the command and the skill on this machine) to the newest version. It changes no project. |
+| `devflow init` | a new project, or one with code but without a plan | new install: the first commit if the repository has none, the permanent branches `main`, `develop` and `gh-pages` (created if missing), the kit, the document skeleton (`docs/`), `AGENTS.md` and `CLAUDE.md` (11.2), the configuration, the default `.gitignore` block (11.1), the git hooks and, for each agent tool that the developer names (`--agent`, or the answer to a question in a terminal), its guide file and hooks; without a choice, `CLAUDE.md` and no agent hooks. Existing agent settings of the project are kept and merged. In a repository that already has commits it works on a `kit/devflow-install` branch, and the result enters `develop` by a pull request that the developer merges. The skeleton epic follows (6.4). |
+| `devflow update` | devflow itself is outdated | brings the installed devflow (the program in `~/.devflow/bin`, the one that `install.sh` put there) to the newest release, checked against its checksum. It changes no project. |
 | `devflow migrate kit` | a project that already has devflow | renews only the kit in the project: the program copy, the git hooks, `.devflow/version`, skill, the agent hooks and devflow's part of `AGENTS.md`, on a `kit/<topic>` branch whose pull request the developer merges. The project's documents, plan, configuration and rights are not touched. |
 | `devflow migrate all` | a project with an older layout, or one that already has a plan, issues or open branches but no devflow | the kit as above, and the project's files are brought to the current layout (plan folders, `tasks.md`, proofs, configuration). It first shows what it would change; the plan is converted only with the developer's approval. If the project has no coding standards, the agent writes them from its code and decision records (6.3), and fills in the project part of `AGENTS.md`; the developer approves both. The kit part goes through a `kit/` branch, the plan and the documents through a `docs/` branch. |
 

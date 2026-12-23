@@ -5,10 +5,10 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::Exit;
-use super::claude;
 use super::hooks;
 use super::plan;
 use super::show::{self, report, start};
+use crate::adapters::agents;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
@@ -71,15 +71,47 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     start(out, "git hooks")?;
     // Not a refusal: a hook manager can call devflow in a way that is not seen here.
     writeln!(out, "{}", hooks::state(&repository)?)?;
-    start(out, "agent hooks")?;
-    writeln!(
-        out,
-        "{}",
-        claude::state(&repository)
-            .map_err(|error| SetupError::Output(io::Error::other(error.to_string())))?
-    )?;
-    start(out, "claude code")?;
-    writeln!(out, "{}", claude::version_line())?;
+    for adapter in agents::all() {
+        writeln!(out, "  Agent {}", adapter.display_name())?;
+        start(out, "agent hooks")?;
+        writeln!(
+            out,
+            "{}",
+            super::agents::state(&repository, adapter)
+                .map_err(|error| SetupError::Output(io::Error::other(error.to_string())))?
+        )?;
+        if adapter.mark().is_none() {
+            start(out, "agent terminal")?;
+            match adapter.terminal_proof() {
+                Some(proof) => writeln!(out, "{proof}")?,
+                None => writeln!(
+                    out,
+                    "warning: {} sets no mark, and it is not shown that its commands do not come from an interactive terminal, so a step of the developer may not be refused to the agent",
+                    adapter.display_name()
+                )?,
+            }
+        }
+        if let Some((label, line)) = adapter.version_line() {
+            start(out, label)?;
+            writeln!(out, "{line}")?;
+        }
+    }
+
+    writeln!(out, "\nShipped files")?;
+    match &config.package {
+        Some(package) => {
+            let gaps: Vec<String> = package
+                .missing()
+                .iter()
+                .map(|gap| format!("not described: {gap}"))
+                .collect();
+            in_order &= report(out, "package", &gaps)?;
+        }
+        None => {
+            start(out, "package")?;
+            writeln!(out, "not set: no compiled files are shipped")?;
+        }
+    }
 
     writeln!(out, "\nCommands of {CONFIG}")?;
     let mut without_command = false;
@@ -127,7 +159,7 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
 /// Each with the command that brings it back.
 fn missing_files(repository: &Repository) -> Result<Vec<String>, SetupError> {
     let mut problems = Vec::new();
-    for file in kit::FILES {
+    for file in kit::files(&agents::guide_files()) {
         if !project_files::exists(&repository.root, file)? {
             let command = if repository.holds("HEAD", file)? {
                 format!("git checkout HEAD -- {file}")

@@ -53,6 +53,24 @@ impl Repository {
         self.fed(&args, message.as_bytes())
     }
 
+    /// The tree that a merge of `other` into `commit` would make, or `None` when the merge has a
+    /// conflict. Nothing is changed.
+    pub fn merged_tree(&self, commit: &str, other: &str) -> Result<Option<String>, GitError> {
+        let args = ["merge-tree", "--write-tree", commit, other];
+        let output = git(&self.root, &args)?;
+        match output.status.code() {
+            Some(0) => {
+                let text = String::from_utf8_lossy(&output.stdout);
+                Ok(text.lines().next().map(str::to_owned))
+            }
+            Some(1) => Ok(None),
+            _ => Err(GitError::Failed {
+                command: args.join(" "),
+                reason: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            }),
+        }
+    }
+
     /// Merges `branch` into the branch that is checked out, with a merge commit and without a
     /// hook. A merge that has a conflict is taken back, and nothing is changed.
     pub fn merge_in(&self, branch: &str, message: &str) -> Result<(), GitError> {
@@ -71,6 +89,47 @@ impl Repository {
             let _ = git(&self.root, &["merge", "--abort"]);
         }
         merged
+    }
+
+    /// Merges `commit` into the branch that is checked out, with a merge commit and without a
+    /// hook, and when `file` is the only one with a conflict, takes `text` as its content. Any
+    /// other conflict is taken back and named, and nothing is changed.
+    pub fn merge_in_resolving(
+        &self,
+        commit: &str,
+        message: &str,
+        file: &str,
+        text: &str,
+    ) -> Result<Result<(), Vec<String>>, GitError> {
+        let hooks = ["-c", "core.hooksPath=/dev/null"];
+        let merge = [
+            &hooks[..],
+            &["merge", "--quiet", "--no-ff", "--no-commit", commit],
+        ]
+        .concat();
+        let merged = git(&self.root, &merge)?;
+        if !merged.status.success() {
+            let listed = answer(&self.root, &["diff", "--name-only", "--diff-filter=U"])?;
+            let names: Vec<String> = String::from_utf8_lossy(&listed)
+                .lines()
+                .map(str::to_owned)
+                .collect();
+            if names != [file] {
+                let _ = git(&self.root, &["merge", "--abort"]);
+                return Ok(Err(names));
+            }
+            if let Err(error) = std::fs::write(self.root.join(file), text) {
+                let _ = git(&self.root, &["merge", "--abort"]);
+                return Err(GitError::Failed {
+                    command: "write the resolved file".to_owned(),
+                    reason: error.to_string(),
+                });
+            }
+            answer(&self.root, &["add", "--", file])?;
+        }
+        let commit = [&hooks[..], &["commit", "--quiet", "--message", message]].concat();
+        answer(&self.root, &commit)?;
+        Ok(Ok(()))
     }
 
     /// The ID of the content of `commit` with other texts in some of its files.

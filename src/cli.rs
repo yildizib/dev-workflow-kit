@@ -1,15 +1,17 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
+mod agents;
 mod brainstorm;
-mod claude;
 mod documents;
 mod epic;
+mod fix;
 mod handover;
 mod hook;
 mod hooks;
 mod init;
 mod plan;
 mod product;
+mod release;
 mod rights;
 mod secrets;
 mod session;
@@ -18,12 +20,15 @@ mod show;
 mod status;
 mod sync;
 mod task;
+mod update;
 
 use std::ffi::OsString;
 use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::adapters::terminal;
+use crate::core::agent::Event;
 use crate::core::message::is_tag;
 use crate::core::secrets::review::Reading;
 use crate::core::tasks::read_id;
@@ -31,14 +36,17 @@ use crate::formats::brainstorm::End;
 use documents::DocumentError;
 use secrets::SecretsError;
 
-const HELP: &str = "\
+const HELP_TEMPLATE: &str = "\
 devflow: a workflow tool for solo developers who build with an AI agent
 
 Usage: devflow <command>
 
 Commands:
   help          Show this text
-  init          Set devflow up in this project
+  init          Set devflow up in this project (--agent <tool> for each agent tool)
+  update        Bring the installed devflow to the newest release
+  migrate kit   Renew the kit of a project that has devflow, on a branch of its own
+  migrate all   Show what it would take to bring a project under way into devflow;\n                --apply does it, after a yes
   product start Write docs/product.md with a question for every part
   product check [--approved]
                 Show what is missing in it, or record that the developer approved it
@@ -91,14 +99,34 @@ Commands:
   session start Show where the work stopped, compare it with the real state, and name the next step
   session stop [<note>]
                 Write docs/session.md; the agent adds a note of what no script knows
+  fix start <topic> [--release <version>]
+                Open a fix epic on hotfix/E<ID>-<topic>: a hotfix from main, or with --release the
+                failures of a full QA from release/<version>
+  fix verify
+                Run the checks of a task and the tests of every criterion on the fix branch
+  fix ship [<version>]
+                Ship a verified hotfix: its full QA, a pull request into main, the tag and the release
+  fix finish
+                Take a shipped hotfix back into develop, and delete its branch
+  release check [<version>]
+                Say which epics keep a release from starting, and show its must-have list
+  release start <version> [AI-<vendor>-<model>]
+                Cut release/<version> from develop when the release is ready
+  release verify
+                Run the full QA on the release branch, with the secret scan over its whole history
+  release package <version>
+                Build the compiled files of a release from its tag, with a checksum file for each
+  release ship  Merge the verified release into main, tag it and publish it (the developer, in a terminal of their own)
+  release finish
+                Merge the shipped release back into develop by a pull request and delete its branch
   rights show   Show what the agent may do without asking, and what no right opens
   rights grant|revoke <group>[:<right>]
                 Let the agent do a kind of step without asking; only the developer can
   sync status   Say whether GitHub is connected, what waits and where the plan and GitHub differ
   sync push [AI-<vendor>-<model>]
                 Carry what waits to GitHub and write the numbers back
-  setup claude [--remove]
-                Write the hooks of devflow into .claude/settings.json, or take only them out
+  setup <agent> [--remove]
+                Write the hooks of devflow for an agent tool ({agents}), or take only them out
   setup check   Check the files of devflow and run every check command once
   status        Show the branch, the releases, the epics and the open tasks
   secrets scan  Search the staged content for passwords, tokens and private data
@@ -134,7 +162,16 @@ impl From<Exit> for ExitCode {
 pub fn start(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit {
     // These two are about the program that was called, and work also when the copy does not.
     let about_itself = args.first().is_none_or(|command| {
-        ["help", "--help", "-h", "--version", "-V"].contains(&&*command.to_string_lossy())
+        [
+            "help",
+            "--help",
+            "-h",
+            "--version",
+            "-V",
+            "update",
+            "migrate",
+        ]
+        .contains(&&*command.to_string_lossy())
     });
     let is_off = std::env::var_os(handover::SWITCH).is_some_and(|value| value == "off");
     if !about_itself && !is_off {
@@ -156,14 +193,25 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit 
     dispatch(args, out, err).unwrap_or(Exit::Error)
 }
 
+/// The names of the agent tools that devflow knows, joined.
+fn agents_text(between: &str) -> String {
+    crate::adapters::agents::names().join(between)
+}
+
+/// The text of `devflow help`: the names of the agent tools come from the registry.
+fn help_text() -> String {
+    HELP_TEMPLATE.replace("{agents}", &agents_text(", "))
+}
+
 fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Exit> {
     let Some((command, rest)) = args.split_first() else {
         return wrong_use(err, "no command given");
     };
     let mut command = command.to_string_lossy().into_owned();
     let mut rest = rest;
+    let setup_words = format!("check or {}", agents_text(" or "));
     let seconds = match command.as_str() {
-        "setup" => "check or claude",
+        "setup" => setup_words.as_str(),
         "epic" => "start, check, update, review, verify, accept, close or cancel",
         "task" => "start, block, unblock, verify, review, finish, clean or next",
         "plan" => "new, check, show or change",
@@ -174,6 +222,9 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             "pre-commit, commit-msg, pre-push, pre-tool-use, post-tool-use, stop, session-start or session-end"
         }
         "sync" => "status or push",
+        "release" => "check, start, verify, package, ship or finish",
+        "fix" => "start, verify, ship or finish",
+        "migrate" => "kit or all",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -185,6 +236,24 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         command = format!("{command} {}", step.to_string_lossy());
         rest = after;
     }
+    // `setup <agent>` is one command for every adapter of the registry.
+    let mut agent_name = String::new();
+    if let Some(name) = command.strip_prefix("setup ")
+        && name != "check"
+    {
+        match crate::adapters::agents::find(name) {
+            Ok(_) => {
+                agent_name = name.to_owned();
+                command = "setup agent".to_owned();
+            }
+            Err(why) => {
+                return wrong_use(
+                    err,
+                    &format!("unknown command '{command}'. {}", why.trim_end_matches('.')),
+                );
+            }
+        }
+    }
     let known = matches!(
         command.as_str(),
         "help"
@@ -193,8 +262,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "--version"
             | "-V"
             | "init"
+            | "update"
+            | "migrate kit"
+            | "migrate all"
             | "setup check"
-            | "setup claude"
+            | "setup agent"
             | "product start"
             | "product check"
             | "brainstorm new"
@@ -205,6 +277,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan show"
             | "plan change"
             | "epic start"
+            | "fix start"
+            | "fix verify"
+            | "fix ship"
+            | "fix finish"
             | "epic check"
             | "epic update"
             | "epic review"
@@ -224,6 +300,12 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "sync push"
             | "session start"
             | "session stop"
+            | "release check"
+            | "release start"
+            | "release verify"
+            | "release package"
+            | "release ship"
+            | "release finish"
             | "rights show"
             | "rights grant"
             | "rights revoke"
@@ -245,12 +327,24 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     }
     let takes = match command.as_str() {
         // git names the file with the message.
-        "hook commit-msg" | "brainstorm new" | "task start" | "sync push" | "rights grant"
-        | "rights revoke" | "setup claude" => 1,
+        "hook commit-msg" | "hook pre-tool-use" | "hook post-tool-use" | "hook stop"
+        | "hook session-start" | "hook session-end" | "brainstorm new" | "task start"
+        | "sync push" | "rights grant" | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
+        "fix start" => 3,
+        "fix verify" => 0,
+        "fix ship" => 1,
+        "fix finish" => 0,
+        "release check" => 1,
+        "release start" => 2,
+        "release verify" => 0,
+        "release package" => 1,
+        "release ship" => 0,
+        "release finish" => 0,
+        "migrate all" => 1,
         // The IDs or the reason, in as many words as it takes.
-        "brainstorm close" | "plan change" | "epic update" | "epic review" | "epic cancel"
-        | "task block" | "task review" | "session stop" => usize::MAX,
+        "init" | "brainstorm close" | "plan change" | "epic update" | "epic review"
+        | "epic cancel" | "task block" | "task review" | "session stop" => usize::MAX,
         "product check" | "plan check" if rest.first().is_some_and(|word| word == "--approved") => {
             1
         }
@@ -311,6 +405,55 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "release check" => {
+            let version = rest.first().map(|word| word.to_string_lossy().into_owned());
+            match release::check(&std::env::current_dir()?, version.as_deref(), out) {
+                Ok(exit) => return Ok(exit),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "release start" => {
+            let Some(version) = rest.first().map(|word| word.to_string_lossy().into_owned()) else {
+                return wrong_use(err, "it is `devflow release start <version>`, as 1.2.0");
+            };
+            let tag = rest.get(1).map(|word| word.to_string_lossy().into_owned());
+            if tag.as_deref().is_some_and(|tag| !is_tag(tag)) {
+                return wrong_use(
+                    err,
+                    "the second word is the tag of the model: AI-<vendor>-<model>",
+                );
+            }
+            match release::start(&std::env::current_dir()?, &version, tag.as_deref()) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "release finish" => match release::back(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "release ship" => match release::ship(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "release package" => {
+            let Some(version) = rest.first().map(|word| word.to_string_lossy().into_owned()) else {
+                return wrong_use(err, "it is `devflow release package <version>`, as 1.2.0");
+            };
+            match release::package(&std::env::current_dir()?, &version, out) {
+                Ok(Ok(exit)) => return Ok(exit),
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "release verify" => match release::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
         "epic check" => match epic::check(&std::env::current_dir()?, out) {
             Ok(exit) => return Ok(exit),
             Err(error) => return failed(err, &error),
@@ -345,6 +488,27 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 }
             };
             match epic::update(&dir, cancel, reason.as_deref()) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "fix start" => {
+            let words: Vec<String> = rest
+                .iter()
+                .map(|w| w.to_string_lossy().into_owned())
+                .collect();
+            let (topic, release) = match words.as_slice() {
+                [topic] => (topic, None),
+                [topic, flag, version] if flag == "--release" => (topic, Some(version.as_str())),
+                _ => {
+                    return wrong_use(
+                        err,
+                        "it is `devflow fix start <topic>` or `devflow fix start <topic> --release <version>`",
+                    );
+                }
+            };
+            match fix::start(&std::env::current_dir()?, topic, release) {
                 Ok(Ok(text)) => text,
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),
@@ -399,18 +563,18 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
-        "setup claude" => {
+        "setup agent" => {
             let remove = match rest.first().map(|word| word.to_string_lossy().into_owned()) {
                 None => false,
                 Some(word) if word == "--remove" => true,
                 Some(word) => {
                     return wrong_use(
                         err,
-                        &format!("'setup claude' takes `--remove` or nothing, not '{word}'"),
+                        &format!("'setup {agent_name}' takes `--remove` or nothing, not '{word}'"),
                     );
                 }
             };
-            match claude::install(&std::env::current_dir()?, remove) {
+            match agents::install(&std::env::current_dir()?, &agent_name, remove) {
                 Ok(Ok(text)) => text,
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),
@@ -562,6 +726,24 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
             Err(error) => return failed(err, &error),
         },
+        "fix finish" => match fix::finish(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "fix ship" => {
+            let version = rest.first().map(|word| word.to_string_lossy().into_owned());
+            match fix::ship(&std::env::current_dir()?, version.as_deref(), out) {
+                Ok(Ok(exit)) => return Ok(exit),
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "fix verify" => match epic::verify_fix(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
         "task verify" => match task::verify(&std::env::current_dir()?, out) {
             Ok(Ok(exit)) => return Ok(exit),
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
@@ -604,11 +786,15 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "hook post-tool-use" | "hook stop" | "hook session-start" | "hook session-end" => {
             let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
             let dir = std::env::current_dir()?;
-            let said = match command.as_str() {
-                "hook post-tool-use" => hook::post_tool_use(&dir, &event),
-                "hook stop" => hook::stop(&dir, &event),
-                "hook session-start" => hook::session_start(&dir, &event),
-                _ => hook::session_end(&dir, &event),
+            let adapter = match crate::adapters::agents::of_hook(rest.first()) {
+                Ok(adapter) => adapter,
+                Err(why) => return wrong_use(err, &why),
+            };
+            let said = match Event::of_hook(command.trim_start_matches("hook ")) {
+                Some(Event::AfterTool) => hook::post_tool_use(adapter, &dir, &event),
+                Some(Event::Stop) => hook::stop(adapter, &dir, &event),
+                Some(Event::SessionStart) => hook::session_start(adapter, &dir, &event),
+                _ => hook::session_end(adapter, &dir, &event),
             };
             write!(out, "{said}")?;
             return Ok(Exit::Passed);
@@ -617,10 +803,14 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             // Claude Code gives the event on the standard input and reads the answer from the
             // standard output; a decision is no failure, so the exit code stays 0.
             let event = io::read_to_string(io::stdin().lock()).unwrap_or_default();
+            let adapter = match crate::adapters::agents::of_hook(rest.first()) {
+                Ok(adapter) => adapter,
+                Err(why) => return wrong_use(err, &why),
+            };
             write!(
                 out,
                 "{}",
-                hook::pre_tool_use(&std::env::current_dir()?, &event)
+                hook::pre_tool_use(adapter, &std::env::current_dir()?, &event)
             )?;
             return Ok(Exit::Passed);
         }
@@ -641,7 +831,38 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             let result = hook::commit_msg(&std::env::current_dir()?, file.as_ref());
             return hooked(result, err);
         }
-        "init" => match init::run(&std::env::current_dir()?) {
+        "init" => {
+            let tools = match init_tools(rest) {
+                Ok(tools) => tools,
+                Err(why) => return wrong_use(err, &why),
+            };
+            match init::run(&std::env::current_dir()?, &tools) {
+                Ok(text) => text,
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "migrate all" => {
+            let dir = std::env::current_dir()?;
+            let result = match rest.first().map(|word| word.to_string_lossy()) {
+                None => init::migrate_preview(&dir),
+                Some(word) if word == "--apply" => init::migrate_apply(&dir),
+                Some(word) => {
+                    return wrong_use(
+                        err,
+                        &format!("'migrate all' takes `--apply` or nothing, not '{word}'"),
+                    );
+                }
+            };
+            match result {
+                Ok(text) => text,
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "migrate kit" => match init::migrate_kit(&std::env::current_dir()?) {
+            Ok(text) => text,
+            Err(error) => return failed(err, &error),
+        },
+        "update" => match update::run() {
             Ok(text) => text,
             Err(error) => return failed(err, &error),
         },
@@ -650,11 +871,42 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Err(error) => return failed(err, &error),
         },
         "--version" | "-V" => format!("devflow {}\n", env!("CARGO_PKG_VERSION")),
-        _ => HELP.to_owned(),
+        _ => help_text(),
     };
     out.write_all(text.as_bytes())?;
     out.flush()?;
     Ok(Exit::Passed)
+}
+
+/// The tools that `init` sets up: those named by `--agent` (`--agent codex`, `--agent=claude,codex`,
+/// as often as wanted), else the answer of the developer in a terminal, else what `init` always
+/// did. A name that the registry does not know is refused with the names that it knows.
+fn init_tools(rest: &[OsString]) -> Result<init::Tools, String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut words = rest.iter().map(|word| word.to_string_lossy().into_owned());
+    while let Some(word) = words.next() {
+        let list = match word.strip_prefix("--agent=") {
+            Some(list) => list.to_owned(),
+            None if word == "--agent" => words
+                .next()
+                .ok_or("'init --agent' needs the name of an agent tool")?,
+            None => return Err(format!("'init' takes no such argument: '{word}'")),
+        };
+        names.extend(list.split(',').map(|name| name.trim().to_owned()));
+    }
+    if names.is_empty() && terminal::is_interactive() {
+        let question = format!(
+            "Which agent tools do you work with? ({}; several with commas; Enter for none of them): ",
+            agents_text(", ")
+        );
+        let answer = terminal::ask(&question).map_err(|error| error.to_string())?;
+        names.extend(answer.split(',').map(|name| name.trim().to_owned()));
+    }
+    names.retain(|name| !name.is_empty());
+    if names.is_empty() {
+        return init::Tools::as_before();
+    }
+    init::Tools::named(&names)
 }
 
 /// `None` when the words after the command do not fit.
@@ -752,7 +1004,10 @@ mod tests {
     #[test]
     fn help_goes_to_stdout() {
         let (exit, out, err) = run_with(&["help"]);
-        assert_eq!((exit, out.as_str(), err.as_str()), (Exit::Passed, HELP, ""));
+        assert_eq!(
+            (exit, out.as_str(), err.as_str()),
+            (Exit::Passed, help_text().as_str(), "")
+        );
     }
 
     #[test]
@@ -767,6 +1022,28 @@ mod tests {
         let (exit, out, err) = run_with(&["--version", "now"]);
         assert_eq!((exit, out.as_str()), (Exit::Error, ""));
         assert!(err.contains("'now'"), "{err}");
+    }
+
+    #[test]
+    fn e16_t05_c1_help_lists_the_agents_of_the_registry() {
+        let (_, out, _) = run_with(&["help"]);
+        assert!(out.contains("setup <agent> [--remove]"), "{out}");
+        for name in crate::adapters::agents::names() {
+            assert!(out.contains(name), "{name}");
+        }
+        assert!(!out.contains("{agents}"), "{out}");
+    }
+
+    #[test]
+    fn e16_t05_c1_an_agent_that_is_not_known_is_refused_with_the_names_that_are() {
+        let (exit, out, err) = run_with(&["setup", "mystery"]);
+        assert_eq!((exit, out.as_str()), (Exit::Error, ""));
+        assert!(err.contains("unknown command 'setup mystery'"), "{err}");
+        for name in crate::adapters::agents::names() {
+            assert!(err.contains(name), "{err}");
+        }
+        let (_, _, err) = run_with(&["setup"]);
+        assert!(err.contains("check or claude"), "{err}");
     }
 
     #[test]

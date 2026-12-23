@@ -176,6 +176,11 @@ impl Repository {
         self.brought(commit, &without)
     }
 
+    /// Every file that any commit up to `commit` brought: the whole history.
+    pub fn history_blobs(&self, commit: &str) -> Result<Vec<Blob>, GitError> {
+        self.brought(commit, &[])
+    }
+
     /// Every file that the commits after `from` up to `commit` bring, whatever a remote has.
     pub fn blobs_since(&self, commit: &str, from: &str) -> Result<Vec<Blob>, GitError> {
         self.brought(commit, &[from])
@@ -412,6 +417,25 @@ impl Repository {
         Ok(found.lines().map(ToOwned::to_owned).collect())
     }
 
+    /// The names of the tags that start with `v`, as `v1.2.0`.
+    pub fn tags(&self) -> Result<Vec<String>, GitError> {
+        let found = answer(&self.root, &["tag", "--list", "v*"])?;
+        let found = String::from_utf8_lossy(&found);
+        Ok(found.lines().map(ToOwned::to_owned).collect())
+    }
+
+    /// Every file that `commit` holds, from the root of the repository.
+    pub fn files_in(&self, commit: &str) -> Result<Vec<String>, GitError> {
+        let args = ["ls-tree", "-r", "--name-only", "-z", commit];
+        let found = answer(&self.root, &args)?;
+        let found = String::from_utf8_lossy(&found);
+        Ok(found
+            .split('\0')
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
     /// The branches whose names start with `kind`, such as `epic/`, here and as the last fetch
     /// saw them.
     pub fn branches(&self, kind: &str) -> Result<Vec<String>, GitError> {
@@ -546,6 +570,33 @@ impl Repository {
     pub fn commit(&self, files: &[&str], message: &str) -> Result<(), GitError> {
         answer(&self.root, &[&["add", "--force", "--"], files].concat())?;
         answer(&self.root, &["commit", "--quiet", "--message", message]).map(drop)
+    }
+
+    /// Commits `files` as devflow itself: the hooks see `DEVFLOW_COMMIT`, which a release branch
+    /// takes as the one kind of direct commit it accepts.
+    pub fn commit_as_devflow(&self, files: &[&str], message: &str) -> Result<(), GitError> {
+        answer(&self.root, &[&["add", "--force", "--"], files].concat())?;
+        let args = ["commit", "--quiet", "--message", message];
+        let mut commit = command(&self.root, &args);
+        commit.env("DEVFLOW_COMMIT", "1");
+        succeed(commit, &args).map(drop)
+    }
+
+    /// Moves a tracked file, with its history, to a place whose folder is made when it is missing.
+    pub fn move_file(&self, from: &str, to: &str) -> Result<(), GitError> {
+        if let Some(folder) = Path::new(to).parent() {
+            let made = std::fs::create_dir_all(self.root.join(folder));
+            made.map_err(|error| GitError::Unreadable {
+                file: folder.to_path_buf(),
+                error,
+            })?;
+        }
+        answer(&self.root, &["mv", "--", from, to]).map(drop)
+    }
+
+    /// Brings the index and the files back to the last commit.
+    pub fn discard_changes(&self) -> Result<(), GitError> {
+        answer(&self.root, &["reset", "--quiet", "--hard"]).map(drop)
     }
 
     /// Goes back to `before`, a branch or a commit, and deletes the branches in `made`.

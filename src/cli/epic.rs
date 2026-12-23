@@ -24,12 +24,16 @@ use crate::formats;
 use crate::formats::plan::Epic;
 
 pub use accept::accept;
+pub(crate) use accept::proved_and_reviewed;
 pub use cancel::cancel;
+pub(crate) use close::cleanup;
 pub use close::close;
+pub(crate) use review::ready;
 pub use review::{Reading, record as record_review, show as show_review};
+pub(crate) use start::write as write_frames;
 pub use start::{approve, start};
 pub use update::update;
-pub use verify::{standing, verify};
+pub use verify::{standing, verify, verify_fix};
 
 /// Reports every mistake in the documents of the open epic in one run.
 pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, DocumentError> {

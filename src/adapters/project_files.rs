@@ -217,6 +217,15 @@ pub fn put(root: &Path, file: &str, text: &str) -> Result<(), FileError> {
     change(root, file, text)
 }
 
+/// Takes a file away. A file that is not there is no mistake: `false`.
+pub fn remove(root: &Path, file: &str) -> Result<bool, FileError> {
+    match fs::remove_file(root.join(file)) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(not_written(file, error)),
+    }
+}
+
 fn not_written(file: &str, error: io::Error) -> FileError {
     FileError::NotWritten {
         file: file.to_owned(),

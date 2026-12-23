@@ -70,14 +70,52 @@ Notes: Runs before the release 0.1.0 is cut by hand. Tasks: T01 try `epic close`
 ## Release 0.2.0: releases
 
 Must have:
+- the rights, proofs and bans hold in every agent tool the developer uses, through an adapter and not through the core (E16, E17)
 - a merge into `main` needs a green full QA
 - a release carries the compiled program, and git never does
+- a first install is one line in the terminal (E15)
+
+### E12 debts
+status: completed | depends: E11
+Goal: The three shortcuts that E11 left in `docs/plan/debts.md` are paid, before the release commands rely on the same GitHub steps.
+Out of scope: new commands, the release commands (E09)
+Notes: Tasks: T01 `sync push` closes the GitHub issues of the tasks that the plan says are completed, also when it has just opened them; T02 `epic verify` records the code it ran on, and `status` says whether its result is for the code of now; T03 `epic cancel` pushes the `docs/` branch before it deletes the epic branch on the remote, and keeps that branch when the push fails. Each task removes its debt from `docs/plan/debts.md`.
+
+### E16 agent-core
+status: completed | depends: E12
+Goal: The core of devflow knows no agent by name; Claude Code becomes the first adapter of a contract that every agent tool can fill.
+Out of scope: Codex and OpenCode (E17), a public and versioned contract
+Notes: Tasks: T01 a neutral event and decision format (event kinds; tool kinds `shell`, `edit`, `subagent`, `other`; allow, ask, deny with a reason); T02 the adapter contract and its registry (can it ask, tool names to kinds, mark of the agent, source of the model, protected files, guide file, set up and remove); T03 the mark of the agent and the model source as a border of the core, decision record 0007 rewritten, so the steps that only the developer may run stay safe in a tool without a mark; T04 the Claude Code adapter, behaviour unchanged (the hook input and output, the fixed tool names, `.claude/settings.json` and `CLAUDE.md` move into it); T05 `setup <agent>`, `setup check` and `status` through the registry; T06 contract tests and an architecture rule: no agent name under `src/core`. Protected files and marks are the union of all registered adapters, so no agent can switch off the hooks of another. The tests of the Claude hooks stay as they are and prove that nothing changed. Source: `docs/brainstorm/2026-12-22-agent-adapters.md`.
+
+### E17 agent-adapters
+status: completed | depends: E16
+Goal: Codex and OpenCode are held to the same rights, proofs and bans as Claude Code, through adapters that do not touch the core.
+Out of scope: further agent tools
+Notes: Tasks: T01 `setup codex` (`hooks.json`; an ask becomes a deny because Codex cannot ask; the review and trust of the hooks is named; the short timeout of `SessionEnd`); T02 `setup opencode` (a fixed plugin file that calls `devflow hook`, the events of a session, the model name, the `permission` block of `opencode.json` for what can be asked); T03 `init` and `migrate kit` choose the agent; T04 the two negative tests in a real session of each tool (`[manual]`): a write on the guide file and a push to `main` are denied. Each claim about a tool is checked against its version of that day when its task starts.
+
+### E14 loose-ends
+status: completed | depends: E16
+Goal: Two small leftovers are closed: the isolated macOS test leaves nothing behind, and the hooks of Claude Code are proven in a real session.
+Out of scope: new commands
+Notes: Tasks: T01 `scripts/test-macos.sh` removes its tmux socket file; T02 `devflow setup claude` in this project and the two negative tests in a real session (a write on `CLAUDE.md` and `git push origin develop:main` are denied) (`[manual]`).
 
 ### E09 release
-status: planned | depends: E11
-Goal: A release or a hotfix reaches `main` after the full QA.
+status: completed | depends: E12
+Goal: A release reaches `main` after the full QA, with its notes and its compiled packages, by commands.
+Out of scope: hotfix and release fix (E13), publishing pages
+Notes: Commands: `release check`, `start`, `verify`, `ship`, `finish` (product document 6.10). Tasks: T01 `check` and `start`; T02 the release notes from the closed epics; T03 `verify`, the full QA with the secret scan over the whole history; T04 the packages, built from the tag in a clean copy with their checksums, for macOS on Apple Silicon and Linux x64, described under `package:` in `.devflow/config.yml`; T05 `ship`; T06 `finish`. Decisions: devflow does not write the version into the files of the project, the project owns its version file; the version is the argument of `release start` and must be higher than the last tag.
+
+### E13 fix
+status: completed | depends: E09
+Goal: A hotfix reaches `main`, and a failure of the full QA is fixed on the release branch, each by a fix epic.
 Out of scope: publishing pages
-Notes: Commands: `release`, `fix`. Packs only compiled files, built from the tag in a clean copy, and attaches them to the release with their checksums. Decides for which platforms.
+Notes: Commands: `fix start`, `verify`, `ship`, `finish` (product document 6.11). A fix epic is the only epic that may be open beside another one.
+
+### E15 install-page
+status: completed | depends: E09
+Goal: Someone who installs devflow for the first time pastes one line into the terminal, and devflow is installed, also on a Mac where Gatekeeper blocks a program from a browser.
+Out of scope: `update` of an installed devflow (E10)
+Notes: One `curl ... | sh` line for macOS and Linux that picks the package of the platform, checks it against SHA256SUMS, and installs it into `~/.devflow`; it stops with a clear message on a platform that is not supported. The same line stands in `README.md`, in a part below what devflow is and solves, and on the page of `gh-pages`, whose design stays: it gets an Install part below "Why it exists" with its own menu entry, and its status part is brought up to date. The names of the packages and the place of the install are the ones of E09 and are taken over by E10. `gh-pages` is never changed without asking the developer.
 
 ## Release 0.3.0: existing projects
 
@@ -85,7 +123,7 @@ Must have:
 - a project can move to a newer devflow without losing its plan or configuration
 
 ### E10 update-and-migrate
-status: planned | depends: E09
+status: completed | depends: E09, E15
 Goal: An existing project moves to a new devflow version or into devflow.
 Out of scope: more agent tools
 Notes: Commands: `update`, `migrate kit`, `migrate all`. Decides how a version is fetched and checked. Brings the `.gitignore` groups of other languages, which `init` adds for the language it finds (11.1).
@@ -96,7 +134,8 @@ Parts of the product document that no epic covers so far:
 
 - parallel tasks inside an epic (6.6)
 - GitLab and Jira (section 12)
-- Codex and OpenCode adapters (section 10)
+- adapters of further agent tools than Claude Code, Codex and OpenCode (section 10)
+- a public and versioned contract of the neutral hook format
 - publishing pages with a release (6.10, step 8)
 
 ## Change log
@@ -104,3 +143,6 @@ Parts of the product document that no epic covers so far:
 - 2026-12-21: hooks on a branch without the kit added to E03; the `.gitignore` groups of other languages added to E10. Both came up in E02, approved by the developer.
 - 2026-12-21: the package of a release added to E09 and to release 0.1.0, because no epic covered it (asked by the developer).
 - 2026-12-22: epic E11 hardening added before E09, which now depends on it. It pays the debts of E08, proves the GitHub write commands against a real GitHub and adds tests on macOS and Linux (asked by the developer).
+- 2026-12-22: epic E12 debts added before E09, which now depends on it. It pays the three debts that the review of E11 wrote down (asked by the developer).
+- 2026-12-22: epic E09 split: it keeps the `release` commands, the packages and the notes; the `fix` commands become the new epic E13 after it. Both were one epic, too large for tasks of a day (asked by the developer).
+- 2026-12-22: epics E16 agent-core and E17 agent-adapters added to release 0.2.0, before E09: the core of devflow must know no agent by name, Claude Code becomes the first adapter, Codex and OpenCode follow (asked by the developer). Epic E14 loose-ends added (the test script of macOS and the real session test of the Claude hooks) and E15 install-page (one line to install devflow for the first time); E10 now also depends on E15. Order of work in release 0.2.0: E16, E17, E14, E09, E13, E15.

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use super::{GitError, Repository, answer, command, names, reason, succeed};
+use crate::adapters::agents;
 use crate::core::checks::is_code;
 
 /// Equal for equal code, whatever the branch, the machine and the documents beside it.
@@ -23,12 +24,13 @@ impl Repository {
     pub fn fingerprint(&self, commit: &str) -> Result<Fingerprint, GitError> {
         let args = ["ls-tree", "-r", "-z", "--full-tree", commit];
         let listed = answer(&self.root, &args)?;
+        let guides = agents::guide_files();
         let mut counted = Vec::with_capacity(listed.len());
         for entry in listed.split_inclusive(|byte| *byte == 0) {
             // `<mode> <type> <id>`, a tab, the path and a zero byte.
             let tab = entry.iter().position(|byte| *byte == b'\t');
             let path = tab.map_or(entry, |tab| &entry[tab + 1..]);
-            if names(path).iter().any(|path| is_code(path)) {
+            if names(path).iter().any(|path| is_code(path, &guides)) {
                 counted.extend_from_slice(entry);
             }
         }
@@ -40,7 +42,8 @@ impl Repository {
     /// not the code of the last commit.
     pub fn uncommitted_code(&self) -> Result<Vec<PathBuf>, GitError> {
         let mut files = self.uncommitted()?;
-        files.retain(|path| is_code(path));
+        let guides = agents::guide_files();
+        files.retain(|path| is_code(path, &guides));
         Ok(files)
     }
 

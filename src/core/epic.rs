@@ -20,7 +20,26 @@ pub fn find(plan: &Plan, id: EpicId) -> Option<&Epic> {
 
 /// The name of its branch, for example `epic/E03-payment`.
 pub fn branch(epic: &Epic) -> String {
-    format!("epic/{}-{}", epic.id, epic.name)
+    let kind = if epic.fix.is_some() { "hotfix" } else { "epic" };
+    format!("{kind}/{}-{}", epic.id, epic.name)
+}
+
+/// The first ID that no epic of the plan has.
+pub fn next_id(plan: &Plan) -> EpicId {
+    let epics = plan.releases.iter().flat_map(|release| &release.epics);
+    let last = epics.map(|epic| epic.id.number()).max().unwrap_or(0);
+    EpicId::from_number(last + 1)
+}
+
+/// Why a fix epic cannot start: only one is open at a time. `branches` are the `hotfix/`
+/// branches, here and on the remote.
+pub fn can_start_fix(branches: &[String]) -> Result<(), String> {
+    match branches.first() {
+        Some(open) => Err(format!(
+            "only one fix epic is open at a time, and {open} is not closed. Finish or cancel it first."
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Why the epic `id` cannot start. `plan` is the one on `develop`: there an epic is closed only
@@ -41,7 +60,10 @@ pub fn can_start(plan: &Plan, id: EpicId, branches: &[String]) -> Result<(), Str
         let mut epics = plan.releases.iter().flat_map(|release| &release.epics);
         epics.any(|epic| closed(epic.status) && branch(epic) == **name)
     };
-    let by_plan = open(plan).find(|epic| epic.id != id).map(branch);
+    // A fix epic is open beside any other epic and does not keep one from starting.
+    let by_plan = open(plan)
+        .find(|epic| epic.id != id && epic.fix.is_none())
+        .map(branch);
     let by_branch = || branches.iter().find(|name| !is_closed(name)).cloned();
     if let Some(open) = by_plan.or_else(by_branch) {
         return Err(format!(

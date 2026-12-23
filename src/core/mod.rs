@@ -1,6 +1,7 @@
 //! The rules of devflow. No files, no processes, no clock.
 
-pub mod agent_hooks;
+pub mod adapter;
+pub mod agent;
 pub mod changes;
 pub mod checks;
 pub mod commit;
@@ -12,10 +13,13 @@ pub mod documents;
 pub mod edits;
 mod entries;
 pub mod epic;
+pub mod fix;
 pub mod kit;
 pub mod message;
+pub mod migrate;
 pub mod plan;
 pub mod push;
+pub mod release;
 pub mod review;
 pub mod rights;
 pub mod secrets;
@@ -24,3 +28,4 @@ pub mod steps;
 pub mod sync;
 pub mod task_changes;
 pub mod tasks;
+pub mod update;

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use super::kit::{CLAUDE, GUIDE};
+use super::kit::GUIDE;
 use crate::formats::config::{Check, Config};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,8 +37,11 @@ pub fn of_a_task(check: Check) -> bool {
 
 /// Whether a file, seen from the root of the repository, counts for the fingerprint
 /// (decision record 0005). The others are documents, which no check command looks at.
-pub fn is_code(file: &Path) -> bool {
-    !file.starts_with("docs") && ![GUIDE, CLAUDE].iter().any(|name| file == Path::new(name))
+/// `guides` are the guide files of the tools.
+pub fn is_code(file: &Path, guides: &[&str]) -> bool {
+    !file.starts_with("docs")
+        && file != Path::new(GUIDE)
+        && !guides.iter().any(|name| file == Path::new(name))
 }
 
 fn setting(config: &Config, check: Check) -> Setting<'_> {
@@ -61,13 +64,13 @@ mod tests {
         for (file, expected) in [
             ("docs/plan/plan.md", false),
             ("AGENTS.md", false),
-            ("CLAUDE.md", false),
+            ("TOOL.md", false),
             ("README.md", true),
             ("src/docs/a.rs", true),
             ("docs.rs", true),
             (".devflow/config.yml", true),
         ] {
-            assert_eq!(is_code(Path::new(file)), expected, "{file}");
+            assert_eq!(is_code(Path::new(file), &["TOOL.md"]), expected, "{file}");
         }
     }
 

@@ -6,10 +6,14 @@ Exit codes: `0` passed, `1` something is not in order, `2` wrong use or an error
 
 Some steps belong to the developer alone: they need a terminal of their own, and a command of an agent is refused. They are marked **developer**.
 
-- [Project](#project): `init`, `status`, `setup check`, `setup claude`, `session`
+- [Project](#project): `init`, `status`, `setup check`, `setup <agent>`, `session`
 - [Product and plan](#product-and-plan): `product`, `brainstorm`, `plan`
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
+- [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
+- [Install](#install): `install.sh`, `update`
+- [Migrate](#migrate): `migrate kit`, `migrate all`
+- [Fix](#fix): `fix start`, `fix start --release`, `fix verify`, `fix ship`, `fix finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -18,9 +22,11 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 
 ## Project
 
-### `devflow init`
+### `devflow init [--agent <tool>]...`
 
 Sets devflow up: the configuration, `.gitignore`, `AGENTS.md`, `CLAUDE.md`, the folders for documents and the git hooks.
+
+`--agent <tool>` names an agent tool that the project works with (`claude`, `codex`, `opencode`; once for each tool, or with commas: `--agent=claude,codex`). For each named tool `init` writes its guide file, when it has one of its own, and the hooks of devflow into its hooks file, in the same commit; a hooks file that the project has already keeps what it holds. A name that devflow does not know is refused with the names that it knows, and nothing is written. Without `--agent`, in a terminal, `init` asks which tools the project works with; an empty answer, or no terminal, gives what `init` always wrote: `CLAUDE.md` and no hooks of an agent tool (`devflow setup <agent>` sets those up later). `devflow migrate kit` will take the same choice when it comes (E10).
 
 - **New project** (no repository, or no commits): makes the first commit with exactly these files, and the branches `main` and `develop`; `gh-pages` is empty with a history of its own. A file of devflow that exists already stops it.
 - **Project with commits**: needs a clean working copy. Makes one commit on `kit/devflow-install`, to merge into `develop` by pull request, and adds the permanent branches that are missing. Your `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line.
@@ -37,11 +43,15 @@ Shows the branch, the code fingerprint, the releases with their epics, the tasks
 
 ### `devflow setup check`
 
-Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, the agent hooks and the version of Claude Code. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
+Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
 
-### `devflow setup claude [--remove]`
+### `devflow setup <agent> [--remove]`
 
-Writes the hooks of devflow into `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `SessionEnd`), next to what the file holds already; a second run changes nothing. `--remove` takes only devflow's hooks out. A file that is not JSON is refused. Start a new Claude Code session afterwards. Claude Code 2.1.345 or later hands the model of the agent to the hook.
+`<agent>` is the name of an agent tool that devflow knows (today `claude`, `codex` and `opencode`); another name is refused with the names that exist, and `devflow help` lists them. For `claude`, it writes the hooks of devflow into `.claude/settings.json` (`PreToolUse`, `PostToolUse`, `Stop`, `SessionStart`, `SessionEnd`), next to what the file holds already; a second run changes nothing. `--remove` takes only devflow's hooks out. A file that is not JSON is refused. Start a new Claude Code session afterwards. Claude Code 2.1.345 or later hands the model of the agent to the hook.
+
+For `codex`, it writes the same five events into `.codex/hooks.json`, with the program found by `git rev-parse --show-toplevel` and the name `codex` at the end of each command, so the hook reads the events of Codex. Codex runs the hooks of a project only after the developer has reviewed and trusted them in `/hooks`, and a changed hook needs a new review; `setup check` and `status` say so, and that the hook at the end of a session has a short timeout. Codex cannot ask, so every ask is a block with the reason.
+
+For `opencode`, it writes one fixed plugin file, `.opencode/plugins/devflow.js`, that hands the events before and after a tool to `devflow hook <event> opencode`; `--remove` takes the file away. A file there that devflow did not write is refused and never overwritten or removed. OpenCode loads the plugin by itself, so no trust step is needed, but it has no event for a stop or for the start and end of a session: the proof of a task is not asked at a stop and `session stop` is not run there. The plugin can only block, so an ask is a block with the reason; what OpenCode asks or allows stays with the `permissions` rules of the developer, which devflow does not write. `opencode.json`, `opencode.jsonc` and the plugin file are protected from the hand of the agent.
 
 ### `devflow session start` and `devflow session stop ["note"]`
 
@@ -100,7 +110,7 @@ The medium QA. Runs every configured check, the slow ones too, on a frozen copy 
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
-**It runs in the background.** The command looks at the epic, starts a copy of devflow apart from the terminal and returns at once; closing the terminal does not end the run. What the run writes is in `.git/devflow/epic-verify.log`. `devflow status` says that the checks go on, and when they are done it says whether the epic is verified. A second `epic verify` while one runs is refused. A run that was killed, or lost with the computer, writes no proof: `devflow status` says it stopped half way, and the next `epic verify` starts anew. The proof file is written only when the run reaches its end.
+**It runs in the background.** The command looks at the epic, starts a copy of devflow apart from the terminal and returns at once; closing the terminal does not end the run. What the run writes is in `.git/devflow/epic-verify.log`. `devflow status` says that the checks go on, and when they are done it says whether the epic is verified. The result names the code the run was for; `status` compares it with the code of now, and a result for older code is said to be that and never called a proof to commit. A second `epic verify` while one runs is refused. A run that was killed, or lost with the computer, writes no proof: `devflow status` says it stopped half way, and the next `epic verify` starts anew. The proof file is written only when the run reaches its end.
 
 ### `devflow epic accept` (developer)
 
@@ -125,7 +135,7 @@ Without arguments it shows what the open epic made: merged tasks, open tasks, it
 
 1. A branch `docs/<epic ID>-cancelled` is made from `develop`, and one commit on it holds the plan folder (`epic.md`, `tasks.md`) and the change of `plan.md`. The epic branch itself is never merged, so this branch is how the record of why reaches `develop`: push it and open a pull request. A commit that the hooks stop leaves everything as it was, and the same command goes on after what they say is done. A `docs/` branch with that name already is not overwritten.
 2. With GitHub connected the open issues are closed as not planned.
-3. Only then are branches deleted, here and on the remote: the epic branch, and the branch of a task of the epic when the epic branch holds all its commits. A task branch with commits that the epic branch does not have is kept and named. The last commit of the epic branch is printed, with the `git branch` command that brings it back. A branch that cannot be deleted is kept and named; the cancellation is recorded by then.
+3. With a remote, the `docs/` branch is pushed to it. Only then are branches deleted, here and on the remote: the epic branch, and the branch of a task of the epic when the epic branch holds all its commits. A task branch with commits that the epic branch does not have is kept and named. The last commit of the epic branch is printed, with the `git branch` command that brings it back. A branch that cannot be deleted is kept and named; the cancellation is recorded by then. When the push fails, **nothing is deleted**, here or on the remote, because the epic branch is the only copy of the code besides the remote; the report says what to do by hand (push the branch, then delete the branches nobody needs). Without a remote the branches are deleted here.
 
 ## Task
 
@@ -157,6 +167,137 @@ Lists, then deletes what the finished tasks left: their branches (here and on th
 
 Names what comes next: the open task, the cleanup, the first task that waits for no other, or that the epic is ready to close.
 
+## Release
+
+### `devflow release check [<version>]`
+Reads the plan on `develop` and says whether the release can start. Without a version it takes the first release of the plan that has no tag `v<version>` yet.
+- Lists every epic of the release that is neither completed nor cancelled; a closed epic is already merged into `develop`.
+- Prints the must-have list of the release. No program can tell whether a point is met: the developer reads the list.
+- Refuses a release with an empty must-have list. Exits 0 only when no epic is left and the list is not empty.
+
+### `devflow release start <version> [AI-<vendor>-<model>]`
+Cuts `release/<version>` from `develop` and checks it out, when `check` is clean. `develop` is free for the next epic; nothing new enters the release.
+- The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. devflow does not write the version into the files of the project: the project owns its version file.
+- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end.
+- A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commit). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, not an agent that sets it by hand.
+- Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, and a working copy with changes.
+
+### `devflow release verify`
+The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen copy of the branch.
+- Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
+- Writes the proof into the git folder (`.git/devflow/release/<version>.md`), because the release branch takes no commit of its own. It holds the fingerprint of the code, each check with its result, the scan, and `Result: verified` or `Result: not verified: <what>`.
+- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (E13), and the QA runs again after that pull request is merged.
+
+### `devflow release package <version>`
+Builds the compiled files of a release from its tag `v<version>`, which `devflow release ship` sets.
+- Describes in `.devflow/config.yml`: `package:` with `name`, `files` (paths of the compiled files, separated by commas), and a build command for `macos_arm64` and `linux_x64`. `devflow setup check` reports a description with gaps, and refuses one it does not understand.
+- Each target is built in a fresh copy of the tagged code, so nothing that is not committed gets in. The build must leave every listed file.
+- Writes `<name>-<version>-<target>.tar.gz` with a `.sha256` file into `.git/devflow/release/<version>/`. The archive holds only the listed files, no source. Nothing is committed. The files keep the paths they are listed with, so a project that wants its program at the root of the archive lists it by its plain name. devflow does so: `files: devflow`, put there by `scripts/build-package.sh <target>` (the Linux build runs in Docker).
+
+### `devflow release ship`
+The developer ships the verified release, in a terminal of their own. An agent is refused: the command is always the developer's.
+- Refuses unless the full QA (`devflow release verify`) is green for exactly the code of the release branch now, and the working copy is clean.
+- Shows the release notes and asks `yes`; any other answer ships nothing.
+- When `package:` is described, it first builds every target from the release commit in a clean copy and keeps nothing. A build that fails names its target and stops the command before anything is pushed, opened, merged or tagged.
+- Needs the tracker `github`, a remote and a logged-in `gh`. It pushes the release branch, opens the pull request into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit and pushes the tag.
+- After the merge it sets the tag only when the merge commit has the content of the release commit, otherwise it stops before the tag. Then it builds the packages from the tag (`devflow release package`) when `package:` is described, then publishes the GitHub release with the notes and every package and checksum file.
+- A step that is done is not repeated: the same command goes on after a failure. The release branch stays until `devflow release finish`.
+
+### `devflow release finish`
+The shipped release comes back into `develop`, and its branch goes. Run it on the release branch, with everything committed.
+- Refuses until the release is shipped: the tag `v<version>` must stand on a commit that holds the branch.
+- Merges the release into `develop` in a frozen copy first (a conflict stops it, and nothing is changed) and runs the checks of a task (format, lint, unused imports, compile, build, tests, architecture) on that result. A failed check names itself and nothing is opened on GitHub.
+- Then pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and brings `develop` here.
+- Only after that merge it switches to `develop` and deletes the release branch here and on the remote. The tag stays. A release is called finished only then; after a failure the same command goes on, and what is done is not repeated.
+
+## Install
+
+The first install of devflow is one line, `curl -fsSL <address>/install.sh | sh`. The script `install.sh` is POSIX `sh` and needs `curl` and `tar`.
+
+- Takes the package `devflow-<version>-<target>.tar.gz` of this platform from the latest GitHub release (`macos_arm64` for macOS on Apple processors, `linux_x64` for Linux on x86-64) and its `.sha256`, and checks the package against it. Any other system or processor stops it with a message that names them.
+- Only after the check it puts `devflow` into `~/.devflow/bin` and a link to it into `~/.local/bin`. Every failure comes before that, so a failed install changes nothing. It refuses to take the place of a file in `~/.local/bin` that is not a link. Running it again replaces the program.
+- Says when `~/.local/bin` is not on the `PATH`, and what to add. It never edits a file of the shell. On macOS it removes the quarantine mark of the program when there is one, so Gatekeeper does not block it.
+- `DEVFLOW_HOME` changes the place of the program, `DEVFLOW_VERSION` the version, and `DEVFLOW_RELEASE_URL` the folder that holds the package files; the tests install from a local folder with them.
+
+### `devflow update`
+
+Brings the installed devflow to the newest release. It needs no project, changes none, and runs as the program of the devflow home also inside a project, not as the copy of that project.
+
+- Finds the newest release by where `<repository>/releases/latest` leads, fetches the package of this platform and its `.sha256` with `curl`, checks the package, unpacks it in a folder of its own, and only then puts the new program in place of the old one in one step. Every failure comes before that, so a failed update leaves the installed program as it was.
+- Says that the program is the newest release already, and changes nothing, when the release is not a higher version than the running one.
+- Works only for the program that `install.sh` put in the devflow home (`~/.devflow/bin/devflow`): a program that runs from somewhere else, such as a build in `target/`, is refused with the reason. A checksum that does not match, a missing package, a release that cannot be found and a platform without a package are refused with their cause.
+- `DEVFLOW_HOME`, `DEVFLOW_VERSION` and `DEVFLOW_RELEASE_URL` act as they do for `install.sh`. The command is the developer's. devflow has no skill of its own, so none is brought.
+
+## Migrate
+
+### `devflow migrate kit`
+
+Renews the kit of a project that has devflow, with the newest devflow. It runs as the program of the devflow home, also inside a project, not as the copy of that project, and it is the developer's command.
+
+- Reads the project on `develop` (the working copy may be on another branch), and renews what devflow wrote: `.devflow/version`, the part of devflow in `AGENTS.md` and `.gitignore`, the import line of each guide file of an agent tool, and the hooks of each agent tool whose hooks are in place. It puts the running program into `.devflow/bin` and switches the git hooks on.
+- Makes one commit, `Renew the kit`, on the branch `kit/devflow-update` that starts from `develop`, and stays on it. It names the pull request into `develop` that the developer merges by squash.
+- The plan, everything under `docs/`, `.devflow/config.yml`, the rights and the project part of `AGENTS.md` and of `.gitignore` are the same before and after. A kit that is current says so, and makes no branch.
+- Refuses, and changes nothing, a project without devflow on `develop` (it names `devflow init` and `devflow migrate all`), a project that a newer devflow wrote (it names `devflow update`), a working copy with changes, and a branch `kit/devflow-update` that exists. A failure while it writes takes the branch and the files back.
+
+### `devflow migrate all`
+
+For a project that is under way: it has a plan, issues or open branches, and no devflow. Without `--apply` it only shows what it would do, and changes nothing. It is the developer's command.
+
+- Lists the obstacles first: changes that are not committed, a missing `develop`, and each branch with a name that devflow does not use, with whether `gh` knows an open pull request for it (a branch with one is not renamed; when `gh` cannot be asked, it says so).
+- Then the plan files it found (`PLAN.md`, `ROADMAP.md`, `TODO.md` and the like in the root, in `docs/` and in `docs/plan/`, the folder `plan/` and `docs/plan/epics/`), the parts of an earlier kit that stay where they are (`.devflow/qa.conf`, `.devflow/workflow/` and the like, `docs/project-profile.md`, `docs/logs/`), the files of the kit on the branch `kit/devflow-install` (written, or given the part of devflow beside what they have), and the folders of an older layout that would move with `git mv`: `plan/` to `docs/plan/` and `logs/` to `docs/logs/`, each file whose new place is taken is named and not moved.
+- Never deletes, overwrites or converts a plan file. The plan is converted by the agent with the developer's approval.
+- With `--apply` it shows the same, asks `yes`, and only then writes; any other answer changes nothing. It asks a second time whether each plan file gets the line "kept as history" at its top; without a `yes` the plan files are not touched. The kit goes on the branch `kit/devflow-install` as `devflow init` makes it (the branches `develop` and `gh-pages` are made when missing). The files of `plan/` and `logs/` move with `git mv`, so their history stays, in one commit on the branch `docs/devflow-layout`, which starts from `develop`. When something fails, both branches are taken back and the project is as it was. When it works, it names the pushes and `devflow setup check` as next steps; the agent converts the plan afterwards, with the developer's approval.
+- Refuses a project that has devflow (it names `migrate kit`), a folder outside a git repository, a repository without commits, and a project with no plan, no older layout and no obstacle (it names `init`).
+
+## Fix
+
+A fix epic is a small epic on one branch, `hotfix/E<ID>-<topic>`, with no task branches. It is open beside the open epic, one at a time.
+
+The agent may run `fix start` and `fix verify`. `fix ship` and `fix finish` are the developer's, as `release ship` is; `devflow status` lists every open fix epic beside the open epic.
+
+### `devflow fix start <topic>`
+
+Opens a hotfix. Takes the next free epic ID from the plan on `develop`, cuts `hotfix/E<ID>-<topic>` from `main`, writes the frames of `epic.md` and `tasks.md`, and adds the epic to `plan.md` on that branch, in a release of its own: the next patch version after the last tag (for example `## Release 0.2.1: hotfix`), marked with `| fix: hotfix` on the status line.
+
+- Works while another epic is open; that epic stays as it is.
+- Refuses a second fix epic while a `hotfix/` branch exists, here or on the remote; a topic that is not a plain word (ASCII letters, digits and `-`); a project without a tag; a project without `main`; and a working copy with changes that are not committed.
+
+### `devflow fix start <topic> --release <version>`
+
+Opens a release fix, for the failures of the full QA. Reads the proof that `devflow release verify` wrote for `<version>`, cuts `hotfix/E<ID>-<topic>` from `release/<version>`, and writes one task for each failure of that proof, with a criterion that says the failure is gone. The epic goes into the release it fixes, at the end of its block, marked with `| fix: release`.
+
+- Refuses a release with no release branch, with no proof, or with a proof that is green; and every case that `fix start <topic>` refuses, except the tag and `main`.
+
+### `devflow fix verify`
+
+Checks a fix epic on its branch, in the foreground. Runs the checks of a task (not the medium QA of an epic) on a frozen copy, runs the tests of every criterion of every task (a fix epic has no task branches, so no task is ever finished), and writes the proof of the epic with the fingerprint of the code, as `devflow epic verify` does.
+
+- A red check, a red test and a criterion without a test are named.
+- Then `devflow epic review` works on the fix branch for the same code. There is no acceptance step: the developer decides at the ship step.
+- `devflow epic verify` refuses a fix epic, and `devflow fix verify` an ordinary one.
+
+### `devflow fix ship [<version>]` (developer)
+
+Ships a verified hotfix: `<version>` goes into `main` with its tag and its release. Only the developer, in a terminal of their own. Refused unless:
+
+- the version is the next patch version after the last tag;
+- the proof of `fix verify` is green for this code, and the review of the epic is complete for it;
+- the tracker is `github`, there is a remote, and `gh` is logged in.
+
+Then it writes the release notes (`docs/releases/<version>.md`, from the epic) as one commit by devflow, runs the full QA on this code (with the secret scan over the whole history) and writes its proof, and shows the notes and asks `yes`. After `yes` it tries the packages, pushes the branch, opens the pull request into `main` and merges it with a merge commit, sets the tag on the merge, builds the packages from the tag and publishes the release, as `release ship` does. What is done is not repeated when it runs again.
+
+For a **release fix** (`fix start --release`) it is `devflow fix ship` without a version: the fix goes into its release, and there is no tag, no packages and no full QA here, because `devflow release verify` runs the full QA again on the release branch. Refused unless the proof of `fix verify` is green for this code and the review is complete, and the release branch is on the remote. After the answer `yes` it pushes the fix branch, opens the pull request into `release/<version>` and merges it with one squash commit. Then it moves the release branch here, writes `completed` for the epic into its plan (one commit by devflow, pushed), closes the issue of the epic, deletes the fix branch here and on the remote, and says to run `devflow release verify` again. What is done is not repeated when it runs again.
+
+### `devflow fix finish`
+
+Takes a shipped hotfix back into `develop`. Run on the hotfix branch, after `devflow fix ship <version>`; refused while the tag of the version is not on a commit that holds the branch.
+
+- Writes `completed` for the epic into the plan of the branch, as one commit by devflow.
+- When the plan of the branch and the plan of `develop` both changed so that git cannot merge them, it merges `develop` into the branch with the plan of `develop` plus the release of the hotfix; a conflict in any other file is named and nothing is changed.
+- Runs the checks of a task on the result of the merge into `develop`; a red check stops it before anything is pushed.
+- Pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and closes the issue of the epic with that merge.
+- Deletes the branch here and on the remote only after the merge. The tag stays. What is done is not repeated when it runs again.
+
 ## GitHub
 
 A project is carried to GitHub only when `.devflow/config.yml` has `trackers: github`. devflow starts `gh` with an argument list, keeps no token and sends nothing itself. The local files stay the source.
@@ -173,9 +314,11 @@ Says whether GitHub is connected: *local only* (no tracker or no remote), *offli
 
 ### `devflow sync push [AI-<vendor>-<model>]`
 
-Run on the epic branch, connected. In order: stops if the remote moved; opens `pending` issues; pushes branches the remote lacks; closes the issues of tasks merged here; writes the numbers back as one commit that touches only the plan folder. A failing step stops the rest, what is done stays done, and the same command goes on.
+Run on the epic branch, connected. In order: stops if the remote moved; opens `pending` issues; pushes branches the remote lacks; closes the open issue of every task that the plan says is completed, whatever its `pr:` says (`pending (local …)`, `local (…)` or a pull request), and leaves an issue that is closed already alone; writes the numbers back as one commit that touches only the plan folder. A failing step stops the rest, what is done stays done, and the same command goes on.
 
 ## Agent rights and hooks
+
+Everything that belongs to one agent tool (its hook events, its answers, its files, its version) lies in the adapter of that tool; the rules of devflow know the tools only through the contract of an adapter (decision record 0009). Claude Code, Codex and OpenCode are the adapters so far, and `setup claude`, `setup codex` and `setup opencode` go through them.
 
 ### `devflow rights show | grant <right> | revoke <right>`
 

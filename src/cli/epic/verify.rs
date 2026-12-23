@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::Path;
 
 use super::review::{self, ready};
+use crate::adapters::agents;
 use crate::adapters::background::{EPIC_VERIFY_RUN, Slot, Standing};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
@@ -26,6 +27,11 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         Ok(on) => on,
         Err(reason) => return Ok(Err(reason)),
     };
+    if on.epic.fix.is_some() {
+        return Ok(Err(
+            "this is a fix epic: `devflow fix verify` checks it.".to_owned()
+        ));
+    }
     let mut shown = Vec::new();
     if !check_open(&repository, &mut shown)? {
         return Ok(Err(format!(
@@ -52,8 +58,39 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         Ok(Err(reason)) => ("stopped", reason.clone()),
         Err(error) => ("stopped", error.to_string()),
     };
-    slot.end(held, exit, &summary)?;
+    slot.end(held, exit, &code, &summary)?;
     result.map(|answer| answer.map(|(exit, _)| exit))
+}
+
+/// `devflow fix verify`: the checks of a task and the tests of every criterion on the fix branch,
+/// in the foreground, and the proof of the epic. No medium QA: the full QA of the release covers it.
+pub fn verify_fix(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {
+    let repository = Repository::find(dir)?;
+    let on = match ready(&repository)? {
+        Ok(on) => on,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    if on.epic.fix.is_none() {
+        return Ok(Err(
+            "this is not a fix epic: `devflow epic verify` checks an epic.".to_owned(),
+        ));
+    }
+    let mut shown = Vec::new();
+    if !check_open(&repository, &mut shown)? {
+        return Ok(Err(format!(
+            "the documents of the epic have mistakes:\n\n{}",
+            String::from_utf8_lossy(&shown)
+        )));
+    }
+    let code = match review::code(&repository)? {
+        Ok(code) => code,
+        Err(reason) => return Ok(Err(reason.replace("a review", "a proof"))),
+    };
+    let Some(commit) = repository.commit_of("HEAD")? else {
+        return Ok(Err("there is no commit yet.".to_owned()));
+    };
+    let answer = work(&repository, &on, &code, &commit, out)?;
+    Ok(answer.map(|(exit, _)| exit))
 }
 
 /// Where the background run of the verify leaves its lock, its log and its result.
@@ -106,6 +143,7 @@ fn start(
 }
 
 /// What `devflow status` says about the background run of the verify; nothing when there was none.
+/// A result counts only for the code it ran on.
 pub fn standing(repository: &Repository) -> Result<String, DocumentError> {
     let slot = slot(repository)?;
     let log = slot.log().display().to_string();
@@ -120,14 +158,33 @@ pub fn standing(repository: &Repository) -> Result<String, DocumentError> {
              verify` starts it anew.\n",
             elapsed(seconds)
         ),
-        Standing::Done { exit, summary } => match exit.as_str() {
+        Standing::Done { note, .. } if note.is_empty() => {
+            "Epic verify: the last run did not say which code it ran on, so it says nothing \
+             about the code of now. `devflow epic verify` runs it again.\n"
+                .to_owned()
+        }
+        Standing::Done { note, .. } if review::code(repository)?.as_deref() != Ok(&note) => {
+            let short = &note[..note.len().min(12)];
+            match review::code(repository)? {
+                Ok(_) => format!(
+                    "Epic verify: the last run is for older code ({short}), so it says nothing \
+                     about the code of now. `devflow epic verify` runs it again.\n"
+                ),
+                Err(_) => format!(
+                    "Epic verify: the last run is for the code {short}, and the code of now has \
+                     changes that are not committed, so the two cannot be compared.\n"
+                ),
+            }
+        }
+        Standing::Done { exit, summary, .. } => match exit.as_str() {
             "passed" => format!(
-                "Epic verify: the last run is done: {summary}. The proof is written; commit it.\n"
+                "Epic verify: the last run is for the code of now and is done: {summary}. The \
+                 proof is written; commit it.\n"
             ),
             "refused" => format!(
-                "Epic verify: the last run is done: {summary}. The results are in the proof; \
-                 what they say becomes tasks or is corrected, then `devflow epic verify` runs \
-                 again.\n"
+                "Epic verify: the last run is for the code of now and is done: {summary}. The \
+                 results are in the proof; what they say becomes tasks or is corrected, then \
+                 `devflow epic verify` runs again.\n"
             ),
             _ => format!(
                 "Epic verify: the last run stopped without a proof: {summary}. What it wrote is \
@@ -178,21 +235,24 @@ fn work(
         }
     }
 
+    // A fix epic has no task branches: every task counts, and the checks are those of a task.
+    let is_fix = on.epic.fix.is_some();
     let done: Vec<&Task> = on
         .tasks
         .iter()
-        .filter(|task| task.status == Status::Completed)
+        .filter(|task| is_fix || task.status == Status::Completed)
         .collect();
     let needs_tests = done
         .iter()
         .flat_map(|task| &task.criteria)
         .any(|criterion| criterion.proof != ProofKind::Manual);
-    let mut outcome = run_checks(&folder, &config, needs_tests, |_| true, out)?;
+    let belongs: fn(Check) -> bool = if is_fix { checks::of_a_task } else { |_| true };
+    let mut outcome = run_checks(&folder, &config, needs_tests, belongs, out)?;
 
     let changed = repository.changed(WORK, commit)?;
     let changed: Vec<String> = changed
         .iter()
-        .filter(|file| checks::is_code(file))
+        .filter(|file| checks::is_code(file, &agents::guide_files()))
         .map(|file| file.display().to_string())
         .collect();
     let coverage = coverage_of(&folder, &config, &changed, &mut outcome)?;
@@ -254,8 +314,12 @@ fn work(
     if outcome.problems.is_empty() {
         writeln!(
             out,
-            "\nEpic {name} is verified. The proof is in {file}.\n\nNext step: commit {file}; the \
-             developer reads the demo in it and accepts the epic."
+            "\nEpic {name} is verified. The proof is in {file}.\n\nNext step: commit {file}; {}",
+            if is_fix {
+                "then `devflow epic review`, and the developer ships the fix."
+            } else {
+                "the developer reads the demo in it and accepts the epic."
+            }
         )?;
     } else {
         writeln!(
