@@ -69,12 +69,26 @@ pub struct Part {
 pub fn notes(release: &Release, parts: &[Part]) -> String {
     let mut text = format!("# Release {}: {}\n", release.version, release.title);
     for part in parts {
-        text += &format!("\n## {}\n\n{}\n", part.title, part.goal);
-        if !part.criteria.is_empty() {
-            text.push('\n');
-            for criterion in &part.criteria {
-                text += &format!("- {criterion}\n");
-            }
+        text += &section(part);
+    }
+    text
+}
+
+/// The notes with one more part at the end, such as a release fix that went into the release
+/// after the notes were written. A part that is in the notes already changes nothing.
+pub fn with_part(notes: &str, part: &Part) -> String {
+    if notes.contains(&format!("\n## {}\n", part.title)) {
+        return notes.to_owned();
+    }
+    format!("{}\n{}", notes.trim_end_matches('\n'), section(part))
+}
+
+fn section(part: &Part) -> String {
+    let mut text = format!("\n## {}\n\n{}\n", part.title, part.goal);
+    if !part.criteria.is_empty() {
+        text.push('\n');
+        for criterion in &part.criteria {
+            text += &format!("- {criterion}\n");
         }
     }
     text
@@ -124,6 +138,42 @@ pub fn refuse_version(version: &str, tags: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    fn part(title: &str) -> Part {
+        Part {
+            title: title.to_owned(),
+            goal: "It pays.".to_owned(),
+            criteria: vec!["A card is paid.".to_owned()],
+        }
+    }
+
+    #[test]
+    fn e24_t04_c1_a_release_fix_is_added_to_the_end_of_the_notes_once() {
+        let plan = plan();
+        let release = find(&plan, "0.2.0").unwrap();
+        let notes = notes(release, &[part("E02 payment")]);
+        let fixed = with_part(&notes, &part("E05 pay-fix"));
+        assert!(fixed.starts_with(&notes), "{fixed}");
+        assert!(
+            fixed.ends_with("## E05 pay-fix\n\nIt pays.\n\n- A card is paid.\n"),
+            "{fixed}"
+        );
+        assert_eq!(with_part(&fixed, &part("E05 pay-fix")), fixed);
+    }
+
+    #[test]
+    fn e24_t04_c2_the_notes_of_a_release_without_a_fix_are_as_before() {
+        let plan = plan();
+        let release = find(&plan, "0.2.0").unwrap();
+        let text = notes(release, &[part("E02 payment")]);
+        assert_eq!(
+            text,
+            format!(
+                "# Release {}: {}\n\n## E02 payment\n\nIt pays.\n\n- A card is paid.\n",
+                "0.2.0", "second"
+            )
+        );
+    }
+
     use super::*;
     use crate::formats::plan::read_all;
 

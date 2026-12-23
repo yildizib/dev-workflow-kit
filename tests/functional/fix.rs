@@ -786,3 +786,21 @@ fn e21_t01_c4_fix_verify_stops_on_a_hotfix_version_that_is_not_the_next_patch() 
     assert_eq!(code, Some(0), "{text}");
     Ok(())
 }
+
+#[test]
+fn e24_t04_c1_a_release_fix_is_named_in_the_notes_of_its_release() -> io::Result<()> {
+    let dir = release_fix("fix-release-notes")?;
+    // The fixture names its fix like an epic of the release, so the notes start without parts.
+    fs::write(
+        dir.path().join("docs/releases/1.0.0.md"),
+        "# Release 1.0.0: first\n",
+    )?;
+    commit(&dir, "E02: Start the notes anew")?;
+    prove(&dir)?;
+    let (code, text) = fix_ship(&dir, "", "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let notes = dir.git_answer(&["show", "release/1.0.0:docs/releases/1.0.0.md"])?;
+    assert!(notes.contains("\n## E02 payment\n"), "{notes}");
+    assert!(notes.contains("- A card is accepted."), "{notes}");
+    Ok(())
+}
