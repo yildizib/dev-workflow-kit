@@ -54,7 +54,7 @@ Goal: A shipped hotfix comes back into `develop` and its branch goes.
 Out of scope: pages
 Documents: docs/commands.md (`fix`)
 ## T07 fix-rights-and-status
-status: verified | issue: github#293 | branch: feature/E13-T07-fix-rights-and-status | pr: | depends: T01
+status: completed | issue: github#293 | branch: feature/E13-T07-fix-rights-and-status | pr: #294 (73b345c) | depends: T01
 Goal: The agent and the developer see the fix epic where they expect it.
 - [x] E13-T07-C1: `devflow status` shows an open fix epic beside the open epic, and the agent may run `fix start` and `fix verify`, while `fix ship` and `fix finish` are the developer's.
 - [x] E13-T07-C2: The hooks apply to a fix branch as to an epic branch: messages start with its epic ID, a push needs the checks, and the open epic is not mistaken for the fix epic.
