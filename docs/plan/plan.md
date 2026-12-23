@@ -132,7 +132,7 @@ Out of scope: more agent tools
 Notes: Commands: `update`, `migrate kit`, `migrate all`. Decides how a version is fetched and checked. Brings the `.gitignore` groups of other languages, which `init` adds for the language it finds (11.1).
 
 ### E21 release-version
-status: planned | depends: E10
+status: in_progress | depends: E10
 Goal: A release or a hotfix cannot go on when the version that the project reports is not the version number of the release.
 Out of scope: writing the version into a file for the project (6.10 stays: devflow writes it into no file)
 Notes: Release 0.2.0 shipped a program that calls itself 0.1.0, because `Cargo.toml` was never raised and nothing looked. `.devflow/config.yml` names the command that prints the version of the project (for devflow `cargo pkgid`); the core knows no build tool. A release is checked where its version is already raised on `develop`: `release check` and `release start`, and once more in `release verify` and `release ship`. A hotfix raises its version inside its fix epic, so it is checked in `fix verify` and `fix ship`, not in `fix start`. Tasks: T01 the setting and the comparison in those commands; T02 this repository sets `Cargo.toml` and `Cargo.lock` to 0.3.0, writes `.devflow/version` from the kit and renews the copy in `.devflow/bin`, so the git hooks run 0.3.0 and the test of the own kit passes; T03 documents (product document 6.10 and 6.11, `docs/commands.md`).
