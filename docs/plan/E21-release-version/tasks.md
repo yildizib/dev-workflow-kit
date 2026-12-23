@@ -24,7 +24,7 @@ Out of scope: writing the version into a file; a version for each target
 Documents: none
 
 ## T02 this-repository-0-3-0
-status: planned | issue: | branch: | pr: | depends: T01
+status: in_progress | issue: github#324 | branch: feature/E21-T02-this-repository-0-3-0 | pr: | depends: T01
 Goal: This repository names the command of its version, and reports 0.3.0 in the files that carry it.
 - [ ] E21-T02-C1: `Cargo.toml` and `Cargo.lock` say 0.3.0, `devflow --version` prints it, and `.devflow/config.yml` has the `version:` command that prints 0.3.0.
 - [ ] E21-T02-C2: `.devflow/version` is written from the kit, the test that compares the kit of this repository with the one that `init` writes passes, and the copy in `.devflow/bin` is renewed, so the git hooks run 0.3.0.
