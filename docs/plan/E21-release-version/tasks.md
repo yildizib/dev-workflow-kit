@@ -33,8 +33,8 @@ Out of scope: starting the release 0.3.0
 Documents: none
 
 ## T03 documents
-status: planned | issue: | branch: | pr: | depends: T02
+status: verified | issue: github#326 | branch: feature/E21-T03-documents | pr: | depends: T02
 Goal: The documents say what is checked, where, and what a project has to name.
-- [ ] E21-T03-C1: The product document names the setting in section 13, the commands and the place of each check in 6.10 and 6.11, and says that a hotfix raises its own version; `docs/commands.md` lists the setting and the messages.
+- [x] E21-T03-C1: The product document names the setting in section 13, the commands and the place of each check in 6.10 and 6.11, and says that a hotfix raises its own version; `docs/commands.md` lists the setting and the messages.
 Out of scope: none
 Documents: docs/devflow-product-plan.md (6.10, 6.11, 13), docs/commands.md (the setting `version`)
