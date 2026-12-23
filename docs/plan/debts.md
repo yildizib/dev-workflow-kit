@@ -17,3 +17,4 @@ Known shortcuts, the newest last.
 - 2026-12-23, E09: release ship and release finish were tested only with a stand-in gh; no real GitHub run exists yet. The first real release is the first real test.
 - 2026-12-23, E09: release ship merges, tags and pushes before it builds the packages; a failed build leaves a tag without a published release, and the same command goes on. A release that was already published would make gh fail on the duplicate.
 - 2026-12-23, E09: The YAML key rule of .devflow/config.yml now allows digits after the first sign (needed for macos_arm64 and linux_x64); it is a small widening outside the release commands.
+- 2026-12-23, E09: The rebuild of the packages from the tag, after the tag is set, can still fail; the same command goes on. A release that was already published would make gh fail on the duplicate.
