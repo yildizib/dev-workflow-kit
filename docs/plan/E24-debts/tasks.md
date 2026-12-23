@@ -55,10 +55,10 @@ Out of scope: signing the packages; the page itself
 Documents: none
 
 ## T06 close-the-paid-records
-status: in_progress | issue: github#342 | branch: feature/E24-T06-close-the-paid-records | pr: | depends: T05
+status: verified | issue: github#342 | branch: feature/E24-T06-close-the-paid-records | pr: | depends: T05
 Goal: `docs/plan/debts.md` shows what is paid, and what proves it.
-- [ ] E24-T06-C1: The records of E12 (the byte slice in `status`) and E13 (the plan of a hotfix that changed on both sides) end in `(paid: <what proves it>)`, and the records that T01 to T05 pay do the same.
-- [ ] E24-T06-C2: The doubled record of E16 about the lines of the agent tools in `.gitignore` is one record.
+- [x] E24-T06-C1: The records of E12 (the byte slice in `status`) and E13 (the plan of a hotfix that changed on both sides) end in `(paid: <what proves it>)`, and the records that T01 to T05 pay do the same.
+- [x] E24-T06-C2: The doubled record of E16 about the lines of the agent tools in `.gitignore` is one record.
 Out of scope: the debts that stay open
 Documents: docs/plan/debts.md
 
