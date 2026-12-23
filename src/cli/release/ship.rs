@@ -9,9 +9,10 @@ use super::package::{package, preflight};
 use super::verify::{Standing, on_release, standing};
 use super::{Found, check_version};
 use crate::adapters::git::Repository;
-use crate::adapters::{agent, github, project_files, terminal};
+use crate::adapters::{agent, forges, project_files, terminal};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
+use crate::core::forge::{Forge, PullRequest, State};
 use crate::core::release;
 use crate::core::version;
 use crate::formats::config::Config;
@@ -64,7 +65,7 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
         Ok(Found::NotChecked) => writeln!(out, "{}", version::not_checked())?,
         Err(reason) => return Ok(Err(reason)),
     }
-    let (config, remote) = match connection(&repository)? {
+    let (config, remote, forge) = match connection(&repository)? {
         Ok(found) => found,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -92,8 +93,9 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
         )?;
         if let Err(reason) = preflight(&repository, &version, &commit, description, out)? {
             return Ok(Err(format!(
-                "the release is not shipped: {reason}. Nothing was done on GitHub, in the remote \
-                 or in the tags."
+                "the release is not shipped: {reason}. Nothing was done on {}, in the remote \
+                 or in the tags.",
+                forge.shown_name()
             )));
         }
     }
@@ -106,6 +108,7 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
         title: "Release",
         merge_message: format!("Release {version}: Merge the release into {MAIN}"),
         again: "`devflow release ship`",
+        forge,
     };
     let (merge, files) = match publish(dir, out, &repository, &config, &remote, &publication)? {
         Ok(done) => done,
@@ -121,24 +124,28 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
     Ok(Ok(Exit::Passed))
 }
 
-/// The settings of the project and the remote, when a pull request can be made on GitHub.
+/// The settings of the project, the remote and the host, when a pull request can be made on it.
 pub(crate) fn connection(
     repository: &Repository,
-) -> Result<Result<(Config, String), String>, DocumentError> {
+) -> Result<Result<Connected, String>, DocumentError> {
     let config = project_files::config(&repository.root)?.unwrap_or_default();
     let remote = repository.remote()?;
-    let connected = github::connection(repository, &config)?.is_connected();
-    let (true, Some(remote)) = (connected, remote) else {
-        return Ok(Err(
-            "a release is shipped by a pull request on GitHub: it needs the tracker github, a \
-             remote, and `gh` logged in."
-                .to_owned(),
-        ));
+    let (forge, connection) = forges::connect(repository, &config)?;
+    let (true, Some(remote)) = (connection.is_connected(), remote) else {
+        let host = forges::pending_host(forge);
+        return Ok(Err(format!(
+            "a release is shipped by a pull request on {host}: it needs a tracker that names it \
+             ({}), a remote, and a connection to {host}. {connection}",
+            forges::how_to_connect()
+        )));
     };
-    Ok(Ok((config, remote)))
+    Ok(Ok((config, remote, forge)))
 }
 
-/// What goes to GitHub: the branch, the pull request into `main`, the tag and the release.
+/// The settings of the project, its remote and its host.
+pub(crate) type Connected = (Config, String, &'static dyn Forge);
+
+/// What goes to the host: the branch, the pull request into `main`, the tag and the release.
 pub(crate) struct Publication<'a> {
     pub version: &'a str,
     pub branch: &'a str,
@@ -149,6 +156,8 @@ pub(crate) struct Publication<'a> {
     pub merge_message: String,
     /// The command to run again after a failure, as the developer types it.
     pub again: &'a str,
+    /// The host that the branch is merged on.
+    pub forge: &'a dyn Forge,
 }
 
 /// Pushes the branch, merges its pull request into `main`, sets the tag, builds the packages and
@@ -168,13 +177,14 @@ pub(crate) fn publish(
         commit,
         notes,
         title: kind,
+        forge,
         ..
     } = publication;
     let tag = release::tag(version);
     let mut done: Vec<String> = Vec::new();
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
-            true => "Nothing was done on GitHub.".to_owned(),
+            true => format!("Nothing was done on {}.", forge.shown_name()),
             false => format!("Done: {}.", done.join(", ")),
         };
         Ok(Err(format!(
@@ -190,8 +200,8 @@ pub(crate) fn publish(
     if repository.remote_commit(remote, MAIN)?.is_none() {
         return stop(&done, format!("{MAIN} is not on {remote}"));
     }
-    let existing = match github::pull_request_into(root, branch, MAIN) {
-        Ok(found) => found.filter(|found| found.state != github::State::Closed),
+    let existing = match forge.find_pull_request(root, branch, Some(MAIN)) {
+        Ok(found) => found.filter(|found| found.state != State::Closed),
         Err(reason) => {
             return stop(
                 &done,
@@ -204,7 +214,7 @@ pub(crate) fn publish(
         None => {
             let title = format!("{kind} {version}");
             let body = format!("The release was verified and the developer said yes.\n\n{notes}");
-            match github::create_pull_request(root, MAIN, branch, &title, &body) {
+            match forge.create_pull_request(root, MAIN, branch, &title, &body) {
                 Ok(number) => {
                     done.push(format!("pull request #{number} is opened"));
                     number
@@ -219,11 +229,11 @@ pub(crate) fn publish(
         }
     };
     let merged = match existing {
-        Some(github::PullRequest {
-            state: github::State::Merged,
+        Some(PullRequest {
+            state: State::Merged,
             ..
         }) => Ok(()),
-        _ => github::merge_pull_request(root, number, commit, &publication.merge_message, ""),
+        _ => forge.merge_pull_request(root, number, commit, &publication.merge_message, ""),
     };
     if let Err(reason) = merged {
         return stop(
@@ -306,7 +316,7 @@ pub(crate) fn publish(
     fs::create_dir_all(&folder).map_err(DocumentError::Output)?;
     let notes_path = folder.join("notes.md");
     fs::write(&notes_path, notes).map_err(DocumentError::Output)?;
-    if let Err(reason) = github::create_release(
+    if let Err(reason) = forge.create_release(
         root,
         &tag,
         &format!("Release {version}"),

@@ -8,7 +8,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use crate::adapters::git::Repository;
-use crate::adapters::{agents, github};
+use crate::adapters::{agents, forges, project_files};
 use crate::cli::rights;
 use crate::core::adapter::{self, Adapter, Change, Protected, Request};
 use crate::core::agent::{self, Decision, Edit, Shell, Tool};
@@ -174,14 +174,20 @@ fn proof_of(repository: &Repository) -> Proof {
     }
 }
 
-/// The branch that `gh pr merge <number>` merges into, asked of GitHub only for that command.
+/// The branch that `gh pr merge <number>` merges into, asked of the host only for that command.
 fn base_of_merge(repository: &Repository, command: &str) -> Option<String> {
     let words: Vec<&str> = command.split_whitespace().collect();
     let at = words.windows(2).position(|pair| pair == ["pr", "merge"])?;
     let number = words[at + 2..]
         .iter()
         .find_map(|word| word.parse::<u64>().ok())?;
-    github::pull_request_base(&repository.root, number).ok()
+    let config = project_files::config(&repository.root)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    forges::of(&config.trackers)
+        .pull_request_base(&repository.root, number)
+        .ok()
 }
 
 /// The file that a tool of the agent changes, as the file is now and as it would be: the path

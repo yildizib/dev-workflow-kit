@@ -5,18 +5,10 @@ use std::io;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
-use super::git::{GitError, Repository};
 use super::shell::OF_A_HOOK;
 use crate::core::connection::{Connection, Local, Offline, Reached};
 use crate::core::forge::{self, CodeHost, Forge};
 use crate::core::sync::{Issue, Pull};
-use crate::formats::config::Config;
-
-/// Whether the project is carried to a host, and whether it answers now. Asks nothing of the
-/// host for a project that is local only. The adapter is the one that `trackers:` names.
-pub fn connection(repository: &Repository, config: &Config) -> Result<Connection, GitError> {
-    super::forges::connect(repository, config).map(|(_, connection)| connection)
-}
 
 /// What the program `gh` answered.
 #[derive(Debug, Clone, PartialEq, Eq)]

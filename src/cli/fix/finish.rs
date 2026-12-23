@@ -4,12 +4,13 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::adapters::git::Repository;
-use crate::adapters::{forges, github, project_files};
+use crate::adapters::project_files;
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, newest};
 use crate::cli::release::connection;
 use crate::cli::task::run_checks;
+use crate::core::forge::State;
 use crate::core::kit::{PLAN, WORK};
 use crate::core::{checks, epic, fix, release};
 use crate::formats::plan::{Epic, Fix};
@@ -65,7 +66,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
              `devflow fix ship {version}` comes first."
         )));
     }
-    let (_, remote) = match connection(&repository)? {
+    let (_, remote, forge) = match connection(&repository)? {
         Ok(found) => found,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -79,7 +80,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let mut done: Vec<String> = Vec::new();
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
-            true => "Nothing was done on GitHub.".to_owned(),
+            true => format!("Nothing was done on {}.", forge.shown_name()),
             false => format!("Done: {}.", done.join(", ")),
         };
         Ok(Err(format!(
@@ -122,16 +123,17 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         if !outcome.problems.is_empty() {
             return Ok(Err(format!(
                 "the merge of {on} into {WORK} does not pass its checks: {}. Nothing was changed \
-                 on GitHub.",
-                outcome.problems.join(", ")
+                 on {}.",
+                outcome.problems.join(", "),
+                forge.shown_name()
             )));
         }
         if let Err(error) = repository.push_branch(&remote, &on) {
             return stop(&done, error.to_string());
         }
         done.push(format!("{on} is pushed"));
-        let existing = match github::pull_request_into(root, &on, WORK) {
-            Ok(found) => found.filter(|found| found.state != github::State::Closed),
+        let existing = match forge.find_pull_request(root, &on, Some(WORK)) {
+            Ok(found) => found.filter(|found| found.state != State::Closed),
             Err(reason) => {
                 return stop(
                     &done,
@@ -144,7 +146,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
             None => {
                 let title = format!("{}: Back into {WORK}", epic.id);
                 let body = "The hotfix is shipped; its branch comes back into develop.\n";
-                match github::create_pull_request(root, WORK, &on, &title, body) {
+                match forge.create_pull_request(root, WORK, &on, &title, body) {
                     Ok(pr) => {
                         done.push(format!("pull request #{pr} is opened"));
                         pr
@@ -158,10 +160,10 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
                 }
             }
         };
-        let already = matches!(&existing, Some(found) if found.state == github::State::Merged);
+        let already = matches!(&existing, Some(found) if found.state == State::Merged);
         if !already {
             let subject = format!("{}: Merge the hotfix into {WORK}", epic.id);
-            if let Err(reason) = github::merge_pull_request(root, pr, &head, &subject, "") {
+            if let Err(reason) = forge.merge_pull_request(root, pr, &head, &subject, "") {
                 return stop(
                     &done,
                     format!("pull request #{pr} could not be merged ({reason})"),
@@ -187,8 +189,6 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         None => repository.move_branch(WORK, &merge, None)?,
     }
     repository.switch(WORK)?;
-    let config = project_files::config(&repository.root)?.unwrap_or_default();
-    let forge = forges::of(&config.trackers);
     let report = cleanup(
         &repository,
         &epic,
@@ -249,7 +249,7 @@ fn bring_plan(
         Ok(()) => Ok(Ok(())),
         Err(files) => Ok(Err(format!(
             "the hotfix and {WORK} have a conflict that is not only in the plan ({}). Nothing was \
-             changed on GitHub. Resolve it, then run this again.",
+             pushed or merged. Resolve it, then run this again.",
             files.join(", ")
         ))),
     }

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::core::forge;
 use crate::formats::tasks::{Task, TaskId};
 use crate::formats::terms::{EpicId, Status};
 
@@ -12,7 +13,7 @@ use crate::formats::terms::{EpicId, Status};
 pub enum Pending {
     EpicIssue,
     TaskIssue(TaskId),
-    /// A task that was merged here and has no pull request on GitHub.
+    /// A task that was merged here and has no pull request on the tracker.
     TaskMerge(TaskId),
     /// A branch whose commits the remote does not have; `None` when it was never pushed.
     Branch {
@@ -77,14 +78,14 @@ pub fn pending(
     pending
 }
 
-/// What GitHub says about an issue.
+/// What the host says about an issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Issue {
     Open,
     Closed,
 }
 
-/// What GitHub says about a pull request.
+/// What the host says about a pull request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pull {
     Open,
@@ -92,40 +93,38 @@ pub enum Pull {
     Closed,
 }
 
-/// What was looked up on GitHub.
+/// What was looked up on the tracker.
 #[derive(Debug, Default)]
 pub struct Seen {
     pub epic_issue: Option<Issue>,
     pub issues: BTreeMap<TaskId, Issue>,
-    /// The pull request that the plan names, or that GitHub has for the branch of the task.
+    /// The pull request that the plan names, or that the host has for the branch of the task.
     pub pulls: BTreeMap<TaskId, (u64, Pull)>,
 }
 
-/// One thing that the plan and GitHub say differently.
+/// One thing that the plan and the tracker say differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Difference {
     pub what: String,
     pub plan: String,
-    pub github: String,
+    /// What the tracker says.
+    pub said: String,
+    /// The shown name of the tracker.
+    pub host: String,
 }
 
 impl fmt::Display for Difference {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{}: the plan says {}, GitHub says {}",
-            self.what, self.plan, self.github
+            "{}: the plan says {}, {} says {}",
+            self.what, self.plan, self.host, self.said
         )
     }
 }
 
 fn is_closed(status: Status) -> bool {
     matches!(status, Status::Completed | Status::Cancelled)
-}
-
-/// The number in `github#41`.
-pub fn issue_number(value: &str) -> Option<u64> {
-    value.strip_prefix("github#")?.trim().parse().ok()
 }
 
 /// The number in `#12 (a1b2c3d)`.
@@ -138,43 +137,53 @@ pub fn pull_number(value: &str) -> Option<u64> {
         .ok()
 }
 
-/// Where the plan and GitHub disagree. Nothing in the plan is changed because of it.
+/// Where the plan and the tracker `host` (its name, and the name that is shown) disagree. Nothing
+/// in the plan is changed because of it.
 pub fn differences(
+    host: (&str, &str),
     epic: EpicId,
     epic_status: Status,
     epic_issue: &str,
     tasks: &[Task],
     seen: &Seen,
 ) -> Vec<Difference> {
+    let (host, shown) = host;
+    let issue_number = |value: &str| forge::issue_number(host, value);
+    let difference = |what, plan, said: String| Difference {
+        what,
+        plan,
+        said,
+        host: shown.to_owned(),
+    };
     let mut found = Vec::new();
     let closed = issue_number(epic_issue).filter(|_| seen.epic_issue == Some(Issue::Closed));
     if let Some(number) = closed.filter(|_| !is_closed(epic_status)) {
-        found.push(Difference {
-            what: format!("epic {epic}, issue github#{number}"),
-            plan: format!("the epic is {epic_status}"),
-            github: "the issue is closed".to_owned(),
-        });
+        found.push(difference(
+            format!("epic {epic}, issue {}", forge::reference(host, number)),
+            format!("the epic is {epic_status}"),
+            "the issue is closed".to_owned(),
+        ));
     }
     for task in tasks {
         let name = format!("task {epic}-{}", task.id);
         if let (Some(number), Some(state)) = (issue_number(&task.issue), seen.issues.get(&task.id))
         {
-            let what = format!("{name}, issue github#{number}");
+            let what = format!("{name}, issue {}", forge::reference(host, number));
             match state {
-                Issue::Closed if !is_closed(task.status) => found.push(Difference {
+                Issue::Closed if !is_closed(task.status) => found.push(difference(
                     what,
-                    plan: format!("the task is {}", task.status),
-                    github: "the issue is closed".to_owned(),
-                }),
+                    format!("the task is {}", task.status),
+                    "the issue is closed".to_owned(),
+                )),
                 // A task that was merged here and waits for its push has an open issue by design.
                 Issue::Open
                     if task.status == Status::Completed && !task.pr.starts_with("pending") =>
                 {
-                    found.push(Difference {
+                    found.push(difference(
                         what,
-                        plan: "the task is completed".to_owned(),
-                        github: "the issue is open".to_owned(),
-                    });
+                        "the task is completed".to_owned(),
+                        "the issue is open".to_owned(),
+                    ));
                 }
                 _ => {}
             }
@@ -185,16 +194,16 @@ pub fn differences(
         let what = format!("{name}, pull request #{number}");
         match (task.status == Status::Completed, pull) {
             (true, Pull::Merged) | (false, Pull::Open) => {}
-            (true, other) => found.push(Difference {
+            (true, other) => found.push(difference(
                 what,
-                plan: "the task is merged".to_owned(),
-                github: format!("the pull request is {}", pull_word(other)),
-            }),
-            (false, other) => found.push(Difference {
+                "the task is merged".to_owned(),
+                format!("the pull request is {}", pull_word(other)),
+            )),
+            (false, other) => found.push(difference(
                 what,
-                plan: format!("the task is {}", task.status),
-                github: format!("the pull request is {}", pull_word(other)),
-            }),
+                format!("the task is {}", task.status),
+                format!("the pull request is {}", pull_word(other)),
+            )),
         }
     }
     found
@@ -262,6 +271,27 @@ Documents: none
     }
 
     #[test]
+    fn e22_t05_c2_a_reference_is_read_with_the_name_of_the_host_of_the_project() {
+        let seen = Seen {
+            epic_issue: Some(Issue::Closed),
+            ..Seen::default()
+        };
+        let epic = "E02".parse().unwrap();
+        let of = |host: (&str, &str), issue: &str| {
+            let found = differences(host, epic, Status::InProgress, issue, &[], &seen);
+            found.iter().map(ToString::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            of(("gitlab", "GitLab"), "gitlab#9"),
+            [
+                "epic E02, issue gitlab#9: the plan says the epic is in_progress, GitLab says the issue is closed"
+            ]
+        );
+        assert!(of(("gitlab", "GitLab"), "github#9").is_empty());
+        assert!(of(("github", "GitHub"), "gitlab#9").is_empty());
+    }
+
+    #[test]
     fn e06_t05_c2_a_difference_names_both_sides() {
         let mut seen = Seen::default();
         let ids: Vec<_> = tasks().iter().map(|task| task.id).collect();
@@ -272,7 +302,14 @@ Documents: none
         seen.pulls.insert(ids[0], (5, Pull::Closed));
         seen.pulls.insert(ids[2], (7, Pull::Merged));
         let epic = "E02".parse().unwrap();
-        let found = differences(epic, Status::InProgress, "github#9", &tasks(), &seen);
+        let found = differences(
+            ("github", "GitHub"),
+            epic,
+            Status::InProgress,
+            "github#9",
+            &tasks(),
+            &seen,
+        );
         let texts: Vec<_> = found.iter().map(ToString::to_string).collect();
         assert_eq!(
             texts,
@@ -285,8 +322,6 @@ Documents: none
         );
         // T02 waits for its push: its open issue is no difference. T03 has no issue number.
         assert!(!texts.iter().any(|text| text.contains("T02")));
-        assert_eq!(issue_number("github#41"), Some(41));
-        assert_eq!(issue_number("pending"), None);
         assert_eq!(pull_number("#12 (a1b2c3d)"), Some(12));
         assert_eq!(pull_number("local (a1b2c3d)"), None);
     }

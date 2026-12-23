@@ -4,12 +4,13 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::adapters::git::Repository;
-use crate::adapters::{agent, forges, github, project_files, terminal};
+use crate::adapters::{agent, project_files, terminal};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, proved_and_reviewed, ready};
 use crate::cli::release::{Publication, Standing, connection, full_qa, publish, standing};
 use crate::cli::task::OnEpic;
+use crate::core::forge::{PullRequest, State};
 use crate::core::kit::PLAN;
 use crate::core::release::{self, Part};
 use crate::formats::epic as epic_file;
@@ -86,7 +87,7 @@ pub fn ship(
     if let Err(reason) = proved_and_reviewed(&repository, &on, &code, "devflow fix verify")? {
         return Ok(Err(reason));
     }
-    let (config, remote) = match connection(&repository)? {
+    let (config, remote, forge) = match connection(&repository)? {
         Ok(found) => found,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -139,8 +140,9 @@ pub fn ship(
             crate::cli::release::preflight(&repository, version, &commit, description, out)?
         {
             return Ok(Err(format!(
-                "the hotfix is not shipped: {reason}. Nothing was done on GitHub, in the remote \
-                 or in the tags."
+                "the hotfix is not shipped: {reason}. Nothing was done on {}, in the remote \
+                 or in the tags.",
+                forge.shown_name()
             )));
         }
     }
@@ -152,6 +154,7 @@ pub fn ship(
         title: "Hotfix",
         merge_message: format!("{}: Merge the hotfix into {MAIN}", on.epic.id),
         again: "`devflow fix ship`",
+        forge,
     };
     let (merge, files) = match publish(dir, out, &repository, &config, &remote, &publication)? {
         Ok(done) => done,
@@ -207,7 +210,7 @@ fn ship_release_fix(
             on.epic.id
         )));
     };
-    let (_, remote) = match connection(repository)? {
+    let (_, remote, forge) = match connection(repository)? {
         Ok(found) => found,
         Err(reason) => return Ok(Err(reason)),
     };
@@ -240,7 +243,7 @@ fn ship_release_fix(
     }
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
-            true => "Nothing was done on GitHub.".to_owned(),
+            true => format!("Nothing was done on {}.", forge.shown_name()),
             false => format!("Done: {}.", done.join(", ")),
         };
         Ok(Err(format!(
@@ -255,8 +258,8 @@ fn ship_release_fix(
         return stop(&done, error.to_string());
     }
     done.push(format!("{branch} is pushed"));
-    let existing = match github::pull_request_into(root, &branch, &target) {
-        Ok(found) => found.filter(|found| found.state != github::State::Closed),
+    let existing = match forge.find_pull_request(root, &branch, Some(&target)) {
+        Ok(found) => found.filter(|found| found.state != State::Closed),
         Err(reason) => {
             return stop(
                 &done,
@@ -269,7 +272,7 @@ fn ship_release_fix(
         None => {
             let title = format!("{}: Fix {version}", on.epic.id);
             let body = "The fix was verified and reviewed, and the developer said yes.";
-            match github::create_pull_request(root, &target, &branch, &title, body) {
+            match forge.create_pull_request(root, &target, &branch, &title, body) {
                 Ok(number) => {
                     done.push(format!("pull request #{number} is opened"));
                     number
@@ -284,11 +287,11 @@ fn ship_release_fix(
         }
     };
     let merged = match existing {
-        Some(github::PullRequest {
-            state: github::State::Merged,
+        Some(PullRequest {
+            state: State::Merged,
             ..
         }) => Ok(()),
-        _ => github::squash_pull_request(
+        _ => forge.squash_pull_request(
             root,
             number,
             &commit,
@@ -321,11 +324,10 @@ fn ship_release_fix(
     }
     repository.switch(&target)?;
     let completed = set_completed(repository, on, &target, &remote)?;
-    let config = project_files::config(&repository.root)?.unwrap_or_default();
     let mut report = cleanup(
         repository,
         &on.epic,
-        forges::of(&config.trackers),
+        forge,
         &branch,
         Some(&remote),
         &merge,

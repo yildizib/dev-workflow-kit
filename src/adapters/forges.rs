@@ -128,10 +128,40 @@ mod tests {
     }
 
     #[test]
+    fn e22_t05_c1_sync_release_fix_init_and_the_hook_call_no_function_of_a_host() {
+        let files = [
+            ("sync.rs", include_str!("../cli/sync.rs")),
+            ("sync/push.rs", include_str!("../cli/sync/push.rs")),
+            ("release/ship.rs", include_str!("../cli/release/ship.rs")),
+            (
+                "release/finished.rs",
+                include_str!("../cli/release/finished.rs"),
+            ),
+            ("fix/ship.rs", include_str!("../cli/fix/ship.rs")),
+            ("fix/finish.rs", include_str!("../cli/fix/finish.rs")),
+            ("init/survey.rs", include_str!("../cli/init/survey.rs")),
+            (
+                "hook/pre_tool_use.rs",
+                include_str!("../cli/hook/pre_tool_use.rs"),
+            ),
+            ("core/sync.rs", include_str!("../core/sync.rs")),
+        ];
+        for (file, text) in files {
+            let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+            for (number, line) in code.lines().enumerate() {
+                assert!(
+                    !line.to_lowercase().contains("github"),
+                    "{file}:{}: names a host: {line}",
+                    number + 1
+                );
+            }
+        }
+    }
+
+    #[test]
     fn e22_t01_c2_every_public_function_of_the_github_adapter_maps_to_one_operation() {
         // The functions of the file that the core can reach, and the operation of each.
         let mapped = [
-            ("connection", "connection"),
             ("create_issue", "create_issue"),
             ("close_issue", "close_issue"),
             ("close_issue_not_planned", "close_issue_not_planned"),
@@ -168,9 +198,13 @@ mod tests {
             );
         }
         // Every operation of the contract is the answer of some function.
-        for operation in OPERATIONS {
+        // `connection` is the method of `Forge` itself, no function of the file.
+        for operation in OPERATIONS
+            .iter()
+            .filter(|operation| **operation != "connection")
+        {
             assert!(
-                mapped.iter().any(|(_, mapped)| *mapped == operation),
+                mapped.iter().any(|(_, mapped)| mapped == operation),
                 "{operation} has no function in github.rs"
             );
         }

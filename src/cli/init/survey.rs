@@ -6,9 +6,10 @@ use std::path::Path;
 
 use super::existing::is_there;
 use super::{InitError, Tools};
+use crate::adapters::forges;
 use crate::adapters::git::Repository;
-use crate::adapters::github::{self, State};
 use crate::adapters::project_files;
+use crate::core::forge::State;
 use crate::core::kit::{self, CONFIG, INSTALL, WORK};
 use crate::core::migrate::{self, Survey};
 
@@ -108,9 +109,11 @@ fn obstacles(repository: &Repository, has_develop: bool) -> Result<Vec<String>, 
         .filter(|name| !migrate::is_known_branch(name))
         .collect();
     let mut asked = true;
+    // Nothing names a tracker yet: the questions go to the first host of the registry.
+    let host = forges::named_host(forges::of(&[]));
     for branch in odd {
         let pull = match asked {
-            true => github::pull_request(&repository.root, &branch),
+            true => host.find_pull_request(&repository.root, &branch, None),
             false => Err(String::new()),
         };
         let note = match pull {
@@ -123,7 +126,10 @@ fn obstacles(repository: &Repository, has_develop: bool) -> Result<Vec<String>, 
             Ok(_) => "it has no open pull request".to_owned(),
             Err(_) => {
                 asked = false;
-                "its pull request could not be asked (`gh` is not available)".to_owned()
+                format!(
+                    "its pull request could not be asked ({} is not available)",
+                    host.shown_name()
+                )
             }
         };
         found.push(format!(
