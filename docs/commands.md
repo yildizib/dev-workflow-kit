@@ -10,7 +10,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Product and plan](#product-and-plan): `product`, `brainstorm`, `plan`
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
-- [Release](#release): `release check`, `start`, `verify`, `package`
+- [Release](#release): `release check`, `start`, `verify`, `package`, `ship`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -190,6 +190,14 @@ Builds the compiled files of a release from its tag `v<version>`, which `devflow
 - Describes in `.devflow/config.yml`: `package:` with `name`, `files` (paths of the compiled files, separated by commas), and a build command for `macos_arm64` and `linux_x64`. `devflow setup check` reports a description with gaps, and refuses one it does not understand.
 - Each target is built in a fresh copy of the tagged code, so nothing that is not committed gets in. The build must leave every listed file.
 - Writes `<name>-<version>-<target>.tar.gz` with a `.sha256` file into `.git/devflow/release/<version>/`. The archive holds only the listed files, no source. Nothing is committed.
+
+### `devflow release ship`
+The developer ships the verified release, in a terminal of their own. An agent is refused: the command is always the developer's.
+- Refuses unless the full QA (`devflow release verify`) is green for exactly the code of the release branch now, and the working copy is clean.
+- Shows the release notes and asks `yes`; any other answer ships nothing.
+- Needs the tracker `github`, a remote and a logged-in `gh`. It pushes the release branch, opens the pull request into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit and pushes the tag.
+- Builds the packages from the tag (`devflow release package`) when `package:` is described, then publishes the GitHub release with the notes and every package and checksum file.
+- A step that is done is not repeated: the same command goes on after a failure. The release branch stays until `devflow release finish`.
 
 ## GitHub
 
