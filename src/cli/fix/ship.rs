@@ -96,19 +96,7 @@ pub fn ship(
             "the plan has no release {version}; `devflow fix start` adds it."
         )));
     };
-    let about = project_files::text(
-        &repository.root,
-        &format!("{}/epic.md", project_files::epic_folder(&on.epic)),
-    )?
-    .unwrap_or_default();
-    let part = Part {
-        title: format!("{} {}", on.epic.id, on.epic.name),
-        goal: on.epic.goal.clone(),
-        criteria: epic_file::criteria(&about)
-            .into_iter()
-            .map(|line| line.trim_start_matches("- ").to_owned())
-            .collect(),
-    };
+    let part = epic_part(&repository, &on)?;
     let notes = release::notes(found, &[part]);
     let file = release::notes_file(version);
     if project_files::text(&repository.root, &file)?.as_deref() != Some(&notes) {
@@ -260,6 +248,8 @@ fn ship_release_fix(
              what is done is not repeated."
         )))
     };
+    // The notes of the release name the fix, in a commit that the squash brings along.
+    let commit = add_to_notes(repository, on, &version, commit)?;
     let mut done: Vec<String> = Vec::new();
     if let Err(error) = repository.push_branch(&remote, &branch) {
         return stop(&done, error.to_string());
@@ -388,4 +378,44 @@ fn set_completed(
         Ok(()) => format!("The epic is completed in {target}.\n"),
         Err(error) => format!("The epic is completed in {target}, but not pushed ({error}).\n"),
     })
+}
+
+/// What the fix epic brings to the notes of a release: its goal and its epic criteria.
+fn epic_part(repository: &Repository, on: &OnEpic) -> Result<Part, DocumentError> {
+    let about = project_files::text(
+        &repository.root,
+        &format!("{}/epic.md", project_files::epic_folder(&on.epic)),
+    )?
+    .unwrap_or_default();
+    Ok(Part {
+        title: format!("{} {}", on.epic.id, on.epic.name),
+        goal: on.epic.goal.clone(),
+        criteria: epic_file::criteria(&about)
+            .into_iter()
+            .map(|line| line.trim_start_matches("- ").to_owned())
+            .collect(),
+    })
+}
+
+/// Adds the release fix to the notes of its release, as one commit of devflow on the fix branch,
+/// so the squash brings it into the release. Returns the commit of the branch afterwards. A
+/// release without a notes file is left as it is.
+fn add_to_notes(
+    repository: &Repository,
+    on: &OnEpic,
+    version: &str,
+    commit: String,
+) -> Result<String, DocumentError> {
+    let file = release::notes_file(version);
+    let Some(notes) = project_files::text(&repository.root, &file)? else {
+        return Ok(commit);
+    };
+    let new = release::with_part(&notes, &epic_part(repository, on)?);
+    if new == notes {
+        return Ok(commit);
+    }
+    project_files::put(&repository.root, &file, &new)?;
+    let message = format!("{}: Add the fix to the release notes", on.epic.id);
+    repository.commit_as_devflow(&[&file], &message)?;
+    Ok(repository.commit_of("HEAD")?.unwrap_or(commit))
 }

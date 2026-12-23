@@ -39,10 +39,10 @@ Out of scope: refusing a commit without a record (decision record 0007, point 4,
 Documents: docs/architecture/adr/0007-mark-of-the-agent.md (point 4: what is done and what is left)
 
 ## T04 release-fix-notes
-status: planned | issue: | branch: | pr: | depends: T03
+status: verified | issue: github#338 | branch: feature/E24-T04-release-fix-notes | pr: | depends: T03
 Goal: The release notes name the release-fix epics of the release.
-- [ ] E24-T04-C1: The notes of a release list each completed release-fix epic with its goal and its criteria, after the epics of the plan.
-- [ ] E24-T04-C2: A release without a release-fix epic gets the same notes as before.
+- [x] E24-T04-C1: The notes of a release list each completed release-fix epic with its goal and its criteria, after the epics of the plan.
+- [x] E24-T04-C2: A release without a release-fix epic gets the same notes as before.
 Out of scope: hotfix epics, which belong to the release after them
 Documents: docs/commands.md (`release start`: the notes)
 
