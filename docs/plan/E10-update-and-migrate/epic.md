@@ -25,3 +25,5 @@ Out of scope: more agent tools
 - The program has no skill of its own, so `update` has none to bring; the product document says so too.
 
 ## Change log
+
+- 2026-12-23: T05: The first epic verify failed on coverage: a test of T01 left a profile file in its project. A fix needs a task of its own, as the epic branch takes no code.

@@ -46,3 +46,10 @@ Goal: The kit and the files of an older layout are brought into the current layo
 - [x] E10-T04-C3: When the move fails, the branches are taken back and the project is as it was; when it works, `devflow setup check` is the next step it names, and the conversion of the plan is left to the agent with the rules of `docs/commands.md`.
 Out of scope: converting an old plan automatically, renaming branches
 Documents: docs/commands.md (`migrate all`), docs/devflow-product-plan.md (no change: its table of commands in 14 lists the commands, not their options)
+
+## T05 update-test-coverage-profile
+status: planned | issue: | branch: | pr: | depends: T04
+Goal: The measurement of coverage passes: the test of `update` leaves no file in its project.
+- [ ] E10-T05-C1: The test of `update` run inside a project passes under the measurement of coverage, because the program it starts writes its coverage profile where the measurement says, not into the project.
+Out of scope: any change of the program itself
+Documents: none
