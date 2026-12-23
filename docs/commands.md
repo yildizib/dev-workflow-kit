@@ -11,7 +11,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
-- [Install](#install): `install.sh`
+- [Install](#install): `install.sh`, `update`
 - [Fix](#fix): `fix start`, `fix start --release`, `fix verify`, `fix ship`, `fix finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
@@ -217,6 +217,15 @@ The first install of devflow is one line, `curl -fsSL <address>/install.sh | sh`
 - Only after the check it puts `devflow` into `~/.devflow/bin` and a link to it into `~/.local/bin`. Every failure comes before that, so a failed install changes nothing. It refuses to take the place of a file in `~/.local/bin` that is not a link. Running it again replaces the program.
 - Says when `~/.local/bin` is not on the `PATH`, and what to add. It never edits a file of the shell. On macOS it removes the quarantine mark of the program when there is one, so Gatekeeper does not block it.
 - `DEVFLOW_HOME` changes the place of the program, `DEVFLOW_VERSION` the version, and `DEVFLOW_RELEASE_URL` the folder that holds the package files; the tests install from a local folder with them.
+
+### `devflow update`
+
+Brings the installed devflow to the newest release. It needs no project, changes none, and runs as the program of the devflow home also inside a project, not as the copy of that project.
+
+- Finds the newest release by where `<repository>/releases/latest` leads, fetches the package of this platform and its `.sha256` with `curl`, checks the package, unpacks it in a folder of its own, and only then puts the new program in place of the old one in one step. Every failure comes before that, so a failed update leaves the installed program as it was.
+- Says that the program is the newest release already, and changes nothing, when the release is not a higher version than the running one.
+- Works only for the program that `install.sh` put in the devflow home (`~/.devflow/bin/devflow`): a program that runs from somewhere else, such as a build in `target/`, is refused with the reason. A checksum that does not match, a missing package, a release that cannot be found and a platform without a package are refused with their cause.
+- `DEVFLOW_HOME`, `DEVFLOW_VERSION` and `DEVFLOW_RELEASE_URL` act as they do for `install.sh`. The command is the developer's. devflow has no skill of its own, so none is brought.
 
 ## Fix
 

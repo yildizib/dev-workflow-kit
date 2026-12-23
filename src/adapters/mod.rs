@@ -9,6 +9,7 @@ pub mod hooks;
 pub mod package;
 pub mod program;
 pub mod project_files;
+pub mod release_fetch;
 pub mod shell;
 pub mod temporary;
 pub mod terminal;
