@@ -21,7 +21,7 @@ Out of scope: the install script (T02), signing the packages
 Documents: docs/commands.md (`release package`: the name and the layout of the archive)
 
 ## T02 install-script
-status: planned | issue: | branch: | pr: | depends: T01
+status: in_progress | issue: github#299 | branch: feature/E15-T02-install-script | pr: | depends: T01
 Goal: `install.sh` installs devflow from the packages of a release, or stops without changing anything.
 - [ ] E15-T02-C1: On macOS arm64 and Linux x64 the script takes the package of the platform and its `.sha256` from the release, checks them, unpacks `devflow` into `~/.devflow/bin`, links it into `~/.local/bin`, and says so; running it again replaces the program and does not fail.
 - [ ] E15-T02-C2: A package whose checksum does not match, a missing package, and a platform that is not supported (another system or another processor) each stop the script with a message that names the cause, and leave `~/.devflow` and `~/.local/bin` as they were.
