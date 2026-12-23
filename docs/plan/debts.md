@@ -39,3 +39,4 @@ Known shortcuts, the newest last.
 - 2026-12-23, E23-T03: The release workflow was never run on GitHub; tests read the generated text only. The first real release is the test.
 - 2026-12-23, E23-T03: The workflow reads name, files and the target command from .devflow/config.yml with sed, which breaks on a changed layout of that file; it should read it by a program.
 - 2026-12-23, E23-T03: The workflow creates the release with generic notes when none exists; E23-T06 must make release ship reconcile the notes with that release.
+- 2026-12-23, E23-T05: A release that the host already has for the tag is skipped without checking that it holds the archive and checksum of every target; only the build on the host (E23-T06) checks the files of the release. The 'host' answer of the question is refused until T06.
