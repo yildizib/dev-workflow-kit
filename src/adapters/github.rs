@@ -15,9 +15,7 @@ use crate::formats::config::Config;
 /// Whether the project is carried to a host, and whether it answers now. Asks nothing of the
 /// host for a project that is local only. The adapter is the one that `trackers:` names.
 pub fn connection(repository: &Repository, config: &Config) -> Result<Connection, GitError> {
-    let has_remote = repository.remote()?.is_some();
-    let forge = super::forges::of(&config.trackers);
-    Ok(forge.connection(&repository.root, has_remote))
+    super::forges::connect(repository, config).map(|(_, connection)| connection)
 }
 
 /// What the program `gh` answered.

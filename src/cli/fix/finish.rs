@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::adapters::git::Repository;
-use crate::adapters::{github, project_files};
+use crate::adapters::{forges, github, project_files};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, newest};
@@ -187,7 +187,17 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         None => repository.move_branch(WORK, &merge, None)?,
     }
     repository.switch(WORK)?;
-    let report = cleanup(&repository, &epic, &on, Some(&remote), &merge, number);
+    let config = project_files::config(&repository.root)?.unwrap_or_default();
+    let forge = forges::of(&config.trackers);
+    let report = cleanup(
+        &repository,
+        &epic,
+        forge,
+        &on,
+        Some(&remote),
+        &merge,
+        number,
+    );
     let by = number.map_or_else(String::new, |pr| format!(" by #{pr}"));
     writeln!(
         out,

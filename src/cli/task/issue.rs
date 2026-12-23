@@ -1,8 +1,9 @@
-//! The issue of a task that starts: opened on GitHub when it is connected, `pending` otherwise.
+//! The issue of a task that starts: opened on the host when it is connected, `pending` otherwise.
 
 use crate::adapters::git::Repository;
-use crate::adapters::{github, project_files};
+use crate::adapters::{forges, project_files};
 use crate::cli::documents::DocumentError;
+use crate::core::forge;
 use crate::formats::status_line::with_value;
 use crate::formats::tasks::{ProofKind, Task};
 use crate::formats::terms::EpicId;
@@ -26,14 +27,14 @@ pub fn open(
         return Ok(Issued { text, said: None });
     }
     let config = project_files::config(&repository.root)?.unwrap_or_default();
-    let connection = github::connection(repository, &config)?;
+    let (forge, connection) = forges::connect(repository, &config)?;
     let (value, said) = if connection.is_connected() {
         let title = format!("{epic}-{} {}", task.id, task.name);
-        match github::create_issue(&repository.root, &title, &body(epic, epic_issue, task)) {
-            Ok(number) => (
-                format!("github#{number}"),
-                format!("Its issue is github#{number}."),
-            ),
+        match forge.create_issue(&repository.root, &title, &body(epic, epic_issue, task)) {
+            Ok(number) => {
+                let reference = forge::reference(forge.name(), number);
+                (reference.clone(), format!("Its issue is {reference}."))
+            }
             Err(reason) => (
                 "pending".to_owned(),
                 format!(
@@ -43,9 +44,12 @@ pub fn open(
             ),
         }
     } else {
-        let said = "It has no issue yet. It is pending; `devflow sync push` opens it when GitHub \
-                    is connected.";
-        ("pending".to_owned(), said.to_owned())
+        let said = format!(
+            "It has no issue yet. It is pending; `devflow sync push` opens it when {} is \
+             connected.",
+            forges::pending_host(forge)
+        );
+        ("pending".to_owned(), said)
     };
     let moved = with_value(&text, task.line + 1, "issue", &value);
     Ok(Issued {

@@ -5,8 +5,9 @@ use std::path::Path;
 
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::written_files::WrittenFiles;
-use crate::adapters::{github, project_files};
+use crate::adapters::{forges, project_files};
 use crate::cli::documents::{Answer, DocumentError, today};
+use crate::core::forge;
 use crate::core::kit::{PLAN, WORK};
 use crate::core::{cycle, epic as rules};
 use crate::formats::config::Config;
@@ -330,13 +331,23 @@ fn shown(
     branches.extend(repository.branches(&kind)?);
     branches.dedup();
     let branches: String = branches.iter().map(|name| format!("  {name}\n")).collect();
+    let config = project_files::config(&repository.root)?.unwrap_or_default();
+    let host = forges::named_host(forges::of(&config.trackers)).name();
     let mut issues = Vec::new();
     if let Some(number) = epic_file::issue(about_text) {
-        issues.push(format!("  {}: github#{number}\n", epic.id));
+        issues.push(format!(
+            "  {}: {}\n",
+            epic.id,
+            forge::reference(host, number)
+        ));
     }
     for task in all {
-        if let Some(number) = task.issue.strip_prefix("github#") {
-            issues.push(format!("  {}: github#{number}\n", task.id));
+        if let Some(number) = forge::issue_number(host, &task.issue) {
+            issues.push(format!(
+                "  {}: {}\n",
+                task.id,
+                forge::reference(host, number)
+            ));
         }
     }
     let advice = match all.iter().any(|task| task.status == Status::Completed) {
@@ -358,7 +369,7 @@ fn shown(
     ))
 }
 
-/// Closes the issues of the epic and of its open tasks as not planned, when GitHub is connected.
+/// Closes the issues of the epic and of its open tasks as not planned, when the host is connected.
 /// Says what came of it; the cancellation is written, so nothing here is a refusal.
 fn close_issues(
     repository: &Repository,
@@ -368,30 +379,26 @@ fn close_issues(
     about_text: &str,
     reason: &str,
 ) -> Result<String, DocumentError> {
-    if !github::connection(repository, config)?.is_connected() {
-        return Ok(
+    let (forge, connection) = forges::connect(repository, config)?;
+    if !connection.is_connected() {
+        return Ok(format!(
             "Its issues stay open here; `devflow sync push` does not close them, so close \
-                   them on GitHub yourself.\n"
-                .to_owned(),
-        );
+             them on {} yourself.\n",
+            forges::pending_host(forge)
+        ));
     }
     let mut numbers: Vec<u64> = epic_file::issue(about_text).into_iter().collect();
     let open = all.iter().filter(|task| is_open(task));
-    let tasks = open.filter_map(|task| {
-        task.issue
-            .strip_prefix("github#")?
-            .trim()
-            .parse::<u64>()
-            .ok()
-    });
+    let tasks = open.filter_map(|task| forge::issue_number(forge.name(), &task.issue));
     numbers.extend(tasks);
     let mut report = String::new();
     for number in numbers {
         let comment = format!("Cancelled with the epic {}: {reason}", epic.id);
-        report += &match github::close_issue_not_planned(&repository.root, number, &comment) {
-            Ok(()) => format!("Issue github#{number} is closed as not planned.\n"),
+        let reference = forge::reference(forge.name(), number);
+        report += &match forge.close_issue_not_planned(&repository.root, number, &comment) {
+            Ok(()) => format!("Issue {reference} is closed as not planned.\n"),
             Err(why) => {
-                format!("Issue github#{number} could not be closed ({why}). Close it yourself.\n")
+                format!("Issue {reference} could not be closed ({why}). Close it yourself.\n")
             }
         };
     }

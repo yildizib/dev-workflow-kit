@@ -1,9 +1,10 @@
-//! The issue of an epic whose plan is approved: opened on GitHub when it is connected, `pending`
+//! The issue of an epic whose plan is approved: opened on the host when it is connected, `pending`
 //! otherwise. The criteria are written by then, which is why it is not done when the epic opens.
 
 use crate::adapters::git::Repository;
-use crate::adapters::{github, project_files};
+use crate::adapters::{forges, project_files};
 use crate::cli::documents::DocumentError;
+use crate::core::forge;
 use crate::formats::epic as epic_file;
 use crate::formats::plan::Epic;
 
@@ -18,14 +19,14 @@ pub fn open(
         return Ok((text.to_owned(), None));
     }
     let config = project_files::config(&repository.root)?.unwrap_or_default();
-    let connection = github::connection(repository, &config)?;
+    let (forge, connection) = forges::connect(repository, &config)?;
     let (value, said) = if connection.is_connected() {
         let title = format!("{} {}", epic.id, epic.name);
-        match github::create_issue(&repository.root, &title, &body(epic, text)) {
-            Ok(number) => (
-                format!("github#{number}"),
-                format!("Its issue is github#{number}."),
-            ),
+        match forge.create_issue(&repository.root, &title, &body(epic, text)) {
+            Ok(number) => {
+                let reference = forge::reference(forge.name(), number);
+                (reference.clone(), format!("Its issue is {reference}."))
+            }
             Err(reason) => (
                 "pending".to_owned(),
                 format!(
@@ -35,9 +36,12 @@ pub fn open(
             ),
         }
     } else {
-        let said = "It has no issue yet. It is pending; `devflow sync push` opens it when GitHub \
-                    is connected.";
-        ("pending".to_owned(), said.to_owned())
+        let said = format!(
+            "It has no issue yet. It is pending; `devflow sync push` opens it when {} is \
+             connected.",
+            forges::pending_host(forge)
+        );
+        ("pending".to_owned(), said)
     };
     Ok((epic_file::with_issue(text, &value), Some(said)))
 }

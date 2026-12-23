@@ -1,10 +1,12 @@
 //! The hosts that devflow knows: one adapter for each, found by the name that `trackers:` gives
 //! it (decision record 0010). A host that fills the contract of `core::forge` is added here with
 //! one line.
+use crate::adapters::git::{GitError, Repository};
 use crate::adapters::github::GitHub;
 use crate::adapters::local::LocalOnly;
+use crate::core::connection::Connection;
 use crate::core::forge::Forge;
-use crate::formats::config::Tracker;
+use crate::formats::config::{Config, Tracker};
 
 /// The adapter of a project that names no tracker.
 const LOCAL: &LocalOnly = &LocalOnly;
@@ -21,6 +23,37 @@ pub fn all() -> Vec<&'static dyn Forge> {
 /// The names of the adapters, as `trackers:` takes them (`local` is the answer to no name).
 pub fn names() -> Vec<&'static str> {
     all_adapters().iter().map(|forge| forge.name()).collect()
+}
+
+/// The host of a project and how it answers now. Nothing is asked of the host for a project that
+/// is local only, or has no remote.
+pub fn connect(
+    repository: &Repository,
+    config: &Config,
+) -> Result<(&'static dyn Forge, Connection), GitError> {
+    let forge = of(&config.trackers);
+    let has_remote = repository.remote()?.is_some();
+    let connection = forge.connection(&repository.root, has_remote);
+    Ok((forge, connection))
+}
+
+/// The host that the words of the commands are about: the host of the project, and for a project
+/// that names no tracker the first host of the registry, the one it would connect. What is
+/// pending waits for it, and the references of a plan that names no tracker are read as its own.
+pub fn named_host(forge: &dyn Forge) -> &'static dyn Forge {
+    let mut hosts = all_adapters()
+        .into_iter()
+        .filter(|candidate| candidate.name() != LOCAL.name());
+    let found = match forge.name() == LOCAL.name() {
+        true => hosts.next(),
+        false => hosts.find(|candidate| candidate.name() == forge.name()),
+    };
+    found.unwrap_or(LOCAL)
+}
+
+/// The name that devflow shows for the host that what is pending waits for.
+pub fn pending_host(forge: &dyn Forge) -> &'static str {
+    named_host(forge).shown_name()
 }
 
 /// What the developer adds to name a host, in the words of the registry: `trackers: github` to
@@ -84,6 +117,14 @@ mod tests {
         );
         assert_eq!(names(), ["github", "local"]);
         assert_eq!(all().len(), 2);
+    }
+
+    #[test]
+    fn e22_t04_c2_what_is_pending_waits_for_the_host_of_the_project_or_the_first_host() {
+        assert_eq!(pending_host(of(&[Tracker::Github])), "GitHub");
+        assert_eq!(pending_host(of(&[])), "GitHub");
+        assert_eq!(named_host(of(&[])).name(), "github");
+        assert_eq!(named_host(of(&[Tracker::Github])).name(), "github");
     }
 
     #[test]
