@@ -7,7 +7,7 @@ use std::process::{Command, Output, Stdio};
 
 use super::shell::OF_A_HOOK;
 use crate::core::connection::{Connection, Local, Offline, Reached};
-use crate::core::forge::{self, CodeHost, Effect, Forge, HostProgram, RunEnd};
+use crate::core::forge::{self, CodeHost, Effect, Forge, HostFile, HostProgram, RunEnd};
 use crate::core::rights::Right;
 use crate::core::sync::{Issue, Pull};
 
@@ -566,6 +566,13 @@ impl Forge for GitHub {
         Some(self)
     }
 
+    fn host_files(&self) -> Vec<HostFile> {
+        vec![HostFile {
+            path: WORKFLOW_PATH,
+            text: WORKFLOW_TEXT,
+        }]
+    }
+
     fn newest_devflow_release(&self) -> Option<String> {
         Some(format!("{DEVFLOW_REPOSITORY}/releases/latest"))
     }
@@ -574,6 +581,10 @@ impl Forge for GitHub {
         Some(format!("{DEVFLOW_REPOSITORY}/releases/download/v{version}"))
     }
 }
+
+/// The workflow that builds the packages of a release on GitHub.
+const WORKFLOW_PATH: &str = ".github/workflows/release.yml";
+const WORKFLOW_TEXT: &str = include_str!("github/release.yml");
 
 /// Where the releases of devflow itself are.
 const DEVFLOW_REPOSITORY: &str = "https://github.com/yildizib/dev-workflow-kit";
@@ -795,5 +806,36 @@ mod tests {
         assert_eq!(files_with(&empty, "v1"), Ok(Some(Vec::new())));
         let down = |_: &[&str]| Err("HTTP 502".to_owned());
         assert_eq!(files_with(&down, "v1"), Err("HTTP 502".to_owned()));
+    }
+
+    #[test]
+    fn e23_t03_c2_the_workflow_builds_each_target_and_attaches_the_package_under_its_name() {
+        let text = WORKFLOW_TEXT;
+        for part in [
+            "push:",
+            "tags:",
+            "workflow_dispatch:",
+            "inputs:",
+            "actions/checkout",
+            "runs-on: ${{ matrix.runner }}",
+            ".devflow/config.yml",
+            "shasum -a 256",
+            "gh release upload",
+            "${name}-${version}-${TARGET}.tar.gz",
+        ] {
+            assert!(text.contains(part), "{part}");
+        }
+        for target in crate::formats::config::TARGETS {
+            assert!(text.contains(&format!("target: {target}")), "{target}");
+        }
+        let host = GitHub.host_files();
+        assert_eq!(host.len(), 1);
+        assert_eq!(host[0].path, ".github/workflows/release.yml");
+    }
+
+    #[test]
+    fn e23_t03_c3_this_repository_holds_the_workflow_that_the_adapter_writes() {
+        let own = include_str!("../../.github/workflows/release.yml");
+        assert_eq!(own, WORKFLOW_TEXT);
     }
 }

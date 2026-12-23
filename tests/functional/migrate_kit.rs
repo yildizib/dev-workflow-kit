@@ -201,3 +201,43 @@ fn e10_t02_c3_a_project_without_devflow_a_newer_one_changes_and_an_old_branch_ar
     );
     Ok(())
 }
+
+/// The old project of `older`, with `github` named as its tracker.
+fn older_on_github(name: &str) -> io::Result<TempDir> {
+    let dir = older(name)?;
+    let path = dir.path().join(".devflow/config.yml");
+    let config = fs::read_to_string(&path)?.replace("\ntrackers:\n", "\ntrackers: github\n");
+    fs::write(&path, config)?;
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+const WORKFLOW: &str = ".github/workflows/release.yml";
+
+#[test]
+fn e23_t03_c1_the_workflow_is_written_for_a_named_host_and_a_changed_one_is_left() -> io::Result<()>
+{
+    let dir = older_on_github("migrate-workflow")?;
+    let run = migrate(&dir)?;
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    let text = fs::read_to_string(dir.path().join(WORKFLOW))?;
+    assert!(text.contains("workflow_dispatch:"), "{text}");
+
+    // A project that changed the file keeps its own.
+    let own = older_on_github("migrate-workflow-own")?;
+    fs::create_dir_all(own.path().join(".github/workflows"))?;
+    fs::write(own.path().join(WORKFLOW), "name: our own\n")?;
+    own.commit_all()?;
+    let run = migrate(&own)?;
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    assert_eq!(
+        fs::read_to_string(own.path().join(WORKFLOW))?,
+        "name: our own\n"
+    );
+
+    // Without a tracker there is no host and no file.
+    let local = older("migrate-workflow-local")?;
+    migrate(&local)?;
+    assert!(!local.path().join(WORKFLOW).exists());
+    Ok(())
+}

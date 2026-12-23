@@ -162,6 +162,14 @@ pub enum RunEnd {
 /// What a host that has no runs answers.
 pub const NO_RUNS: &str = "this host has no runs that build a release";
 
+/// A file that a host needs in the project, such as the workflow that builds its releases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostFile {
+    /// From the root of the project.
+    pub path: &'static str,
+    pub text: &'static str,
+}
+
 /// What one command of the program of a host does, for the rules of the steps of an agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Effect {
@@ -212,6 +220,11 @@ pub trait Forge: Tracker + CodeHost {
     /// The program that an agent runs to reach the host, when it has one.
     fn host_program(&self) -> Option<&dyn HostProgram> {
         None
+    }
+
+    /// The files that the host needs in a project that names it. The default is none.
+    fn host_files(&self) -> Vec<HostFile> {
+        Vec::new()
     }
 
     /// The address that leads to the newest release of devflow itself, when this host holds the
