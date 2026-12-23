@@ -55,10 +55,10 @@ Goal: The release comes back into `develop` and its branch is gone.
 Out of scope: hotfix and release fix (E13)
 Documents: docs/commands.md (`release`), docs/devflow-product-plan.md (6.10, if it differs)
 ## T07 macos-cleanup-test
-status: in_progress | issue: github#275 | branch: feature/E09-T07-macos-cleanup-test | pr: | depends: none
+status: verified | issue: github#275 | branch: feature/E09-T07-macos-cleanup-test | pr: | depends: none
 Goal: The test of the cleanup of `scripts/test-macos.sh` proves the script itself, not a helper of the test.
-- [ ] E09-T07-C1: A test runs `scripts/test-macos.sh` with a stand-in of `tmux` that leaves its socket file as the real one does, and fails when the script does not remove that file, whether its checks passed or failed.
-- [ ] E09-T07-C2: The same test, run with the cleanup line of the script taken out, fails.
+- [x] E09-T07-C1: A test runs `scripts/test-macos.sh` with a stand-in of `tmux` that leaves its socket file as the real one does, and fails when the script does not remove that file, whether its checks passed or failed.
+- [x] E09-T07-C2: The same test, run with the cleanup line of the script taken out, fails.
 Out of scope: `scripts/test-linux.sh`
 Documents: none
 
