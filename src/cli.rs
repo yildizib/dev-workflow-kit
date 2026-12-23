@@ -95,7 +95,7 @@ Commands:
   session start Show where the work stopped, compare it with the real state, and name the next step
   session stop [<note>]
                 Write docs/session.md; the agent adds a note of what no script knows
-  fix start <topic>
+  fix start <topic> [--release <version>]
                 Open a hotfix: a fix epic on hotfix/E<ID>-<topic>, cut from main
   release check [<version>]
                 Say which epics keep a release from starting, and show its must-have list
@@ -304,7 +304,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "hook session-start" | "hook session-end" | "brainstorm new" | "task start"
         | "sync push" | "rights grant" | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
-        "fix start" => 1,
+        "fix start" => 3,
         "release check" => 1,
         "release start" => 2,
         "release verify" => 0,
@@ -463,11 +463,21 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             }
         }
         "fix start" => {
-            let topic = rest.first().map(|word| word.to_string_lossy().into_owned());
-            let Some(topic) = topic else {
-                return wrong_use(err, "it is `devflow fix start <topic>`, as card-crash");
+            let words: Vec<String> = rest
+                .iter()
+                .map(|w| w.to_string_lossy().into_owned())
+                .collect();
+            let (topic, release) = match words.as_slice() {
+                [topic] => (topic, None),
+                [topic, flag, version] if flag == "--release" => (topic, Some(version.as_str())),
+                _ => {
+                    return wrong_use(
+                        err,
+                        "it is `devflow fix start <topic>` or `devflow fix start <topic> --release <version>`",
+                    );
+                }
             };
-            match fix::start(&std::env::current_dir()?, &topic) {
+            match fix::start(&std::env::current_dir()?, topic, release) {
                 Ok(Ok(text)) => text,
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),
