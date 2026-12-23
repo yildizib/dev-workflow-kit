@@ -27,7 +27,7 @@ pub enum State {
 /// Every operation of the contract, by name: the tracker, the code host and the connection. An
 /// adapter that fills the contract gives each of them, and a test keeps its functions and this
 /// list together.
-pub const OPERATIONS: [&str; 12] = [
+pub const OPERATIONS: [&str; 15] = [
     "connection",
     "create_issue",
     "close_issue",
@@ -40,6 +40,9 @@ pub const OPERATIONS: [&str; 12] = [
     "pull_state",
     "pull_request_base",
     "create_release",
+    "start_run",
+    "wait_for_run",
+    "release_files",
 ];
 
 /// How a plan names an issue of a host: the name of the host, `#` and the number.
@@ -128,6 +131,45 @@ pub trait CodeHost {
         notes_file: &Path,
         assets: &[PathBuf],
     ) -> Result<(), String>;
+
+    /// Starts by hand the run that builds the release of `tag`, for a tag that started none.
+    fn start_run(&self, _dir: &Path, _tag: &str) -> Result<(), String> {
+        Err(NO_RUNS.to_owned())
+    }
+
+    /// Waits up to `seconds` for the run of `tag` to end. A host that builds nothing does not have
+    /// to fill it.
+    fn wait_for_run(&self, _dir: &Path, _tag: &str, _seconds: u64) -> Result<RunEnd, String> {
+        Err(NO_RUNS.to_owned())
+    }
+
+    /// The names of the files that the release of `tag` holds, or `None` when it has no release.
+    fn release_files(&self, _dir: &Path, _tag: &str) -> Result<Option<Vec<String>>, String> {
+        Err(NO_RUNS.to_owned())
+    }
+}
+
+/// How the run of a host that builds a release ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunEnd {
+    Passed,
+    /// It ended without success; the text says how.
+    Failed(String),
+    /// It was seen and had not ended when the time was over. Waiting longer can end it.
+    Unfinished,
+    /// No run of the tag was found within the time.
+    NoRun,
+}
+
+/// What a host that has no runs answers.
+pub const NO_RUNS: &str = "this host has no runs that build a release";
+
+/// A file that a host needs in the project, such as the workflow that builds its releases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostFile {
+    /// From the root of the project.
+    pub path: &'static str,
+    pub text: &'static str,
 }
 
 /// What one command of the program of a host does, for the rules of the steps of an agent.
@@ -180,6 +222,11 @@ pub trait Forge: Tracker + CodeHost {
     /// The program that an agent runs to reach the host, when it has one.
     fn host_program(&self) -> Option<&dyn HostProgram> {
         None
+    }
+
+    /// The files that the host needs in a project that names it. The default is none.
+    fn host_files(&self) -> Vec<HostFile> {
+        Vec::new()
     }
 
     /// The address that leads to the newest release of devflow itself, when this host holds the
@@ -298,6 +345,18 @@ mod tests {
             self.note(&format!("create_release {tag}"));
             Ok(())
         }
+        fn start_run(&self, _: &Path, tag: &str) -> Result<(), String> {
+            self.note(&format!("start_run {tag}"));
+            Ok(())
+        }
+        fn wait_for_run(&self, _: &Path, tag: &str, _: u64) -> Result<RunEnd, String> {
+            self.note(&format!("wait_for_run {tag}"));
+            Ok(RunEnd::Passed)
+        }
+        fn release_files(&self, _: &Path, tag: &str) -> Result<Option<Vec<String>>, String> {
+            self.note(&format!("release_files {tag}"));
+            Ok(Some(vec!["a.tar.gz".to_owned()]))
+        }
     }
 
     impl Forge for Fake {
@@ -341,6 +400,12 @@ mod tests {
             host.create_release(dir, "v1.0.0", "t", Path::new("n.md"), &[]),
             Ok(())
         );
+        assert_eq!(host.start_run(dir, "v1.0.0"), Ok(()));
+        assert_eq!(host.wait_for_run(dir, "v1.0.0", 60), Ok(RunEnd::Passed));
+        assert_eq!(
+            host.release_files(dir, "v1.0.0"),
+            Ok(Some(vec!["a.tar.gz".to_owned()]))
+        );
         assert_eq!(host.name(), "fake");
         assert_eq!(host.shown_name(), "Fake Host");
         assert_eq!(
@@ -373,6 +438,75 @@ mod tests {
         assert_eq!(issue_number("github", ""), None);
         assert_eq!(issue_number("github", "github#x"), None);
         assert_eq!(issue_number("github", "github41"), None);
+    }
+
+    #[test]
+    fn e23_t02_c1_the_runs_are_operations_that_a_host_without_runs_need_not_fill() {
+        for operation in ["start_run", "wait_for_run", "release_files"] {
+            assert!(OPERATIONS.contains(&operation), "{operation}");
+        }
+        /// A code host that fills only what the pull requests need.
+        struct Bare;
+        impl CodeHost for Bare {
+            fn find_pull_request(
+                &self,
+                _: &Path,
+                _: &str,
+                _: Option<&str>,
+            ) -> Result<Option<PullRequest>, String> {
+                Ok(None)
+            }
+            fn create_pull_request(
+                &self,
+                _: &Path,
+                _: &str,
+                _: &str,
+                _: &str,
+                _: &str,
+            ) -> Result<u64, String> {
+                Ok(1)
+            }
+            fn squash_pull_request(
+                &self,
+                _: &Path,
+                _: u64,
+                _: &str,
+                _: &str,
+                _: &str,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+            fn merge_pull_request(
+                &self,
+                _: &Path,
+                _: u64,
+                _: &str,
+                _: &str,
+                _: &str,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+            fn pull_state(&self, _: &Path, _: u64) -> Result<Pull, String> {
+                Ok(Pull::Open)
+            }
+            fn pull_request_base(&self, _: &Path, _: u64) -> Result<String, String> {
+                Ok("develop".to_owned())
+            }
+            fn create_release(
+                &self,
+                _: &Path,
+                _: &str,
+                _: &str,
+                _: &Path,
+                _: &[PathBuf],
+            ) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let dir = Path::new(".");
+        assert_eq!(Bare.start_run(dir, "v1"), Err(NO_RUNS.to_owned()));
+        assert_eq!(Bare.wait_for_run(dir, "v1", 5), Err(NO_RUNS.to_owned()));
+        assert_eq!(Bare.release_files(dir, "v1"), Err(NO_RUNS.to_owned()));
     }
 
     #[test]

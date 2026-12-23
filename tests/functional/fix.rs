@@ -804,3 +804,100 @@ fn e24_t04_c1_a_release_fix_is_named_in_the_notes_of_its_release() -> io::Result
     assert!(notes.contains("- A card is accepted."), "{notes}");
     Ok(())
 }
+
+fn set_version(dir: &TempDir, version: &str) -> io::Result<()> {
+    fs::write(dir.path().join("docs/version.txt"), format!("{version}\n"))?;
+    commit(dir, "E02: Set the version")
+}
+
+const READS_VERSION: &str = "\nversion: cat docs/version.txt\n";
+
+#[test]
+fn e23_t04_c2_fix_ship_refuses_a_wrong_version_before_the_host_and_says_which() -> io::Result<()> {
+    // A hotfix is shipped as the next patch.
+    let dir = fix_base("fix-ship-version", HOTFIX_PLAN, READS_VERSION)?;
+    dir.git(&["tag", "v1.0.0", "main"])?;
+    set_version(&dir, "1.0.1")?;
+    prove(&dir)?;
+    set_version(&dir, "1.0.0")?;
+    let (code, text) = fix_ship(&dir, "1.0.1", "yes\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("reports version 1.0.0"), "{text}");
+    assert!(!text.contains("Ship hotfix"), "{text}");
+    assert!(!crate::task_pull_request::calls(&dir).contains("pr|create"));
+    Ok(())
+}
+
+#[test]
+fn e23_t04_c3_fix_ship_with_the_right_version_asks_the_developer_and_an_agent_cannot_answer()
+-> io::Result<()> {
+    let dir = fix_base("fix-ship-question", HOTFIX_PLAN, READS_VERSION)?;
+    dir.git(&["tag", "v1.0.0", "main"])?;
+    set_version(&dir, "1.0.1")?;
+    prove(&dir)?;
+    let (code, text) = fix_ship(&dir, "1.0.1", "no\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("Ship hotfix 1.0.1?"), "{text}");
+    assert!(text.contains("was not shipped"), "{text}");
+    let (code, text) = run(&dir, &["fix", "ship", "1.0.1"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("only the developer ships"), "{text}");
+    Ok(())
+}
+
+const HOTFIX_PACKAGE: &str = "\nversion: cat docs/version.txt\npackage:\n  name: tool\n  files: out/tool\n  macos_arm64: mkdir -p out && echo mac > out/tool\n  linux_x64: mkdir -p out && echo linux > out/tool\n";
+
+/// `fix ship 1.0.1` with these answers, and the stand-in as the workflow of the host.
+fn hotfix_ship(dir: &TempDir, typed: &str, assets: &str) -> io::Result<(Option<i32>, String)> {
+    let mut env: Vec<(&str, String)> = gh_env(dir).into_iter().collect();
+    env.extend([
+        ("GH_ASSETS", assets.to_owned()),
+        ("DEVFLOW_RUN_WAIT", "0".to_owned()),
+    ]);
+    let output = dir.devflow_in_terminal_with(&["fix", "ship", "1.0.1"], typed, &env)?;
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    Ok((
+        output.status.code(),
+        String::from_utf8_lossy(&text).into_owned(),
+    ))
+}
+
+fn packaged_hotfix(name: &str) -> io::Result<TempDir> {
+    let dir = fix_base(name, HOTFIX_PLAN, HOTFIX_PACKAGE)?;
+    dir.git(&["tag", "v1.0.0", "main"])?;
+    set_version(&dir, "1.0.1")?;
+    prove(&dir)?;
+    Ok(dir)
+}
+
+#[test]
+fn e23_t06_c4_fix_ship_takes_the_same_two_ways_to_the_packages() -> io::Result<()> {
+    // Here: the packages are built before the tag is pushed.
+    let dir = packaged_hotfix("fix-ship-here")?;
+    let (code, text) = hotfix_ship(&dir, "yes\nhere\n", "")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("Build the packages here or on GitHub?"),
+        "{text}"
+    );
+    let log = crate::task_pull_request::calls(&dir);
+    assert!(log.contains("release|create|v1.0.1|--verify-tag|"), "{log}");
+    assert!(log.contains("tool-1.0.1-linux_x64.tar.gz"), "{log}");
+
+    // On the host: the workflow attaches the files, and the ship checks them.
+    let dir = packaged_hotfix("fix-ship-host")?;
+    let assets = "tool-1.0.1-macos_arm64.tar.gz tool-1.0.1-macos_arm64.tar.gz.sha256";
+    let (code, text) = hotfix_ship(&dir, "yes\nhost\n", assets)?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("lacks tool-1.0.1-linux_x64.tar.gz"), "{text}");
+    let all = format!("{assets} tool-1.0.1-linux_x64.tar.gz tool-1.0.1-linux_x64.tar.gz.sha256");
+    let state = dir.path().join(".git/gh-state");
+    let release = state.join("release-v1.0.1");
+    fs::write(state.join("run-v1.0.1"), "completed success\n")?;
+    let kept = fs::read_to_string(&release).unwrap_or_default();
+    fs::write(&release, format!("{kept}{}\n", all.replace(' ', "\n")))?;
+    let (code, text) = hotfix_ship(&dir, "yes\nhost\n", "")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Hotfix 1.0.1 is shipped"), "{text}");
+    Ok(())
+}

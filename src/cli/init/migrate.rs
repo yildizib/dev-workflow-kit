@@ -169,6 +169,21 @@ fn renewed(repository: &Repository, work: &str, project: &str) -> Result<Vec<Cha
         })?;
         consider(path, Some(old), text);
     }
+    // The files of the host that the project names; a file that is there is the project's own.
+    let config = repository.file_in(work, kit::CONFIG)?;
+    let trackers = config
+        .and_then(|text| crate::formats::config::read(kit::CONFIG, &text).ok())
+        .map(|config| config.trackers)
+        .unwrap_or_default();
+    for file in crate::adapters::forges::of(&trackers).host_files() {
+        if !repository.holds(work, file.path)? {
+            changes.push(Change {
+                path: file.path,
+                text: file.text.to_owned(),
+                exists: false,
+            });
+        }
+    }
     Ok(changes)
 }
 

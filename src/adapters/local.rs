@@ -110,6 +110,7 @@ impl Forge for LocalOnly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::forge::NO_RUNS;
 
     #[test]
     fn e22_t03_c1_the_local_adapter_answers_local_and_does_nothing_on_a_host() {
@@ -153,5 +154,9 @@ mod tests {
             host.create_release(dir, "v1", "t", Path::new("n.md"), &[]),
             Err(NO_HOST.to_owned())
         );
+        // The runs are the default of the contract: a host that builds nothing refuses them.
+        assert_eq!(host.start_run(dir, "v1"), Err(NO_RUNS.to_owned()));
+        assert_eq!(host.wait_for_run(dir, "v1", 0), Err(NO_RUNS.to_owned()));
+        assert_eq!(host.release_files(dir, "v1"), Err(NO_RUNS.to_owned()));
     }
 }

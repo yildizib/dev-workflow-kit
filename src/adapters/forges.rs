@@ -205,6 +205,9 @@ mod tests {
             ("pull_state", "pull_state"),
             ("pull_request_base", "pull_request_base"),
             ("create_release", "create_release"),
+            ("start_run", "start_run"),
+            ("wait_for_run", "wait_for_run"),
+            ("release_files", "release_files"),
         ];
         let source = include_str!("github.rs");
         let public: Vec<&str> = source

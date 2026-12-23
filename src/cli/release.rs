@@ -28,7 +28,7 @@ pub use finished::finish as back;
 pub use package::package;
 pub(crate) use package::preflight;
 pub use ship::ship;
-pub(crate) use ship::{Publication, connection, publish};
+pub(crate) use ship::{Built, Publication, ask_where_built, connection, publish};
 pub(crate) use verify::{Standing, full_qa, standing};
 pub use verify::{proof_file, verify};
 pub(crate) use version_check::{Found, check as check_version};

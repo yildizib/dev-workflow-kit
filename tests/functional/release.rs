@@ -496,7 +496,7 @@ fn e09_t05_c2_ship_merges_by_pull_request_tags_the_merge_and_publishes_with_the_
     let dir = shippable("ship-all", &[], PACKAGE).unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    let (code, text) = ship(&dir, "yes\n").unwrap();
+    let (code, text) = ship(&dir, "yes\nhere\n").unwrap();
     assert_eq!(code, Some(0), "{text}");
     let log = calls(&dir);
     assert!(
@@ -650,7 +650,7 @@ fn e09_t08_c1_a_package_that_cannot_be_built_stops_ship_before_anything_outside(
     let dir = shippable("ship-preflight", &[], &broken).unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    let (code, text) = ship(&dir, "yes\n").unwrap();
+    let (code, text) = ship(&dir, "yes\nhere\n").unwrap();
     assert_ne!(code, Some(0), "{text}");
     assert!(
         text.contains("the package for linux_x64 cannot be built"),
@@ -839,5 +839,271 @@ fn e21_t01_c2_a_version_command_that_fails_names_itself() -> io::Result<()> {
     let (code, text) = release(&dir, &["check"])?;
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("broken"), "{text}");
+    Ok(())
+}
+
+/// The project reports what `docs/version.txt` holds, which no fingerprint counts as code.
+const READS_VERSION: &str = "\nversion: cat docs/version.txt\n";
+
+fn write_version(dir: &TempDir, version: &str) -> io::Result<()> {
+    fs::write(dir.path().join("docs/version.txt"), format!("{version}\n"))?;
+    dir.commit_all()
+}
+
+#[test]
+fn e23_t04_c1_ship_refuses_a_wrong_version_before_the_host() -> io::Result<()> {
+    let dir = shippable("ship-version", &[], READS_VERSION)?;
+    write_version(&dir, "1.0.0")?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+
+    // The version changes after the QA; the code, which the proof is bound to, does not.
+    write_version(&dir, "0.9.0")?;
+    let (code, text) = ship(&dir, "yes\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("reports version 0.9.0"), "{text}");
+    assert!(!text.contains("Ship release 1.0.0?"), "{text}");
+    assert!(!calls(&dir).contains("pr|create"), "{}", calls(&dir));
+
+    Ok(())
+}
+
+#[test]
+fn e23_t04_c3_ship_with_the_right_version_asks_the_developer_and_an_agent_cannot_answer()
+-> io::Result<()> {
+    let dir = shippable("ship-question", &[], READS_VERSION)?;
+    write_version(&dir, "1.0.0")?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "no\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("Ship release 1.0.0?"), "{text}");
+    assert!(text.contains("the answer was not yes"), "{text}");
+    assert!(!calls(&dir).contains("pr|create"), "{}", calls(&dir));
+
+    // An agent has no terminal to answer in, and is stopped before the question.
+    let (code, text) = release(&dir, &["ship"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("only the developer ships"), "{text}");
+    assert!(!text.contains("Ship release 1.0.0?"), "{text}");
+    Ok(())
+}
+
+/// The `package:` part, with a build for `linux_x64` that fails on its second run, which is the
+/// build of the real packages: the first is the try before anything is pushed.
+fn fails_the_second_time(counter: &str) -> String {
+    let linux = format!(
+        "n=$(cat {counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > {counter}; \
+         [ $n -ne 2 ] && mkdir -p out && echo linux > out/tool"
+    );
+    PACKAGE.replace("mkdir -p out && echo linux > out/tool", &linux)
+}
+
+#[test]
+fn e23_t05_c1_after_the_yes_ship_asks_where_the_packages_are_built() -> io::Result<()> {
+    let dir = shippable("ship-where", &[], PACKAGE)?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+    let (code, text) = ship(&dir, "yes\nsomewhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("Build the packages here or on GitHub?"),
+        "{text}"
+    );
+    assert!(text.contains("Packages"), "{text}");
+
+    // A project that ships no packages has nothing to ask.
+    let dir = shippable("ship-where-none", &[], "")?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+    let (code, text) = ship(&dir, "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains("Build the packages"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e23_t05_c2_a_package_that_fails_when_it_is_built_leaves_no_tag_on_the_remote() -> io::Result<()>
+{
+    let dir = shippable("ship-late-failure", &[], "")?;
+    let counter = dir.path().join(".git/builds").display().to_string();
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    fs::write(
+        &config,
+        format!("{text}{}", fails_the_second_time(&counter)),
+    )?;
+    dir.commit_all()?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("is merged"), "{text}");
+    let tags = remote(&dir, &["tag", "--list"])?;
+    assert!(tags.is_empty(), "{tags}");
+    assert!(!calls(&dir).contains("release|create"), "{}", calls(&dir));
+
+    // What is done is not repeated, and the next run builds and publishes.
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(remote(&dir, &["tag", "--list"])?.contains("v1.0.0"));
+    assert_eq!(
+        calls(&dir).matches("pr|create").count(),
+        1,
+        "{}",
+        calls(&dir)
+    );
+    Ok(())
+}
+
+#[test]
+fn e23_t05_c3_a_release_that_the_host_has_is_not_published_again() -> io::Result<()> {
+    let dir = shippable("ship-has-release", &[], PACKAGE)?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+    let state = dir.path().join(".git/gh-state");
+    fs::create_dir_all(&state)?;
+    fs::write(
+        state.join("release-v1.0.0"),
+        "tool-1.0.0-macos_arm64.tar.gz\n",
+    )?;
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("on the host already"), "{text}");
+    let log = calls(&dir);
+    assert!(log.contains("release|view|v1.0.0|"), "{log}");
+    assert!(!log.contains("release|create"), "{log}");
+    assert!(remote(&dir, &["tag", "--list"])?.contains("v1.0.0"));
+    Ok(())
+}
+
+/// Both archives and both checksum files that the workflow of the host attaches.
+const ASSETS: &str = "tool-1.0.0-macos_arm64.tar.gz tool-1.0.0-macos_arm64.tar.gz.sha256 \
+                      tool-1.0.0-linux_x64.tar.gz tool-1.0.0-linux_x64.tar.gz.sha256";
+
+/// `release ship` with the answers typed, the host as the place of the build, and what the
+/// stand-in does as the workflow: `mode` for `GH_MODE`, `run` for how its run ends, `assets` for the
+/// files that it attaches.
+fn ship_on_the_host(
+    dir: &TempDir,
+    mode: &str,
+    run: &str,
+    assets: &str,
+) -> io::Result<(Option<i32>, String)> {
+    let mut env: Vec<(&str, String)> = gh_env(dir).into_iter().collect();
+    env.retain(|(name, _)| *name != "GH_MODE");
+    env.extend([
+        ("GH_MODE", mode.to_owned()),
+        ("GH_RUN", run.to_owned()),
+        ("GH_ASSETS", assets.to_owned()),
+        ("DEVFLOW_RUN_WAIT", "0".to_owned()),
+    ]);
+    Ok(said(&dir.devflow_in_terminal_with(
+        &["release", "ship"],
+        "yes\nhost\n",
+        &env,
+    )?))
+}
+
+fn on_the_host_project(name: &str) -> io::Result<TempDir> {
+    let dir = shippable(name, &[], PACKAGE)?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+    Ok(dir)
+}
+
+#[test]
+fn e23_t06_c1_the_run_is_found_or_started_and_waited_for_and_a_failed_or_missing_one_stops()
+-> io::Result<()> {
+    // No run was started by the push, so the ship starts one and waits for it.
+    let dir = on_the_host_project("ship-host-start")?;
+    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert!(
+        log.contains("workflow|run|release.yml|--ref|v1.0.0|"),
+        "{log}"
+    );
+    assert!(remote(&dir, &["tag", "--list"])?.contains("v1.0.0"));
+
+    // A run that is there is found, and nothing is started.
+    let dir = on_the_host_project("ship-host-find")?;
+    let state = dir.path().join(".git/gh-state");
+    fs::create_dir_all(&state)?;
+    fs::write(state.join("run-v1.0.0"), "completed success\n")?;
+    fs::write(
+        state.join("release-v1.0.0"),
+        format!("{}\n", ASSETS.replace(' ', "\n")),
+    )?;
+    let (code, text) = ship_on_the_host(&dir, "up", "success", "")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!calls(&dir).contains("workflow|run"), "{}", calls(&dir));
+
+    // A run that failed stops it with the reason.
+    let dir = on_the_host_project("ship-host-failed")?;
+    let state = dir.path().join(".git/gh-state");
+    fs::create_dir_all(&state)?;
+    fs::write(state.join("run-v1.0.0"), "completed failure\n")?;
+    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("the run of v1.0.0 failed (the run ended: failure)"),
+        "{text}"
+    );
+    assert!(!text.contains("is shipped"), "{text}");
+
+    // No run starts at all.
+    let dir = on_the_host_project("ship-host-norun")?;
+    let (code, text) = ship_on_the_host(&dir, "norun", "success", ASSETS)?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("no run of v1.0.0 started"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e23_t06_c2_a_release_with_a_package_missing_is_not_shipped() -> io::Result<()> {
+    let dir = on_the_host_project("ship-host-missing")?;
+    let only_mac = "tool-1.0.0-macos_arm64.tar.gz tool-1.0.0-macos_arm64.tar.gz.sha256";
+    let (code, text) = ship_on_the_host(&dir, "up", "success", only_mac)?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("lacks tool-1.0.0-linux_x64.tar.gz"), "{text}");
+    assert!(
+        text.contains("tool-1.0.0-linux_x64.tar.gz.sha256"),
+        "{text}"
+    );
+    assert!(!text.contains("is shipped"), "{text}");
+    let (code, text) = {
+        let dir = on_the_host_project("ship-host-all")?;
+        ship_on_the_host(&dir, "up", "success", ASSETS)?
+    };
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Release 1.0.0 is shipped"), "{text}");
+    assert!(text.contains("published with 4 files"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e23_t06_c3_a_stopped_ship_goes_on_from_the_run_without_a_second_tag_or_release() -> io::Result<()>
+{
+    let dir = on_the_host_project("ship-host-again")?;
+    let state = dir.path().join(".git/gh-state");
+    fs::create_dir_all(&state)?;
+    fs::write(state.join("run-v1.0.0"), "completed failure\n")?;
+    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    assert_ne!(code, Some(0), "{text}");
+    let merge = remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"])?;
+    assert!(text.contains("what is done is not repeated"), "{text}");
+
+    // The run is run again on the host, and ends well with its files.
+    fs::write(state.join("run-v1.0.0"), "completed success\n")?;
+    let release = state.join("release-v1.0.0");
+    let kept = fs::read_to_string(&release)?;
+    fs::write(&release, format!("{kept}{}\n", ASSETS.replace(' ', "\n")))?;
+    let (code, text) = ship_on_the_host(&dir, "up", "success", "")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"])?,
+        merge
+    );
+    let log = calls(&dir);
+    assert_eq!(log.matches("pr|create").count(), 1, "{log}");
+    assert_eq!(log.matches("release|create").count(), 1, "{log}");
+    assert!(!log.contains("workflow|run"), "{log}");
     Ok(())
 }
