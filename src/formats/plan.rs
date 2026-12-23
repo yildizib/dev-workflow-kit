@@ -50,6 +50,24 @@ pub struct Release {
     pub epics: Vec<Epic>,
 }
 
+/// What a fix epic fixes. Both have a branch `hotfix/E<ID>-<name>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fix {
+    /// A fault of the released version, cut from `main`.
+    Hotfix,
+    /// A failure of the full QA, cut from the release branch.
+    Release,
+}
+
+impl Fix {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Hotfix => "hotfix",
+            Self::Release => "release",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Epic {
     pub id: EpicId,
@@ -58,6 +76,8 @@ pub struct Epic {
     pub name: String,
     pub status: Status,
     pub depends: Vec<EpicId>,
+    /// Set for a fix epic: `status: in_progress | depends: none | fix: hotfix`.
+    pub fix: Option<Fix>,
     pub goal: String,
     pub scope: String,
     pub notes: String,
@@ -219,9 +239,9 @@ impl Reader {
             None => Err((number, format!("{label} has no status line"))),
         };
         let has_status = status.is_ok();
-        let (status, depends) = status.unwrap_or_else(|mistake| {
+        let (status, depends, fix) = status.unwrap_or_else(|mistake| {
             self.broken.push(mistake);
-            (Status::Planned, Vec::new())
+            (Status::Planned, Vec::new(), None)
         });
         if let (Some(id), Some(open)) = (id, &mut self.release) {
             open.release.epics.push(Epic {
@@ -230,6 +250,7 @@ impl Reader {
                 name,
                 status,
                 depends,
+                fix,
                 goal: String::new(),
                 scope: String::new(),
                 notes: String::new(),
@@ -353,17 +374,23 @@ fn epic_heading(line: &str) -> Result<(EpicId, String), String> {
     Ok((id, name.to_owned()))
 }
 
-/// Reads `status: planned | depends: E01, E02`.
-fn status_line(line: &str) -> Result<(Status, Vec<EpicId>), String> {
-    let (status, depends) = line
+/// Reads `status: planned | depends: E01, E02`, and for a fix epic `| fix: hotfix` after it.
+fn status_line(line: &str) -> Result<(Status, Vec<EpicId>, Option<Fix>), String> {
+    let wrong = || {
+        format!("expected 'status: planned | depends: none' under the epic heading, got '{line}'")
+    };
+    let (status, rest) = line
         .strip_prefix("status:")
         .and_then(|rest| rest.split_once('|'))
-        .and_then(|(status, rest)| Some((status, rest.trim_start().strip_prefix("depends:")?)))
-        .ok_or_else(|| {
-            format!(
-                "expected 'status: planned | depends: none' under the epic heading, got '{line}'"
-            )
-        })?;
+        .ok_or_else(wrong)?;
+    let (depends, fix) = match rest.split_once('|') {
+        Some((depends, fix)) => (depends, Some(fix)),
+        None => (rest, None),
+    };
+    let depends = depends
+        .trim_start()
+        .strip_prefix("depends:")
+        .ok_or_else(wrong)?;
     let status = status.trim().parse()?;
     let depends = match depends.trim() {
         "none" => Vec::new(),
@@ -372,9 +399,18 @@ fn status_line(line: &str) -> Result<(Status, Vec<EpicId>), String> {
             .map(|id| id.trim().parse())
             .collect::<Result<_, _>>()?,
     };
-    Ok((status, depends))
+    let fix = match fix.map(|fix| fix.trim().strip_prefix("fix:").map(str::trim)) {
+        None => None,
+        Some(Some("hotfix")) => Some(Fix::Hotfix),
+        Some(Some("release")) => Some(Fix::Release),
+        Some(_) => {
+            return Err(format!(
+                "expected '| fix: hotfix' or '| fix: release', got '{line}'"
+            ));
+        }
+    };
+    Ok((status, depends, fix))
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

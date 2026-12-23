@@ -4,6 +4,7 @@ mod agents;
 mod brainstorm;
 mod documents;
 mod epic;
+mod fix;
 mod handover;
 mod hook;
 mod hooks;
@@ -94,6 +95,8 @@ Commands:
   session start Show where the work stopped, compare it with the real state, and name the next step
   session stop [<note>]
                 Write docs/session.md; the agent adds a note of what no script knows
+  fix start <topic>
+                Open a hotfix: a fix epic on hotfix/E<ID>-<topic>, cut from main
   release check [<version>]
                 Say which epics keep a release from starting, and show its must-have list
   release start <version> [AI-<vendor>-<model>]
@@ -200,6 +203,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         }
         "sync" => "status or push",
         "release" => "check, start, verify, package, ship or finish",
+        "fix" => "start",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -249,6 +253,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan show"
             | "plan change"
             | "epic start"
+            | "fix start"
             | "epic check"
             | "epic update"
             | "epic review"
@@ -299,6 +304,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "hook session-start" | "hook session-end" | "brainstorm new" | "task start"
         | "sync push" | "rights grant" | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
+        "fix start" => 1,
         "release check" => 1,
         "release start" => 2,
         "release verify" => 0,
@@ -451,6 +457,17 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 }
             };
             match epic::update(&dir, cancel, reason.as_deref()) {
+                Ok(Ok(text)) => text,
+                Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+                Err(error) => return failed(err, &error),
+            }
+        }
+        "fix start" => {
+            let topic = rest.first().map(|word| word.to_string_lossy().into_owned());
+            let Some(topic) = topic else {
+                return wrong_use(err, "it is `devflow fix start <topic>`, as card-crash");
+            };
+            match fix::start(&std::env::current_dir()?, &topic) {
                 Ok(Ok(text)) => text,
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),
