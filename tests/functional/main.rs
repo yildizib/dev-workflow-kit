@@ -10,6 +10,7 @@ mod agent_names;
 mod brainstorm;
 mod claude_hooks;
 mod cli;
+mod debts;
 mod epic;
 mod epic_accept;
 mod epic_cancel;
