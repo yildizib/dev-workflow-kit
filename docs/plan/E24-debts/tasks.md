@@ -21,7 +21,7 @@ Out of scope: other variables of the environment
 Documents: docs/commands.md (the rule of the release branch)
 
 ## T02 ignored-files-of-adapters
-status: verified | issue: github#334 | branch: feature/E24-T02-ignored-files-of-adapters | pr: | depends: T01
+status: completed | issue: github#334 | branch: feature/E24-T02-ignored-files-of-adapters | pr: #335 (a8be15a) | depends: T01
 Goal: The lines of an agent tool in `.gitignore` come from the adapter of that tool, not from the kit.
 - [x] E24-T02-C1: Each adapter names the files of its tool that `.gitignore` must hold, and `src/core/kit/gitignore` names none of them.
 - [x] E24-T02-C2: `init` and `migrate kit` write the same `.gitignore` block as before, made of the lines of every adapter, and the test of the own kit passes.
