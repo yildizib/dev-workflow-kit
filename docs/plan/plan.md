@@ -121,9 +121,9 @@ Notes: One `curl ... | sh` line for macOS and Linux that picks the package of th
 
 Must have:
 - a project can move to a newer devflow without losing its plan or configuration (E10, done)
-- a release cannot start with a version number that the project itself does not report (E21)
-- the core of devflow knows no code host by name, and GitHub is the first adapter (E22)
-- the packages of a release are built locally or on the host of the code, as the developer chooses (E23)
+- a release or a hotfix cannot be verified or shipped with a version number that the project itself does not report (E21)
+- the core of devflow knows no code host by name; local and GitHub are the first two adapters (E22)
+- the packages of a release are built locally or on the host of the code, as the developer chooses, and no tag stands without its packages (E23)
 
 ### E10 update-and-migrate
 status: completed | depends: E09, E15
@@ -133,21 +133,21 @@ Notes: Commands: `update`, `migrate kit`, `migrate all`. Decides how a version i
 
 ### E21 release-version
 status: planned | depends: E10
-Goal: A release or a hotfix cannot start when the version that the project reports is not the version number of the release.
+Goal: A release or a hotfix cannot go on when the version that the project reports is not the version number of the release.
 Out of scope: writing the version into a file for the project (6.10 stays: devflow writes it into no file)
-Notes: Release 0.2.0 shipped a program that calls itself 0.1.0, because `Cargo.toml` was never raised and nothing looked. `.devflow/config.yml` names the command that prints the version of the project (for devflow `cargo pkgid`), the core knows no build tool. `release check`, `release start` and `fix start` compare it with the version asked for and stop on a difference. Tasks: T01 the setting and the comparison in the three commands; T02 this repository sets its version and `.devflow/version` to 0.3.0 before the release starts; T03 documents.
+Notes: Release 0.2.0 shipped a program that calls itself 0.1.0, because `Cargo.toml` was never raised and nothing looked. `.devflow/config.yml` names the command that prints the version of the project (for devflow `cargo pkgid`); the core knows no build tool. A release is checked where its version is already raised on `develop`: `release check` and `release start`, and once more in `release verify` and `release ship`. A hotfix raises its version inside its fix epic, so it is checked in `fix verify` and `fix ship`, not in `fix start`. Tasks: T01 the setting and the comparison in those commands; T02 this repository sets `Cargo.toml` and `Cargo.lock` to 0.3.0, writes `.devflow/version` from the kit and renews the copy in `.devflow/bin`, so the git hooks run 0.3.0 and the test of the own kit passes; T03 documents (product document 6.10 and 6.11, `docs/commands.md`).
 
 ### E22 forge-core
 status: planned | depends: E21
-Goal: The core of devflow and the commands know no code host by name; GitHub becomes the first adapter of a contract that another host can fill.
+Goal: The core of devflow and the commands know no code host by name; local and GitHub are the first two adapters of a contract that another host can fill.
 Out of scope: GitLab and Jira themselves, which are the epics that come after this contract
-Notes: Today 13 files of `src/cli` call `github::` and 7 files of `src/core` name it. The contract covers issue, pull request, merge, release, the connection and the wait for a run of the host. The host comes from `.devflow/config.yml`. An architecture test fails when `src/core` names a host or its tool. Behaviour does not change: the tests of today pass with the same expectations, as in E16. A tracker without a code host, such as Jira, gets its own place in the contract.
+Notes: Today 13 files of `src/cli` call `github::` and 7 files of `src/core` name it. The contract covers issue, pull request, merge, release, the connection and the wait for a run of the host. The host is chosen by the existing `trackers:` setting (section 12), with no new setting. `local` is an adapter of the same contract: no remote and offline merge locally, as section 12 says, with no branch in the core for "not connected". An architecture test fails when `src/core` names a host or its tool. Behaviour does not change: the tests of today pass with the same expectations, as in E16. A tracker without a code host, such as Jira, gets its own place in the contract.
 
 ### E23 remote-packages
 status: planned | depends: E22
-Goal: At `release ship` the developer chooses whether the packages are built here or on the host of the code, and a package that was built remotely is checked before the release counts as shipped.
+Goal: At `release ship` the developer chooses whether the packages are built here or on the host of the code, and a release counts as shipped only with its checked packages.
 Out of scope: signing the packages; building other targets than `macos_arm64` and `linux_x64`
-Notes: `local` stays as it is (Docker, OrbStack). `remote` is the adapter of the host: for GitHub a workflow `.github/workflows/release.yml`, written by `init` and `migrate kit`, run by the tag and by hand with the tag as input, that builds the tag of the release in a clean copy and attaches the packages with their checksums. `release ship` waits for the run and stops when it fails, so no release is called shipped without its packages.
+Notes: `local` stays as it is (Docker, OrbStack). `remote` is the adapter of the host; for GitHub a workflow `.github/workflows/release.yml`, written by `init` and `migrate kit`, run by the tag and by hand with the tag as input, that builds the tag in a clean copy and attaches the packages with their checksums. `release ship` waits for the run and stops when it fails. It pays the two debts of E09: a package that cannot be built no longer leaves a tag without a release, and a published release is not published twice.
 
 ## Not planned yet
 
@@ -168,3 +168,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-22: epic E09 split: it keeps the `release` commands, the packages and the notes; the `fix` commands become the new epic E13 after it. Both were one epic, too large for tasks of a day (asked by the developer).
 - 2026-12-22: epics E16 agent-core and E17 agent-adapters added to release 0.2.0, before E09: the core of devflow must know no agent by name, Claude Code becomes the first adapter, Codex and OpenCode follow (asked by the developer). Epic E14 loose-ends added (the test script of macOS and the real session test of the Claude hooks) and E15 install-page (one line to install devflow for the first time); E10 now also depends on E15. Order of work in release 0.2.0: E16, E17, E14, E09, E13, E15.
 - 2026-12-23: 0.3.0, E21, E22, E23: The developer approved the order for release 0.3.0: E21 release-version, E22 forge-core, E23 remote-packages, after release 0.2.0 shipped with a program that reports 0.1.0.
+- 2026-12-23: 0.3.0, E21, E22, E23: The developer approved the corrections of E21, E22 and E23 after the review of the order: the version check for a hotfix moves to fix verify and fix ship, E22 uses the trackers setting and a local adapter, E23 pays the two debts of E09.
