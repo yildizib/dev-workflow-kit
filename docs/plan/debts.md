@@ -24,3 +24,7 @@ Known shortcuts, the newest last.
 - 2026-12-23, E15: install.sh and the packages were only run against a local release folder, never against a real GitHub release: the first real use is the release 0.2.0, whose linux_x64 package is built in Docker by scripts/build-package.sh
 - 2026-12-23, E15: The page of gh-pages (PR 303) is already published, but its install line has no package to fetch until release 0.2.0 is shipped
 - 2026-12-23, E15: install.sh resolves the latest version by the redirect of github.com/.../releases/latest and takes any later release, also one that is not for this platform; no signature of the packages, only their checksum
+- 2026-12-23, E10: update, migrate kit and migrate all have no run against a real GitHub release or a real old project; only stand-ins and fixtures
+- 2026-12-23, E10: the old plan is converted by the agent with the developer's approval; migrate all --apply only moves files and writes the kit
+- 2026-12-23, E10: the release package has no signature, only a checksum
+- 2026-12-23, E10: migrate all --apply asks on standard input only and has no flag for a run without questions
