@@ -28,3 +28,6 @@ Known shortcuts, the newest last.
 - 2026-12-23, E10: the old plan is converted by the agent with the developer's approval; migrate all --apply only moves files and writes the kit
 - 2026-12-23, E10: the release package has no signature, only a checksum
 - 2026-12-23, E10: migrate all --apply asks on standard input only and has no flag for a run without questions
+- 2026-12-23, E09: release 0.2.0 shipped a program that reports 0.1.0, because `Cargo.toml` and `.devflow/version` were never raised and no command compares them with the release; `devflow update` takes the release for newer on every run. E21 pays it, release 0.3.0 is the first with the right number
+- 2026-12-23, E15: the Linux package is built on Debian in Docker and links glibc, so it can fail on an older Linux; a build for `x86_64-unknown-linux-musl` would run on any
+- 2026-12-23, E09: a local build of the Linux package needs a Docker that runs x86 well (OrbStack); under qemu it hangs. E23 adds the build on the host of the code
