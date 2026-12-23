@@ -63,15 +63,17 @@ struct Place {
 
 /// A git project with the scripts, a file and an ignored file, and the stand-ins.
 fn place(name: &str) -> io::Result<Place> {
+    place_with(name, include_str!("../../scripts/test-macos.sh"))
+}
+
+/// The same, with this text as the script for macOS.
+fn place_with(name: &str, macos_script: &str) -> io::Result<Place> {
     let dir = TempDir::new(name)?;
     dir.git(&["init", "--quiet"])?;
     fs::write(dir.path().join("README.md"), "a project\n")?;
     fs::write(dir.path().join(".gitignore"), "secret.txt\n")?;
     fs::write(dir.path().join("secret.txt"), "not for the copy\n")?;
-    dir.script(
-        "scripts/test-macos.sh",
-        include_str!("../../scripts/test-macos.sh"),
-    )?;
+    dir.script("scripts/test-macos.sh", macos_script)?;
     dir.script(
         "scripts/test-linux.sh",
         include_str!("../../scripts/test-linux.sh"),
@@ -282,4 +284,55 @@ fn e14_t01_c2_a_socket_file_that_stays_behind_is_seen_by_the_test() {
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("devflow-test-1"), "").unwrap();
     assert_eq!(place.socket_files(), ["devflow-test-1"]);
+}
+
+/// Runs the macOS script with the stand-in of tmux, which leaves its socket file as the real
+/// one does, and says what is left: `Err` names the files, or the temporary folder, that stay.
+fn left_behind(name: &str, script: &str, mode: &str) -> Result<(), String> {
+    let place = place_with(name, script).map_err(|e| e.to_string())?;
+    let (code, text) = place
+        .run("test-macos.sh", mode)
+        .map_err(|e| e.to_string())?;
+    let expected = if mode == "pass" { Some(0) } else { Some(1) };
+    if code != expected {
+        return Err(format!("the script ended with {code:?}: {text}"));
+    }
+    let mut left = place.socket_files();
+    left.extend(place.leftovers().map_err(|e| e.to_string())?);
+    match left.is_empty() {
+        true => Ok(()),
+        false => Err(format!("left behind: {left:?}")),
+    }
+}
+
+#[test]
+fn e09_t07_c1_the_test_fails_when_the_script_leaves_the_socket_file_passed_or_failed() {
+    let script = include_str!("../../scripts/test-macos.sh");
+    for mode in ["pass", "fail"] {
+        assert_eq!(
+            left_behind(&format!("platform-e09-c1-{mode}"), script, mode),
+            Ok(()),
+            "{mode}"
+        );
+    }
+}
+
+#[test]
+fn e09_t07_c2_without_the_cleanup_line_of_the_script_the_same_test_fails() {
+    let script = include_str!("../../scripts/test-macos.sh");
+    let without: String = script
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("rm -f \"${TMUX_TMPDIR"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_ne!(without, script, "the cleanup line was not found");
+    for mode in ["pass", "fail"] {
+        let found = left_behind(&format!("platform-e09-c2-{mode}"), &without, mode);
+        assert!(
+            found
+                .as_ref()
+                .is_err_and(|why| why.contains("devflow-test-")),
+            "{mode}: {found:?}"
+        );
+    }
 }
