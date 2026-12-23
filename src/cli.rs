@@ -96,7 +96,10 @@ Commands:
   session stop [<note>]
                 Write docs/session.md; the agent adds a note of what no script knows
   fix start <topic> [--release <version>]
-                Open a hotfix: a fix epic on hotfix/E<ID>-<topic>, cut from main
+                Open a fix epic on hotfix/E<ID>-<topic>: a hotfix from main, or with --release the
+                failures of a full QA from release/<version>
+  fix verify
+                Run the checks of a task and the tests of every criterion on the fix branch
   release check [<version>]
                 Say which epics keep a release from starting, and show its must-have list
   release start <version> [AI-<vendor>-<model>]
@@ -203,7 +206,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         }
         "sync" => "status or push",
         "release" => "check, start, verify, package, ship or finish",
-        "fix" => "start",
+        "fix" => "start or verify",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -254,6 +257,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "plan change"
             | "epic start"
             | "fix start"
+            | "fix verify"
             | "epic check"
             | "epic update"
             | "epic review"
@@ -305,6 +309,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         | "sync push" | "rights grant" | "rights revoke" | "setup agent" => 1,
         "epic start" => 2,
         "fix start" => 3,
+        "fix verify" => 0,
         "release check" => 1,
         "release start" => 2,
         "release verify" => 0,
@@ -691,6 +696,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Err(error) => return failed(err, &error),
         },
         "epic verify" => match epic::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "fix verify" => match epic::verify_fix(&std::env::current_dir()?, out) {
             Ok(Ok(exit)) => return Ok(exit),
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
             Err(error) => return failed(err, &error),

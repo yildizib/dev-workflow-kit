@@ -22,7 +22,9 @@ pub enum Reading<'a> {
 /// The epic that is checked out, when its tasks are all closed and nothing is left to clean.
 pub(super) fn ready(repository: &Repository) -> Result<Result<OnEpic, String>, DocumentError> {
     let on = repository.branch.as_deref().unwrap_or_default();
-    if OnEpic::open(repository)?.as_deref() != Some(on) {
+    // A fix epic is open beside the open epic, and has no task branches to close.
+    let is_fix = on.starts_with("hotfix/");
+    if !is_fix && OnEpic::open(repository)?.as_deref() != Some(on) {
         let message = "this is not the branch of the open epic. `devflow status` shows which epic \
                        is open.";
         return Ok(Err(message.to_owned()));
@@ -31,6 +33,9 @@ pub(super) fn ready(repository: &Repository) -> Result<Result<OnEpic, String>, D
         Ok(on) => on,
         Err(reason) => return Ok(Err(reason)),
     };
+    if is_fix {
+        return Ok(Ok(on));
+    }
     let open = on
         .tasks
         .iter()

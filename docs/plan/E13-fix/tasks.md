@@ -26,10 +26,10 @@ Goal: The failures of a full QA run become one fix epic cut from the release bra
 Out of scope: shipping the fix (T05)
 Documents: docs/commands.md (`fix`)
 ## T03 fix-verify
-status: planned | issue: | branch: | pr: | depends: T01
+status: verified | issue: github#285 | branch: feature/E13-T03-fix-verify | pr: | depends: T01
 Goal: A fix epic is checked like a task and is ready for its review.
-- [ ] E13-T03-C1: `devflow fix verify` runs the task-level checks on the fix branch, runs the tests of the criteria, and writes the proof of the epic; a red check or a criterion without a test is named.
-- [ ] E13-T03-C2: `devflow epic review` works on a fix branch and the proof and the review are for the same code; there is no medium QA and no acceptance step for a fix epic.
+- [x] E13-T03-C1: `devflow fix verify` runs the task-level checks on the fix branch, runs the tests of the criteria, and writes the proof of the epic; a red check or a criterion without a test is named.
+- [x] E13-T03-C2: `devflow epic review` works on a fix branch and the proof and the review are for the same code; there is no medium QA and no acceptance step for a fix epic.
 Out of scope: the red test as the first commit is a rule of the developer, not checked
 Documents: docs/commands.md (`fix`)
 ## T04 fix-ship-hotfix
