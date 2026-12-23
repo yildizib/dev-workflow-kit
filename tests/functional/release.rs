@@ -496,7 +496,7 @@ fn e09_t05_c2_ship_merges_by_pull_request_tags_the_merge_and_publishes_with_the_
     let dir = shippable("ship-all", &[], PACKAGE).unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    let (code, text) = ship(&dir, "yes\n").unwrap();
+    let (code, text) = ship(&dir, "yes\nhere\n").unwrap();
     assert_eq!(code, Some(0), "{text}");
     let log = calls(&dir);
     assert!(
@@ -650,7 +650,7 @@ fn e09_t08_c1_a_package_that_cannot_be_built_stops_ship_before_anything_outside(
     let dir = shippable("ship-preflight", &[], &broken).unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    let (code, text) = ship(&dir, "yes\n").unwrap();
+    let (code, text) = ship(&dir, "yes\nhere\n").unwrap();
     assert_ne!(code, Some(0), "{text}");
     assert!(
         text.contains("the package for linux_x64 cannot be built"),
@@ -886,5 +886,97 @@ fn e23_t04_c3_ship_with_the_right_version_asks_the_developer_and_an_agent_cannot
     assert_ne!(code, Some(0), "{text}");
     assert!(text.contains("only the developer ships"), "{text}");
     assert!(!text.contains("Ship release 1.0.0?"), "{text}");
+    Ok(())
+}
+
+/// The `package:` part, with a build for `linux_x64` that fails on its second run, which is the
+/// build of the real packages: the first is the try before anything is pushed.
+fn fails_the_second_time(counter: &str) -> String {
+    let linux = format!(
+        "n=$(cat {counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n > {counter}; \
+         [ $n -ne 2 ] && mkdir -p out && echo linux > out/tool"
+    );
+    PACKAGE.replace("mkdir -p out && echo linux > out/tool", &linux)
+}
+
+#[test]
+fn e23_t05_c1_after_the_yes_ship_asks_where_the_packages_are_built() -> io::Result<()> {
+    let dir = shippable("ship-where", &[], PACKAGE)?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+    let (code, text) = ship(&dir, "yes\nsomewhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("Build the packages here or on GitHub?"),
+        "{text}"
+    );
+    assert!(text.contains("Packages"), "{text}");
+
+    // The host is the choice that the ship does not do yet, and it does nothing then.
+    let dir = shippable("ship-where-host", &[], PACKAGE)?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+    let (code, text) = ship(&dir, "yes\nhost\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(!calls(&dir).contains("pr|create"), "{}", calls(&dir));
+
+    // A project that ships no packages has nothing to ask.
+    let dir = shippable("ship-where-none", &[], "")?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+    let (code, text) = ship(&dir, "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(!text.contains("Build the packages"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e23_t05_c2_a_package_that_fails_when_it_is_built_leaves_no_tag_on_the_remote() -> io::Result<()>
+{
+    let dir = shippable("ship-late-failure", &[], "")?;
+    let counter = dir.path().join(".git/builds").display().to_string();
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    fs::write(
+        &config,
+        format!("{text}{}", fails_the_second_time(&counter)),
+    )?;
+    dir.commit_all()?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("is merged"), "{text}");
+    let tags = remote(&dir, &["tag", "--list"])?;
+    assert!(tags.is_empty(), "{tags}");
+    assert!(!calls(&dir).contains("release|create"), "{}", calls(&dir));
+
+    // What is done is not repeated, and the next run builds and publishes.
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(remote(&dir, &["tag", "--list"])?.contains("v1.0.0"));
+    assert_eq!(
+        calls(&dir).matches("pr|create").count(),
+        1,
+        "{}",
+        calls(&dir)
+    );
+    Ok(())
+}
+
+#[test]
+fn e23_t05_c3_a_release_that_the_host_has_is_not_published_again() -> io::Result<()> {
+    let dir = shippable("ship-has-release", &[], PACKAGE)?;
+    assert_eq!(release(&dir, &["verify"])?.0, Some(0));
+    let state = dir.path().join(".git/gh-state");
+    fs::create_dir_all(&state)?;
+    fs::write(
+        state.join("release-v1.0.0"),
+        "tool-1.0.0-macos_arm64.tar.gz\n",
+    )?;
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("on the host already"), "{text}");
+    let log = calls(&dir);
+    assert!(log.contains("release|view|v1.0.0|"), "{log}");
+    assert!(!log.contains("release|create"), "{log}");
+    assert!(remote(&dir, &["tag", "--list"])?.contains("v1.0.0"));
     Ok(())
 }

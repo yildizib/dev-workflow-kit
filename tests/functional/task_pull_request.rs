@@ -51,6 +51,14 @@ case "$1 $2" in
     c=$(printf '%s\n\n%s\n' "$subject" "$body" | GIT_AUTHOR_NAME=gh GIT_AUTHOR_EMAIL=gh@example.com GIT_COMMITTER_NAME=gh GIT_COMMITTER_EMAIL=gh@example.com git_remote commit-tree "$tree" -p "$parent" -F -)
     git_remote update-ref "refs/heads/$base" "$c"
     echo "$n MERGED $c" > "$S/pr-$(key "$head")" ;;
+  "release view")
+    [ -f "$S/release-$(key "$3")" ] || { echo "release not found" >&2; exit 1; }
+    cat "$S/release-$(key "$3")" ;;
+  "release create")
+    tag=$3; shift 3; : > "$S/release-$(key "$tag")"
+    while [ $# -gt 0 ]; do
+      case "$1" in --verify-tag) ;; --title|--notes-file) shift;; *) basename "$1" >> "$S/release-$(key "$tag")";; esac; shift
+    done ;;
   "issue create")
     n=$(( $(cat "$S/issues" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/issues"
     echo "https://github.com/me/shop/issues/$n" ;;

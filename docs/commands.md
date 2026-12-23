@@ -202,9 +202,10 @@ The developer ships the verified release, in a terminal of their own. An agent i
 - Refuses unless the full QA (`devflow release verify`) is green for exactly the code of the release branch now, and the working copy is clean.
 - Compares the reported version with the number of the release once more, before anything is pushed.
 - Shows the release notes and asks `yes`; any other answer ships nothing.
+- When `package:` is described and the host has a workflow for it (`github` has), it asks next whether the packages are built `here` or on the host; Enter is `here`. A project without `package:` is not asked. Building on the host is not done by this command yet: the answer `host` stops it before anything is done.
 - When `package:` is described, it first builds every target from the release commit in a clean copy and keeps nothing. A build that fails names its target and stops the command before anything is pushed, opened, merged or tagged.
 - Needs the tracker `github`, a remote and a logged-in `gh`. It pushes the release branch, opens the pull request into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit and pushes the tag.
-- After the merge it sets the tag only when the merge commit has the content of the release commit, otherwise it stops before the tag. Then it builds the packages from the tag (`devflow release package`) when `package:` is described, then publishes the GitHub release with the notes and every package and checksum file.
+- After the merge it sets the tag only when the merge commit has the content of the release commit, otherwise it stops before the tag. Then it builds the packages from the tag here (`devflow release package`) when `package:` is described, before the tag is pushed, so a package that cannot be built leaves no tag on the remote. Then it publishes the GitHub release with the notes and every package and checksum file, unless the host already has a release for the tag: that step is skipped and the command goes on.
 - A step that is done is not repeated: the same command goes on after a failure. The release branch stays until `devflow release finish`.
 
 ### `devflow release finish`

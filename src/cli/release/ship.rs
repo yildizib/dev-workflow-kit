@@ -86,6 +86,13 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
             "release {version} was not shipped: the answer was not yes."
         )));
     }
+    if config.package.is_some() && ask_where_built(forge)? == Built::OnTheHost {
+        return Ok(Err(
+            "building the packages on the host is not done by `devflow release ship` yet; answer \
+             `here`. Nothing was done."
+                .to_owned(),
+        ));
+    }
     if let Some(description) = &config.package {
         writeln!(
             out,
@@ -122,6 +129,34 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
         WORK = crate::core::kit::WORK
     )?;
     Ok(Ok(Exit::Passed))
+}
+
+/// Where the packages of a release are built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Built {
+    Here,
+    OnTheHost,
+}
+
+/// A host can build the packages when its adapter brings a workflow for them. The project is
+/// connected to it by then, or the ship would not have come as far as the question.
+fn host_builds(forge: &dyn Forge) -> bool {
+    !forge.host_files().is_empty()
+}
+
+/// Asks where the packages are built. Without a host that builds, they are built here and nothing
+/// is asked. An empty answer, such as the end of the input, is `here`.
+fn ask_where_built(forge: &dyn Forge) -> Result<Built, DocumentError> {
+    if !host_builds(forge) {
+        return Ok(Built::Here);
+    }
+    let host = forge.shown_name();
+    let question =
+        format!("Build the packages here or on {host}? Type here or host (Enter is here): ");
+    Ok(match terminal::ask(&question)?.as_str() {
+        "host" => Built::OnTheHost,
+        _ => Built::Here,
+    })
 }
 
 /// The settings of the project, the remote and the host, when a pull request can be made on it.
@@ -276,6 +311,15 @@ pub(crate) fn publish(
             }
         }
     }
+    // The packages are built from the tag that is here, before it goes out: a package that cannot
+    // be built leaves no tag on the remote.
+    let assets = match config.package.is_some() {
+        true => match built_packages(dir, out, repository, version)? {
+            Ok(assets) => assets,
+            Err(reason) => return stop(&done, reason),
+        },
+        false => Vec::new(),
+    };
     if let Err(error) = repository.push_tag(remote, &tag) {
         return stop(&done, error.to_string());
     }
@@ -285,30 +329,6 @@ pub(crate) fn publish(
     {
         repository.move_branch(MAIN, &merge, Some(&before))?;
     }
-    let mut assets = Vec::new();
-    if config.package.is_some() {
-        writeln!(out, "Packages")?;
-        match package(dir, version, out)? {
-            Ok(Exit::Passed) => {}
-            Ok(_) => return stop(&done, "a package could not be built".to_owned()),
-            Err(reason) => return stop(&done, reason),
-        }
-        let made = repository
-            .common_folder()?
-            .join("devflow/release")
-            .join(version);
-        let listed = fs::read_dir(&made).map_err(DocumentError::Output)?;
-        for entry in listed {
-            let path = entry.map_err(DocumentError::Output)?.path();
-            if path
-                .extension()
-                .is_some_and(|ext| ext == "gz" || ext == "sha256")
-            {
-                assets.push(path);
-            }
-        }
-        assets.sort();
-    }
     let folder = repository
         .common_folder()?
         .join("devflow/release")
@@ -316,6 +336,23 @@ pub(crate) fn publish(
     fs::create_dir_all(&folder).map_err(DocumentError::Output)?;
     let notes_path = folder.join("notes.md");
     fs::write(&notes_path, notes).map_err(DocumentError::Output)?;
+    // A release that the host has for the tag is not published a second time.
+    match forge.release_files(root, &tag) {
+        Ok(Some(files)) => {
+            writeln!(
+                out,
+                "The release of {tag} is on the host already: not published again."
+            )?;
+            return Ok(Ok((merge, files.len())));
+        }
+        Ok(None) => {}
+        Err(reason) => {
+            return stop(
+                &done,
+                format!("the release of {tag} could not be looked up ({reason})"),
+            );
+        }
+    }
     if let Err(reason) = forge.create_release(
         root,
         &tag,
@@ -329,4 +366,48 @@ pub(crate) fn publish(
         );
     }
     Ok(Ok((merge, assets.len())))
+}
+
+/// Builds the packages of `version` here and lists the files that belong to the release.
+fn built_packages(
+    dir: &Path,
+    out: &mut dyn Write,
+    repository: &Repository,
+    version: &str,
+) -> Result<Result<Vec<std::path::PathBuf>, String>, DocumentError> {
+    writeln!(out, "Packages")?;
+    match package(dir, version, out)? {
+        Ok(Exit::Passed) => {}
+        Ok(_) => return Ok(Err("a package could not be built".to_owned())),
+        Err(reason) => return Ok(Err(reason)),
+    }
+    let made = repository
+        .common_folder()?
+        .join("devflow/release")
+        .join(version);
+    let mut assets = Vec::new();
+    for entry in fs::read_dir(&made).map_err(DocumentError::Output)? {
+        let path = entry.map_err(DocumentError::Output)?.path();
+        if path
+            .extension()
+            .is_some_and(|ext| ext == "gz" || ext == "sha256")
+        {
+            assets.push(path);
+        }
+    }
+    assets.sort();
+    Ok(Ok(assets))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::forges;
+    use crate::formats::config::Tracker;
+
+    #[test]
+    fn e23_t05_c1_the_host_is_offered_only_when_its_adapter_has_a_workflow() {
+        assert!(host_builds(forges::of(&[Tracker::Github])));
+        assert!(!host_builds(forges::of(&[])));
+    }
 }
