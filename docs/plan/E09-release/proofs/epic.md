@@ -76,3 +76,9 @@ What came out:
 - coverage of the changed code: the tests reach 4060 of 4482 lines of the changed code, and the threshold is 80%
 
 The review of the epic is not complete: the review is for other code, and this project demands one. `devflow epic review` shows what to read.
+
+## Acceptance
+
+Accepted by the developer on 2026-12-23.
+
+Accepted code: 30ea05c424833521ff14ab5dbb98c2e209ec9557
