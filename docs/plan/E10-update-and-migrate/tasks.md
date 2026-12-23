@@ -48,8 +48,8 @@ Out of scope: converting an old plan automatically, renaming branches
 Documents: docs/commands.md (`migrate all`), docs/devflow-product-plan.md (no change: its table of commands in 14 lists the commands, not their options)
 
 ## T05 update-test-coverage-profile
-status: planned | issue: | branch: | pr: | depends: T04
+status: verified | issue: github#314 | branch: feature/E10-T05-update-test-coverage-profile | pr: | depends: T04
 Goal: The measurement of coverage passes: the test of `update` leaves no file in its project.
-- [ ] E10-T05-C1: The test of `update` run inside a project passes under the measurement of coverage, because the program it starts writes its coverage profile where the measurement says, not into the project.
+- [x] E10-T05-C1: The test of `update` run inside a project passes under the measurement of coverage, because the program it starts writes its coverage profile where the measurement says, not into the project.
 Out of scope: any change of the program itself
 Documents: none

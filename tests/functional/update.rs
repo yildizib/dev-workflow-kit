@@ -31,10 +31,13 @@ fn update(
 ) -> io::Result<Run> {
     let fake = fake_tools(dir, "Darwin", "arm64")?;
     let release = dir.path().join("release");
-    let output = Command::new(program)
-        .arg("update")
-        .current_dir(folder)
-        .env_clear()
+    let mut command = Command::new(program);
+    command.arg("update").current_dir(folder).env_clear();
+    // A measurement of coverage writes its profile where it is told, not into the project.
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        command.env("LLVM_PROFILE_FILE", profile);
+    }
+    let output = command
         .env("HOME", dir.path().join("home"))
         .env("PATH", format!("{fake}:/usr/bin:/bin"))
         .env("TMPDIR", dir.path())
@@ -182,5 +185,19 @@ fn e10_t01_c3_a_bad_checksum_a_missing_package_and_a_program_outside_the_home_ch
         run.said
     );
     untouched(&program, &original)?;
+    Ok(())
+}
+
+#[test]
+fn e10_t05_c1_update_in_a_project_leaves_no_file_there_also_under_a_measurement_of_coverage()
+-> io::Result<()> {
+    let dir = TempDir::new("update-profile")?;
+    release_folder(&dir, "99.0.0")?;
+    let program = installed(&dir)?;
+    let project = crate::hook_branches::project("update-profile-project")?;
+    let run = update(&dir, &program, project.path(), "99.0.0")?;
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    // A profile of coverage in the project would show here.
+    assert!(project.git_answer(&["status", "--porcelain"])?.is_empty());
     Ok(())
 }
