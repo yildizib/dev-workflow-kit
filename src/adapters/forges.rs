@@ -131,7 +131,6 @@ mod tests {
     fn e22_t01_c2_every_public_function_of_the_github_adapter_maps_to_one_operation() {
         // The functions of the file that the core can reach, and the operation of each.
         let mapped = [
-            ("connection", "connection"),
             ("create_issue", "create_issue"),
             ("close_issue", "close_issue"),
             ("close_issue_not_planned", "close_issue_not_planned"),
@@ -168,9 +167,13 @@ mod tests {
             );
         }
         // Every operation of the contract is the answer of some function.
-        for operation in OPERATIONS {
+        // `connection` is the method of `Forge` itself, no function of the file.
+        for operation in OPERATIONS
+            .iter()
+            .filter(|operation| **operation != "connection")
+        {
             assert!(
-                mapped.iter().any(|(_, mapped)| *mapped == operation),
+                mapped.iter().any(|(_, mapped)| mapped == operation),
                 "{operation} has no function in github.rs"
             );
         }
