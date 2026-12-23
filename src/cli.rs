@@ -103,6 +103,8 @@ Commands:
   release package <version>
                 Build the compiled files of a release from its tag, with a checksum file for each
   release ship  Merge the verified release into main, tag it and publish it (the developer, in a terminal of their own)
+  release finish
+                Merge the shipped release back into develop by a pull request and delete its branch
   rights show   Show what the agent may do without asking, and what no right opens
   rights grant|revoke <group>[:<right>]
                 Let the agent do a kind of step without asking; only the developer can
@@ -197,7 +199,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             "pre-commit, commit-msg, pre-push, pre-tool-use, post-tool-use, stop, session-start or session-end"
         }
         "sync" => "status or push",
-        "release" => "check, start, verify, package or ship",
+        "release" => "check, start, verify, package, ship or finish",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -271,6 +273,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "release verify"
             | "release package"
             | "release ship"
+            | "release finish"
             | "rights show"
             | "rights grant"
             | "rights revoke"
@@ -301,6 +304,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "release verify" => 0,
         "release package" => 1,
         "release ship" => 0,
+        "release finish" => 0,
         // The IDs or the reason, in as many words as it takes.
         "init" | "brainstorm close" | "plan change" | "epic update" | "epic review"
         | "epic cancel" | "task block" | "task review" | "session stop" => usize::MAX,
@@ -388,6 +392,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "release finish" => match release::back(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
         "release ship" => match release::ship(&std::env::current_dir()?, out) {
             Ok(Ok(exit)) => return Ok(exit),
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),

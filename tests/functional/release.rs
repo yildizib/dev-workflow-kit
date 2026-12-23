@@ -380,7 +380,15 @@ fn e09_t04_c2_a_build_that_fails_or_leaves_no_file_is_no_package() {
 /// A release branch that is verified, with a remote, the stand-in `gh` and its notes.
 fn shippable(name: &str, except: &[(&str, &str)], extra: &str) -> io::Result<TempDir> {
     let dir = on_release(name, "true", except)?;
-    let gh = GH.replace("-p \"$parent\" -F -", "-p \"$parent\" -p \"$sha\" -F -");
+    // Its merge makes a merge commit, and its pull requests are told apart by their base.
+    let gh = GH
+        .replace("-p \"$parent\" -F -", "-p \"$parent\" -p \"$sha\" -F -")
+        .replace("shift 2; head=\n", "shift 2; head=; base=\n")
+        .replace(
+            "[ \"$1\" = --head ] && { head=$2; shift; }; shift; done",
+            "[ \"$1\" = --head ] && { head=$2; shift; }; [ \"$1\" = --base ] && { base=$2; shift; }; shift; done",
+        )
+        .replace("pr-$(key \"$head\")\"", "pr-$(key \"$head\")-$base\"");
     dir.script("bin/gh", &gh)?;
     let address = dir.path().join("remote.git").display().to_string();
     dir.git(&["init", "--quiet", "--bare", &address])?;
@@ -511,4 +519,122 @@ fn e09_t05_c2_ship_merges_by_pull_request_tags_the_merge_and_publishes_with_the_
             .unwrap()
             .contains("release/1.0.0")
     );
+}
+
+fn finish(dir: &TempDir, mode: &str) -> io::Result<(Option<i32>, String)> {
+    crate::task_pull_request::devflow(dir, mode, &["release", "finish"])
+}
+
+/// A release that is shipped, on its branch.
+fn shipped(name: &str) -> io::Result<TempDir> {
+    let dir = shippable(name, &[], "")?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(dir)
+}
+
+fn branches(dir: &TempDir) -> io::Result<String> {
+    dir.git_answer(&["for-each-ref", "--format=%(refname:short)", "refs/heads"])
+}
+
+#[test]
+fn e09_t06_c1_finish_merges_the_release_into_develop_after_the_checks_ran_on_the_result() {
+    let dir = shippable("finish-unshipped", &[], "").unwrap();
+    let (code, text) = finish(&dir, "up").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("is not shipped"), "{text}");
+
+    let dir = shipped("finish-merge").unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    let (code, text) = finish(&dir, "up").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("The checks of a task run on the result of the merge"),
+        "{text}"
+    );
+    let log = calls(&dir);
+    assert!(
+        log.contains("pr|create|--base|develop|--head|release/1.0.0|"),
+        "{log}"
+    );
+    assert!(
+        log.contains("pr|merge|2|--merge|--match-head-commit|"),
+        "{log}"
+    );
+    let develop = remote(&dir, &["rev-parse", "refs/heads/develop"]).unwrap();
+    let parents = remote(&dir, &["log", "-1", "--format=%P", &develop]).unwrap();
+    assert_eq!(parents.split_whitespace().count(), 2, "{parents}");
+    assert!(parents.contains(&head), "{parents}");
+    assert_eq!(dir.git_answer(&["rev-parse", "develop"]).unwrap(), develop);
+}
+
+#[test]
+fn e09_t06_c1_a_merge_that_fails_its_checks_opens_no_pull_request() {
+    let dir = shipped("finish-red").unwrap();
+    // The checkout takes the ignored script away, so it is written again.
+    let gh = fs::read_to_string(dir.path().join("bin/gh")).unwrap();
+    dir.git(&["checkout", "--quiet", "develop"]).unwrap();
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        text.replace("\n  lint: true\n", "\n  lint: false\n"),
+    )
+    .unwrap();
+    dir.git(&["add", ".devflow/config.yml"]).unwrap();
+    git(
+        &dir,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "--quiet",
+            "--message=red",
+        ],
+    )
+    .unwrap();
+    dir.git(&["checkout", "--quiet", "release/1.0.0"]).unwrap();
+    dir.script("bin/gh", &gh).unwrap();
+    let (code, text) = finish(&dir, "up").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("does not pass its checks"), "{text}");
+    assert!(text.contains("lint"), "{text}");
+    assert!(!calls(&dir).contains("--base|develop"), "{}", calls(&dir));
+    assert!(branches(&dir).unwrap().contains("release/1.0.0"));
+}
+
+#[test]
+fn e09_t06_c2_the_branch_goes_only_after_the_merge_and_the_tag_stays() {
+    let dir = shipped("finish-branch").unwrap();
+    let (code, text) = finish(&dir, "nomerge").unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("could not be merged"), "{text}");
+    assert!(!text.contains("is finished"), "{text}");
+    assert!(branches(&dir).unwrap().contains("release/1.0.0"));
+    let on_remote = remote(&dir, &["for-each-ref", "--format=%(refname)", "refs/heads"]).unwrap();
+    assert!(on_remote.contains("release/1.0.0"), "{on_remote}");
+
+    let (code, text) = finish(&dir, "up").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("is finished"), "{text}");
+    assert!(!branches(&dir).unwrap().contains("release/"));
+    let on_remote = remote(&dir, &["for-each-ref", "--format=%(refname)", "refs/heads"]).unwrap();
+    assert!(!on_remote.contains("release/1.0.0"), "{on_remote}");
+    assert_eq!(
+        dir.git_answer(&["tag", "--list", "v1.0.0"]).unwrap(),
+        "v1.0.0"
+    );
+    assert!(
+        remote(&dir, &["tag", "--list", "v1.0.0"])
+            .unwrap()
+            .contains("v1.0.0")
+    );
+    assert_eq!(
+        dir.git_answer(&["symbolic-ref", "--short", "HEAD"])
+            .unwrap(),
+        "develop"
+    );
+    assert_eq!(calls(&dir).matches("pr|create|--base|develop").count(), 1);
 }

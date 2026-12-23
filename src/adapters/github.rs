@@ -74,8 +74,26 @@ pub enum State {
 
 /// The newest pull request that has `branch` as its head; `None` when it has none.
 pub fn pull_request(dir: &Path, branch: &str) -> Result<Option<PullRequest>, String> {
+    pull_request_with(dir, branch, None)
+}
+
+/// The same, only among the pull requests that go into `base`: a branch can have one into
+/// `main` and one into `develop`.
+pub fn pull_request_into(
+    dir: &Path,
+    branch: &str,
+    base: &str,
+) -> Result<Option<PullRequest>, String> {
+    pull_request_with(dir, branch, Some(base))
+}
+
+fn pull_request_with(
+    dir: &Path,
+    branch: &str,
+    base: Option<&str>,
+) -> Result<Option<PullRequest>, String> {
     let template = r#"{{range .}}{{.number}} {{.state}} {{if .mergeCommit}}{{.mergeCommit.oid}}{{end}}{{"\n"}}{{end}}"#;
-    let args = [
+    let mut args = vec![
         "pr",
         "list",
         "--head",
@@ -87,6 +105,9 @@ pub fn pull_request(dir: &Path, branch: &str) -> Result<Option<PullRequest>, Str
         "--template",
         template,
     ];
+    if let Some(base) = base {
+        args.extend(["--base", base]);
+    }
     let said = succeeded(dir, &args)?;
     let Some(line) = said.lines().next() else {
         return Ok(None);
