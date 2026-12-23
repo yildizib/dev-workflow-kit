@@ -33,10 +33,10 @@ Goal: A fix epic is checked like a task and is ready for its review.
 Out of scope: the red test as the first commit is a rule of the developer, not checked
 Documents: docs/commands.md (`fix`)
 ## T04 fix-ship-hotfix
-status: in_progress | issue: github#287 | branch: feature/E13-T04-fix-ship-hotfix | pr: | depends: T03
+status: verified | issue: github#287 | branch: feature/E13-T04-fix-ship-hotfix | pr: | depends: T03
 Goal: A verified hotfix reaches `main` with its tag and its release.
-- [ ] E13-T04-C1: `devflow fix ship <version>` for a hotfix refuses without the review, a green proof, a version that is the next patch after the last tag, and a green full QA for exactly this code; the answer of the developer in a terminal of their own is required.
-- [ ] E13-T04-C2: It writes the release notes as one commit by devflow, opens the pull request into `main` and merges it with a merge commit, sets the tag, builds the packages and publishes the release, as `release ship` does.
+- [x] E13-T04-C1: `devflow fix ship <version>` for a hotfix refuses without the review, a green proof, a version that is the next patch after the last tag, and a green full QA for exactly this code; the answer of the developer in a terminal of their own is required.
+- [x] E13-T04-C2: It writes the release notes as one commit by devflow, opens the pull request into `main` and merges it with a merge commit, sets the tag, builds the packages and publishes the release, as `release ship` does.
 Out of scope: the release fix (T05)
 Documents: docs/commands.md (`fix`)
 ## T05 fix-ship-release-fix
