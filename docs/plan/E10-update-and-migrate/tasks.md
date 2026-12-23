@@ -39,10 +39,10 @@ Out of scope: writing anything (T04), the conversion of the plan
 Documents: docs/commands.md (a part `migrate all`)
 
 ## T04 migrate-all-apply
-status: planned | issue: | branch: | pr: | depends: T03
+status: in_progress | issue: github#312 | branch: feature/E10-T04-migrate-all-apply | pr: | depends: T03
 Goal: The kit and the files of an older layout are brought into the current layout, with the developer's approval.
 - [ ] E10-T04-C1: `devflow migrate all --apply` asks the developer, and only after `yes` writes: the kit through a `kit/` branch as `migrate kit` does, and the moved files of the older layout through a `docs/` branch with `git mv`, so their history stays.
 - [ ] E10-T04-C2: An old plan file, a branch with an open pull request and every project file that the survey did not name are not deleted, overwritten or renamed; a plan file gets the line that says it is kept as history only when the developer agrees to that line.
 - [ ] E10-T04-C3: When the move fails, the branches are taken back and the project is as it was; when it works, `devflow setup check` is the next step it names, and the conversion of the plan is left to the agent with the rules of `docs/commands.md`.
 Out of scope: converting an old plan automatically, renaming branches
-Documents: docs/commands.md (`migrate all`), docs/devflow-product-plan.md (14, if the table differs)
+Documents: docs/commands.md (`migrate all`), docs/devflow-product-plan.md (no change: its table of commands in 14 lists the commands, not their options)

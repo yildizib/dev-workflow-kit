@@ -46,7 +46,7 @@ Commands:
   init          Set devflow up in this project (--agent <tool> for each agent tool)
   update        Bring the installed devflow to the newest release
   migrate kit   Renew the kit of a project that has devflow, on a branch of its own
-  migrate all   Show what it would take to bring a project under way into devflow
+  migrate all   Show what it would take to bring a project under way into devflow;\n                --apply does it, after a yes
   product start Write docs/product.md with a question for every part
   product check [--approved]
                 Show what is missing in it, or record that the developer approved it
@@ -341,6 +341,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "release package" => 1,
         "release ship" => 0,
         "release finish" => 0,
+        "migrate all" => 1,
         // The IDs or the reason, in as many words as it takes.
         "init" | "brainstorm close" | "plan change" | "epic update" | "epic review"
         | "epic cancel" | "task block" | "task review" | "session stop" => usize::MAX,
@@ -840,10 +841,23 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
-        "migrate all" => match init::migrate_preview(&std::env::current_dir()?) {
-            Ok(text) => text,
-            Err(error) => return failed(err, &error),
-        },
+        "migrate all" => {
+            let dir = std::env::current_dir()?;
+            let result = match rest.first().map(|word| word.to_string_lossy()) {
+                None => init::migrate_preview(&dir),
+                Some(word) if word == "--apply" => init::migrate_apply(&dir),
+                Some(word) => {
+                    return wrong_use(
+                        err,
+                        &format!("'migrate all' takes `--apply` or nothing, not '{word}'"),
+                    );
+                }
+            };
+            match result {
+                Ok(text) => text,
+                Err(error) => return failed(err, &error),
+            }
+        }
         "migrate kit" => match init::migrate_kit(&std::env::current_dir()?) {
             Ok(text) => text,
             Err(error) => return failed(err, &error),
