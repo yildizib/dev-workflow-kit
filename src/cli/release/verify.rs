@@ -71,6 +71,16 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         Ok(version) => version,
         Err(reason) => return Ok(Err(reason)),
     };
+    full_qa(&repository, &version, out)
+}
+
+/// The full QA of the checked-out code, and its proof for `version`: on a release branch, and for
+/// a hotfix before it ships.
+pub(crate) fn full_qa(
+    repository: &Repository,
+    version: &str,
+    out: &mut dyn Write,
+) -> Result<Result<Exit, String>, DocumentError> {
     let Some(commit) = repository.commit_of("HEAD")? else {
         return Ok(Err("there is no commit yet.".to_owned()));
     };
@@ -94,7 +104,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let mut outcome = run_checks(&folder, &config, false, |_| true, out)?;
     writeln!(out, "\nSecret scan over the whole history of the branch")?;
     let history = repository.history_blobs(&commit)?;
-    let found = secrets::committed(&repository, &commit, &history)?;
+    let found = secrets::committed(repository, &commit, &history)?;
     if let Some(text) = &found {
         writeln!(out, "{text}")?;
         outcome
@@ -122,8 +132,8 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         true => "\nResult: verified\n".to_owned(),
         false => format!("\nResult: not verified: {}\n", outcome.problems.join(", ")),
     };
-    project_files::put(&repository.common_folder()?, &proof_file(&version), &proof)?;
-    let tag = release::tag(&version);
+    project_files::put(&repository.common_folder()?, &proof_file(version), &proof)?;
+    let tag = release::tag(version);
     if outcome.problems.is_empty() {
         writeln!(
             out,
