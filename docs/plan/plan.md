@@ -123,7 +123,7 @@ Must have:
 - a project can move to a newer devflow without losing its plan or configuration
 
 ### E10 update-and-migrate
-status: planned | depends: E09, E15
+status: in_progress | depends: E09, E15
 Goal: An existing project moves to a new devflow version or into devflow.
 Out of scope: more agent tools
 Notes: Commands: `update`, `migrate kit`, `migrate all`. Decides how a version is fetched and checked. Brings the `.gitignore` groups of other languages, which `init` adds for the language it finds (11.1).
