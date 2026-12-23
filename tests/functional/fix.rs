@@ -279,6 +279,12 @@ fn commit(dir: &TempDir, message: &str) -> io::Result<()> {
 /// release; not yet verified.
 fn fix_base(name: &str, plan: &str, extra: &str) -> io::Result<TempDir> {
     let dir = shippable(name, &[], extra)?;
+    fix_branch(&dir, plan)?;
+    Ok(dir)
+}
+
+/// The branch of the fix epic, with the epic committed.
+fn fix_branch(dir: &TempDir, plan: &str) -> io::Result<()> {
     dir.git(&["checkout", "--quiet", "-b", "hotfix/E02-payment"])?;
     let folder = dir.path().join("docs/plan/E02-payment");
     fs::create_dir_all(&folder)?;
@@ -286,8 +292,8 @@ fn fix_base(name: &str, plan: &str, extra: &str) -> io::Result<TempDir> {
     fs::write(folder.join("epic.md"), epic_with_issue())?;
     fs::write(folder.join("tasks.md"), HOTFIX_TASKS)?;
     fs::remove_file(dir.path().join("docs/releases/1.0.0.md"))?;
-    commit(&dir, "E02: Plan the epic")?;
-    Ok(dir)
+    commit(dir, "E02: Plan the epic")?;
+    Ok(())
 }
 
 /// Verifies the epic and reviews it, as the agent does before the developer ships.
@@ -496,4 +502,200 @@ fn epic_with_issue() -> String {
         "Status: accepted (2026-12-21)\n",
         "Status: accepted (2026-12-21)\n\nIssue: github#5\n",
     )
+}
+
+const BASE_PLAN: &str = "\
+# Plan
+
+Status: accepted (2026-12-21)
+
+## Release 1.0.0: first
+
+Must have:
+- a card can be saved
+
+### E01 skeleton
+status: completed | depends: none
+Goal: It starts.
+Out of scope: the rest
+";
+
+const HOTFIX_BLOCK: &str = "\
+## Release 1.0.1: hotfix
+
+Must have:
+- crash is fixed
+
+### E02 payment
+status: in_progress | depends: none | fix: hotfix
+Goal: It pays again.
+Out of scope: refunds
+";
+
+/// A hotfix that is shipped, and still on its branch. With `diverged`, the plan of `develop` has
+/// changed at its end since the hotfix was cut, where the plan of the hotfix has changed too.
+fn shipped_hotfix(name: &str, diverged: bool) -> io::Result<TempDir> {
+    let dir = shippable(name, &[], "")?;
+    dir.git(&["checkout", "--quiet", "develop"])?;
+    fs::write(dir.path().join("docs/plan/plan.md"), BASE_PLAN)?;
+    dir.git(&["add", "docs/plan/plan.md"])?;
+    let hooks = "core.hooksPath=/dev/null";
+    git(
+        &dir,
+        &["-c", hooks, "commit", "--quiet", "--message", "base plan"],
+    )?;
+    git(
+        &dir,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "push",
+            "--quiet",
+            "origin",
+            "develop",
+        ],
+    )?;
+    dir.git(&["checkout", "--quiet", "release/1.0.0"])?;
+    git(
+        &dir,
+        &[
+            "-c",
+            "core.hooksPath=/dev/null",
+            "merge",
+            "--quiet",
+            "--no-edit",
+            "develop",
+        ],
+    )?;
+    dir.script(
+        "bin/gh",
+        &fs::read_to_string(dir.path().join("bin/gh")).unwrap_or_default(),
+    )?;
+    fix_branch(&dir, &format!("{BASE_PLAN}\n{HOTFIX_BLOCK}"))?;
+    dir.git(&["tag", "v1.0.0", "main"])?;
+    prove(&dir)?;
+    let (code, text) = fix_ship(&dir, "1.0.1", "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    if diverged {
+        let later = dir.path().join("later-tree");
+        let later = later.display().to_string();
+        dir.git(&["worktree", "add", "--quiet", &later, "develop"])?;
+        let plan = format!(
+            "{BASE_PLAN}\n### E03 later\nstatus: planned | depends: E01\nGoal: Later.\nOut of scope: now\n"
+        );
+        fs::write(std::path::Path::new(&later).join("docs/plan/plan.md"), plan)?;
+        git(&dir, &["-C", &later, "add", "-A"])?;
+        let hooks = "core.hooksPath=/dev/null";
+        git(
+            &dir,
+            &[
+                "-c",
+                hooks,
+                "-C",
+                &later,
+                "commit",
+                "--quiet",
+                "--message",
+                "later epic",
+            ],
+        )?;
+        git(
+            &dir,
+            &[
+                "-c",
+                "core.hooksPath=/dev/null",
+                "push",
+                "--quiet",
+                "origin",
+                "develop",
+            ],
+        )?;
+        dir.git(&["worktree", "remove", "--force", &later])?;
+    }
+    Ok(dir)
+}
+
+fn fix_finish(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    let output = dir.devflow_in_terminal_with(&["fix", "finish"], "", &gh_env(dir))?;
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    Ok((
+        output.status.code(),
+        String::from_utf8_lossy(&text).into_owned(),
+    ))
+}
+
+#[test]
+fn e13_t06_c1_finish_merges_the_hotfix_into_develop_by_pull_request_and_closes_the_issue()
+-> io::Result<()> {
+    let dir = shipped_hotfix("fix-finish", false)?;
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("The checks of a task run on the result of the merge"),
+        "{text}"
+    );
+    assert!(text.contains("Hotfix 1.0.1 is finished"), "{text}");
+    let log = crate::task_pull_request::calls(&dir);
+    assert!(
+        log.contains("pr|create|--base|develop|--head|hotfix/E02-payment|"),
+        "{log}"
+    );
+    assert!(
+        log.contains("pr|merge|2|--merge|--match-head-commit|"),
+        "{log}"
+    );
+    assert!(log.contains("issue|close|5|"), "{log}");
+    let plan = dir.git_answer(&["show", "develop:docs/plan/plan.md"])?;
+    assert!(
+        plan.contains("status: completed | depends: none | fix: hotfix"),
+        "{plan}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e13_t06_c1_a_plan_that_changed_on_both_sides_is_brought_together() -> io::Result<()> {
+    let dir = shipped_hotfix("fix-finish-plan", true)?;
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let plan = dir.git_answer(&["show", "develop:docs/plan/plan.md"])?;
+    assert!(
+        plan.contains("### E03 later") && plan.contains("### E02 payment"),
+        "{plan}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e13_t06_c2_the_branches_go_after_the_merge_the_tag_stays_and_an_unshipped_hotfix_is_refused()
+-> io::Result<()> {
+    let dir = shipped_hotfix("fix-finish-after", false)?;
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        dir.git_answer(&["branch", "--show-current"])?.trim(),
+        "develop"
+    );
+    assert!(
+        dir.git_answer(&["branch", "--list", "hotfix/*"])?
+            .trim()
+            .is_empty()
+    );
+    let heads = crate::task_pull_request::remote(&dir, &["branch", "--list", "hotfix/*"])?;
+    assert!(heads.trim().is_empty(), "{heads}");
+    assert!(
+        dir.git_answer(&["tag", "--list", "v1.0.1"])?
+            .contains("v1.0.1")
+    );
+
+    // A hotfix that was not shipped is not finished, and nothing is changed.
+    let open = shippable_hotfix("fix-finish-open", "")?;
+    let (code, text) = fix_finish(&open)?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("is not shipped"), "{text}");
+    assert_eq!(
+        open.git_answer(&["branch", "--show-current"])?.trim(),
+        "hotfix/E02-payment"
+    );
+    Ok(())
 }

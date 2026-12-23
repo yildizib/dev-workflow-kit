@@ -13,8 +13,10 @@ use crate::core::{epic, fix, release};
 use crate::formats::plan;
 use crate::formats::terms::is_name;
 
+mod finish;
 mod ship;
 
+pub use finish::finish;
 pub use ship::ship;
 
 const MAIN: &str = "main";

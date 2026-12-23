@@ -102,6 +102,8 @@ Commands:
                 Run the checks of a task and the tests of every criterion on the fix branch
   fix ship [<version>]
                 Ship a verified hotfix: its full QA, a pull request into main, the tag and the release
+  fix finish
+                Take a shipped hotfix back into develop, and delete its branch
   release check [<version>]
                 Say which epics keep a release from starting, and show its must-have list
   release start <version> [AI-<vendor>-<model>]
@@ -208,7 +210,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         }
         "sync" => "status or push",
         "release" => "check, start, verify, package, ship or finish",
-        "fix" => "start, verify or ship",
+        "fix" => "start, verify, ship or finish",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -261,6 +263,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "fix start"
             | "fix verify"
             | "fix ship"
+            | "fix finish"
             | "epic check"
             | "epic update"
             | "epic review"
@@ -314,6 +317,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "fix start" => 3,
         "fix verify" => 0,
         "fix ship" => 1,
+        "fix finish" => 0,
         "release check" => 1,
         "release start" => 2,
         "release verify" => 0,
@@ -700,6 +704,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Err(error) => return failed(err, &error),
         },
         "epic verify" => match epic::verify(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
+        "fix finish" => match fix::finish(&std::env::current_dir()?, out) {
             Ok(Ok(exit)) => return Ok(exit),
             Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
             Err(error) => return failed(err, &error),
