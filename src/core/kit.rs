@@ -43,6 +43,9 @@ pub const WORK: &str = "develop";
 /// The branch on which devflow enters a project that has commits already.
 pub const INSTALL: &str = "kit/devflow-install";
 
+/// The branch on which `devflow migrate kit` renews the kit of a project.
+pub const MIGRATE: &str = "kit/devflow-update";
+
 /// What is built, for whom, and what is out.
 pub const PRODUCT: &str = "docs/product.md";
 

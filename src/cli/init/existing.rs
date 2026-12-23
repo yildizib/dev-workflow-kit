@@ -117,7 +117,7 @@ fn missing_branches(
 }
 
 /// The name under which `branch` can be used: its own, or the one of the remote.
-fn is_there(
+pub(super) fn is_there(
     repository: &Repository,
     branch: &str,
     remote: Option<&str>,
