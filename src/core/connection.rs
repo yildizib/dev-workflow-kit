@@ -45,6 +45,20 @@ impl Connection {
     }
 }
 
+/// What the plan keeps in `pr:` for a task that was merged on this machine, whatever host the
+/// project has: `local (<commit>)` when it names no tracker, and `pending (local <commit>)` when
+/// it names one that cannot be had now, so that `devflow sync push` carries it later. A host that
+/// is connected merges there, so it has no record of this kind.
+pub fn merged_here(connection: &Connection, commit: &str) -> Option<String> {
+    match connection {
+        Connection::Local(Local::NoTracker(_)) => Some(format!("local ({commit:.7})")),
+        Connection::Local(Local::NoRemote) | Connection::Offline(_) => {
+            Some(format!("pending (local {commit:.7})"))
+        }
+        Connection::Connected(_) => None,
+    }
+}
+
 impl fmt::Display for Connection {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -100,6 +114,33 @@ mod tests {
         assert_eq!(reached.to_string(), "connected: Other, me/shop.");
         assert!(reached.is_connected());
         assert!(!offline.is_connected() && !local.is_connected());
+    }
+
+    #[test]
+    fn e22_t03_c2_a_merge_on_this_machine_is_local_without_a_tracker_and_pending_with_one() {
+        let commit = "0123456789abcdef";
+        let no_tracker = Connection::Local(Local::NoTracker(String::new()));
+        let offline = Connection::Offline(Offline {
+            host: "Other".to_owned(),
+            why: "It did not answer.".to_owned(),
+        });
+        let reached = Connection::Connected(Reached {
+            host: "Other".to_owned(),
+            repository: "me/shop".to_owned(),
+        });
+        assert_eq!(
+            merged_here(&no_tracker, commit).as_deref(),
+            Some("local (0123456)")
+        );
+        assert_eq!(
+            merged_here(&offline, commit).as_deref(),
+            Some("pending (local 0123456)")
+        );
+        assert_eq!(
+            merged_here(&Connection::Local(Local::NoRemote), commit).as_deref(),
+            Some("pending (local 0123456)")
+        );
+        assert_eq!(merged_here(&reached, commit), None);
     }
 
     #[test]

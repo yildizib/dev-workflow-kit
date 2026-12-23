@@ -106,3 +106,52 @@ impl Forge for LocalOnly {
         Connection::Local(Local::NoTracker(forges::how_to_connect()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn e22_t03_c1_the_local_adapter_answers_local_and_does_nothing_on_a_host() {
+        let dir = Path::new("/nonexistent");
+        let host = LocalOnly;
+        for has_remote in [false, true] {
+            assert_eq!(
+                host.connection(dir, has_remote),
+                Connection::Local(Local::NoTracker(
+                    "`trackers: github` to connect GitHub".to_owned()
+                ))
+            );
+        }
+        assert_eq!((host.name(), host.shown_name()), ("local", "this machine"));
+        let refused = Err(NO_HOST.to_owned());
+        assert_eq!(forge::Tracker::create_issue(&host, dir, "t", "b"), refused);
+        assert_eq!(
+            forge::Tracker::close_issue(&host, dir, 1, "c"),
+            Err(NO_HOST.to_owned())
+        );
+        assert_eq!(
+            forge::Tracker::issue_state(&host, dir, 1),
+            Err(NO_HOST.to_owned())
+        );
+        assert_eq!(
+            host.find_pull_request(dir, "b", None),
+            Err(NO_HOST.to_owned())
+        );
+        assert_eq!(host.create_pull_request(dir, "d", "b", "t", "x"), refused);
+        assert_eq!(
+            host.squash_pull_request(dir, 1, "c", "s", "b"),
+            Err(NO_HOST.to_owned())
+        );
+        assert_eq!(
+            host.merge_pull_request(dir, 1, "c", "s", "b"),
+            Err(NO_HOST.to_owned())
+        );
+        assert_eq!(host.pull_state(dir, 1), Err(NO_HOST.to_owned()));
+        assert_eq!(host.pull_request_base(dir, 1), Err(NO_HOST.to_owned()));
+        assert_eq!(
+            host.create_release(dir, "v1", "t", Path::new("n.md"), &[]),
+            Err(NO_HOST.to_owned())
+        );
+    }
+}

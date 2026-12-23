@@ -30,10 +30,10 @@ Out of scope: the callers in `src/cli`
 Documents: none
 
 ## T03 local-adapter
-status: planned | issue: | branch: | pr: | depends: T02
+status: verified | issue: github#351 | branch: feature/E22-T03-local-adapter | pr: | depends: T02
 Goal: A project without a tracker is served by the local adapter, and the merge on this machine has one path in the core.
-- [ ] E22-T03-C1: The local adapter answers `local` for the connection and does nothing on a host; its tests show it.
-- [ ] E22-T03-C2: One function of the core makes the merge on this machine and gives the record `local (<commit>)` for the answer local and `pending (local <commit>)` for the answer offline; a unit test covers both.
+- [x] E22-T03-C1: The local adapter answers `local` for the connection and does nothing on a host; its tests show it.
+- [x] E22-T03-C2: One function of the core makes the merge on this machine and gives the record `local (<commit>)` for the answer local and `pending (local <commit>)` for the answer offline; a unit test covers both.
 Out of scope: the callers in `src/cli`
 Documents: none
 
