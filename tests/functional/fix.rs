@@ -87,3 +87,72 @@ fn e13_t01_c2_it_refuses_a_bad_topic_no_tag_and_no_main() -> io::Result<()> {
     assert!(said.contains("main"), "{said}");
     Ok(())
 }
+
+const RED: &str = "# Release 0.1.0: full QA\n\nFingerprint: abc\n\nResult: not verified: lint failed, the history holds secrets\n";
+
+/// A project with the branch `release/0.1.0`, and `develop` one commit further.
+fn with_release_branch(name: &str, proof: Option<&str>) -> io::Result<TempDir> {
+    let dir = project(name, PLAN)?;
+    dir.git(&["branch", "release/0.1.0"])?;
+    fs::write(dir.path().join("later.txt"), "later\n")?;
+    dir.commit_all()?;
+    if let Some(proof) = proof {
+        let file = dir.path().join(".git/devflow/release/0.1.0.md");
+        fs::create_dir_all(dir.path().join(".git/devflow/release"))?;
+        fs::write(file, proof)?;
+    }
+    Ok(dir)
+}
+
+#[test]
+fn e13_t02_c1_a_release_fix_is_cut_from_the_release_with_a_task_for_each_failure() -> io::Result<()>
+{
+    let dir = with_release_branch("fix-release", Some(RED))?;
+    let release = dir.git_answer(&["rev-parse", "release/0.1.0"])?;
+    let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(
+        dir.git_answer(&["branch", "--show-current"])?.trim(),
+        "hotfix/E04-qa"
+    );
+    assert_eq!(
+        dir.git_answer(&["merge-base", "HEAD", "release/0.1.0"])?,
+        release
+    );
+    let plan = fs::read_to_string(dir.path().join("docs/plan/plan.md"))?;
+    assert!(plan.contains("| fix: release"), "{plan}");
+    assert!(
+        plan.find("### E03 refund") < plan.find("### E04 qa"),
+        "{plan}"
+    );
+    assert_eq!(plan.matches("## Release").count(), 1, "{plan}");
+    let tasks = fs::read_to_string(dir.path().join("docs/plan/E04-qa/tasks.md"))?;
+    assert!(tasks.contains("## T01 lint-failed"), "{tasks}");
+    assert!(
+        tasks.contains("## T02 the-history-holds-secrets"),
+        "{tasks}"
+    );
+    assert!(tasks.contains("E04-T02-C1"), "{tasks}");
+    Ok(())
+}
+
+#[test]
+fn e13_t02_c2_it_refuses_no_release_branch_no_proof_and_a_green_proof() -> io::Result<()> {
+    let args = ["qa", "--release", "0.1.0"];
+    let none = project("fix-release-none", PLAN)?;
+    let (code, said) = fix_start(&none, &args)?;
+    assert_ne!(code, Some(0), "{said}");
+    assert!(said.contains("no release branch"), "{said}");
+
+    let unproved = with_release_branch("fix-release-no-proof", None)?;
+    let (code, said) = fix_start(&unproved, &args)?;
+    assert_ne!(code, Some(0), "{said}");
+    assert!(said.contains("no proof"), "{said}");
+
+    let green = "# Release 0.1.0: full QA\n\nFingerprint: abc\n\nResult: verified\n";
+    let done = with_release_branch("fix-release-green", Some(green))?;
+    let (code, said) = fix_start(&done, &args)?;
+    assert_ne!(code, Some(0), "{said}");
+    assert!(said.contains("nothing to fix"), "{said}");
+    Ok(())
+}

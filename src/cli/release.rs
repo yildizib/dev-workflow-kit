@@ -25,7 +25,7 @@ use crate::formats::terms::Status;
 pub use finished::finish as back;
 pub use package::package;
 pub use ship::ship;
-pub use verify::verify;
+pub use verify::{proof_file, verify};
 
 /// The plan as `develop` holds it, or why there is none.
 fn plan_on_develop(repository: &Repository) -> Result<Result<Plan, String>, DocumentError> {

@@ -20,6 +20,74 @@ pub fn plan_with_hotfix(plan: &str, version: &str, id: EpicId, name: &str) -> St
     }
 }
 
+/// The plan with the epic of a release fix at the end of the release `version`, which it fixes.
+/// `None` when the plan has no such release.
+pub fn plan_with_release_fix(plan: &str, version: &str, id: EpicId, name: &str) -> Option<String> {
+    let heading = format!("## Release {version}:");
+    let start = if plan.starts_with(&heading) {
+        0
+    } else {
+        plan.find(&format!("\n{heading}"))? + 1
+    };
+    let after = start + heading.len();
+    let end = plan[after..]
+        .find("\n## ")
+        .map_or(plan.len(), |at| after + at + 1);
+    let separator = if plan[..end].ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let block = format!(
+        "{separator}### {id} {name}\nstatus: in_progress | depends: none | fix: release\n\
+         Goal: The failures of the full QA of release {version} are fixed.\n\
+         Out of scope: Anything but those failures.\n"
+    );
+    Some(format!("{}{block}{}", &plan[..end], &plan[end..]))
+}
+
+/// What failed in a proof of the full QA, one text for each, as in its `Result:` line.
+/// Empty when the proof is green.
+pub fn failures(proof: &str) -> Vec<String> {
+    let Some(result) = proof
+        .lines()
+        .find_map(|line| line.strip_prefix("Result: not verified: "))
+    else {
+        return Vec::new();
+    };
+    result.split(", ").map(str::to_owned).collect()
+}
+
+/// The parts of `tasks.md` for the failures, one task each, with a criterion that says it is gone.
+pub fn tasks_for(id: EpicId, failures: &[String]) -> String {
+    let mut text = String::new();
+    for (index, failure) in failures.iter().enumerate() {
+        let number = index + 1;
+        let slug: String = failure
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let slug = slug
+            .split('-')
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+        text += &format!(
+            "\n## T{number:02} {slug}\nstatus: planned | issue: | branch: | pr: | depends: none\n\
+             Goal: This failure of the full QA is gone: {failure}.\n\
+             - [ ] {id}-T{number:02}-C1: The full QA no longer reports: {failure}.\n\
+             Out of scope: Any other failure.\nDocuments: none\n"
+        );
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -28,6 +96,25 @@ mod tests {
     const PLAN: &str = "# Plan\nStatus: accepted (2026-12-01)\n## Release 0.1.0: first\n\
                         Must have:\n- a\n### E01 a\nstatus: completed | depends: none\n\
                         Goal: g\nOut of scope: s\n## Change log\n- x\n";
+
+    #[test]
+    fn e13_t02_c1_a_release_fix_joins_its_release_and_a_task_is_made_for_each_failure() {
+        let id: EpicId = "E02".parse().unwrap();
+        let text = plan_with_release_fix(PLAN, "0.1.0", id, "qa").unwrap();
+        let plan = plan::read("plan.md", &text).unwrap();
+        assert_eq!(plan.releases[0].epics[1].fix, Some(plan::Fix::Release));
+        assert!(text.ends_with("## Change log\n- x\n"), "{text}");
+        assert!(plan_with_release_fix(PLAN, "9.9.9", id, "qa").is_none());
+        let proof = "Result: not verified: lint failed, the history holds secrets\n";
+        let found = failures(proof);
+        assert_eq!(found, ["lint failed", "the history holds secrets"]);
+        let tasks = tasks_for(id, &found);
+        assert!(
+            tasks.contains("## T02 the-history-holds-secrets"),
+            "{tasks}"
+        );
+        assert!(failures("Result: verified\n").is_empty());
+    }
 
     #[test]
     fn e13_t01_c1_the_hotfix_is_a_release_of_its_own_before_the_change_log() {

@@ -11,7 +11,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
-- [Fix](#fix): `fix start`
+- [Fix](#fix): `fix start`, `fix start --release`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -218,6 +218,12 @@ Opens a hotfix. Takes the next free epic ID from the plan on `develop`, cuts `ho
 
 - Works while another epic is open; that epic stays as it is.
 - Refuses a second fix epic while a `hotfix/` branch exists, here or on the remote; a topic that is not a plain word (ASCII letters, digits and `-`); a project without a tag; a project without `main`; and a working copy with changes that are not committed.
+
+### `devflow fix start <topic> --release <version>`
+
+Opens a release fix, for the failures of the full QA. Reads the proof that `devflow release verify` wrote for `<version>`, cuts `hotfix/E<ID>-<topic>` from `release/<version>`, and writes one task for each failure of that proof, with a criterion that says the failure is gone. The epic goes into the release it fixes, at the end of its block, marked with `| fix: release`.
+
+- Refuses a release with no release branch, with no proof, or with a proof that is green; and every case that `fix start <topic>` refuses, except the tag and `main`.
 
 ## GitHub
 
