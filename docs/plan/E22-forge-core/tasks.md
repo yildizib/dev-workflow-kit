@@ -38,7 +38,7 @@ Out of scope: the callers in `src/cli`
 Documents: none
 
 ## T04 task-and-epic-use-it
-status: verified | issue: github#353 | branch: feature/E22-T04-task-and-epic-use-it | pr: | depends: T03
+status: completed | issue: github#353 | branch: feature/E22-T04-task-and-epic-use-it | pr: #354 (d1d6b79) | depends: T03
 Goal: The commands of tasks and epics reach the host only through the contract.
 - [x] E22-T04-C1: `task finish`, `task issue`, `epic close`, `epic issue` and `epic cancel` call no `github::` function and take the adapter from the registry; a local or offline merge goes through the one path of T03.
 - [x] E22-T04-C2: Their functional tests pass with the same expectations, including the texts that name GitHub.
