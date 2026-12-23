@@ -233,7 +233,7 @@ Checks a fix epic on its branch, in the foreground. Runs the checks of a task (n
 - Then `devflow epic review` works on the fix branch for the same code. There is no acceptance step: the developer decides at the ship step.
 - `devflow epic verify` refuses a fix epic, and `devflow fix verify` an ordinary one.
 
-### `devflow fix ship <version>` (developer)
+### `devflow fix ship [<version>]` (developer)
 
 Ships a verified hotfix: `<version>` goes into `main` with its tag and its release. Only the developer, in a terminal of their own. Refused unless:
 
@@ -242,6 +242,8 @@ Ships a verified hotfix: `<version>` goes into `main` with its tag and its relea
 - the tracker is `github`, there is a remote, and `gh` is logged in.
 
 Then it writes the release notes (`docs/releases/<version>.md`, from the epic) as one commit by devflow, runs the full QA on this code (with the secret scan over the whole history) and writes its proof, and shows the notes and asks `yes`. After `yes` it tries the packages, pushes the branch, opens the pull request into `main` and merges it with a merge commit, sets the tag on the merge, builds the packages from the tag and publishes the release, as `release ship` does. What is done is not repeated when it runs again.
+
+For a **release fix** (`fix start --release`) it is `devflow fix ship` without a version: the fix goes into its release, and there is no tag, no packages and no full QA here, because `devflow release verify` runs the full QA again on the release branch. Refused unless the proof of `fix verify` is green for this code and the review is complete, and the release branch is on the remote. After the answer `yes` it pushes the fix branch, opens the pull request into `release/<version>` and merges it with one squash commit. Then it moves the release branch here, writes `completed` for the epic into its plan (one commit by devflow, pushed), closes the issue of the epic, deletes the fix branch here and on the remote, and says to run `devflow release verify` again. What is done is not repeated when it runs again.
 
 ## GitHub
 

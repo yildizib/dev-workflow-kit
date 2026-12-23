@@ -100,7 +100,7 @@ Commands:
                 failures of a full QA from release/<version>
   fix verify
                 Run the checks of a task and the tests of every criterion on the fix branch
-  fix ship <version>
+  fix ship [<version>]
                 Ship a verified hotfix: its full QA, a pull request into main, the tag and the release
   release check [<version>]
                 Say which epics keep a release from starting, and show its must-have list
@@ -705,10 +705,8 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             Err(error) => return failed(err, &error),
         },
         "fix ship" => {
-            let Some(version) = rest.first().map(|word| word.to_string_lossy().into_owned()) else {
-                return wrong_use(err, "it is `devflow fix ship <version>`, as 0.2.1");
-            };
-            match fix::ship(&std::env::current_dir()?, &version, out) {
+            let version = rest.first().map(|word| word.to_string_lossy().into_owned());
+            match fix::ship(&std::env::current_dir()?, version.as_deref(), out) {
                 Ok(Ok(exit)) => return Ok(exit),
                 Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
                 Err(error) => return failed(err, &error),
