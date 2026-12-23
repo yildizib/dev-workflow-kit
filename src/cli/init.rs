@@ -206,7 +206,7 @@ impl Tools {
 
     /// Every file of the kit, with the hooks of devflow written beside what a hooks file holds.
     fn files(&self, root: &Path) -> Result<Vec<kit::File>, InitError> {
-        let mut files = kit::new_project(&self.guides());
+        let mut files = kit::new_project(&self.guides(), &crate::adapters::agents::ignored_files());
         if !self.with_hooks {
             return Ok(files);
         }

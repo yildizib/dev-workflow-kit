@@ -182,3 +182,33 @@ fn e16_t06_c3_the_guide_for_a_new_adapter_names_what_the_contract_asks() {
     );
     assert!(guide.contains("tests/functional/adapter_contract.rs"));
 }
+
+#[test]
+fn e24_t02_c3_the_kit_names_no_file_of_an_agent_tool() {
+    let kit = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core/kit");
+    let mut checked = 0;
+    for entry in fs::read_dir(kit).unwrap() {
+        let path = entry.unwrap().path();
+        if !path.is_file() {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        checked += 1;
+        let names = names_from_the_registry();
+        for name in names.any_case.iter() {
+            let lower = text.to_lowercase();
+            let is_guide_import = path.ends_with("agents.md");
+            assert!(
+                is_guide_import || !lower.contains(name.as_str()),
+                "{}: names '{name}'",
+                path.display()
+            );
+        }
+        for adapter in agents::all() {
+            for file in adapter.ignored_files() {
+                assert!(!text.contains(file), "{}: names '{file}'", path.display());
+            }
+        }
+    }
+    assert!(checked > 0, "no file of the kit was checked");
+}

@@ -165,11 +165,17 @@ fn text(
     }
     writeln!(out, "\nThe kit, on the branch {INSTALL}")?;
     let tools = Tools::as_before().map_err(InitError::Refused)?;
-    for file in kit::new_project(&tools.guides()) {
+    for file in kit::new_project(&tools.guides(), &crate::adapters::agents::ignored_files()) {
         let there = repository.holds(tree, file.path)?;
         let what = match (
             there,
-            kit::with_devflow(file.path, "", &tools.guides()).is_some(),
+            kit::with_devflow(
+                file.path,
+                "",
+                &tools.guides(),
+                &crate::adapters::agents::ignored_files(),
+            )
+            .is_some(),
         ) {
             (false, _) => "is written",
             (true, true) => "is there, and gets the part of devflow beside what it has",
