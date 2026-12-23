@@ -40,7 +40,7 @@ Goal: A verified hotfix reaches `main` with its tag and its release.
 Out of scope: the release fix (T05)
 Documents: docs/commands.md (`fix`)
 ## T05 fix-ship-release-fix
-status: verified | issue: github#289 | branch: feature/E13-T05-fix-ship-release-fix | pr: | depends: T03
+status: completed | issue: github#289 | branch: feature/E13-T05-fix-ship-release-fix | pr: #290 (fbaaa43) | depends: T03
 Goal: A verified release fix is merged into the release branch.
 - [x] E13-T05-C1: `devflow fix ship` for a release fix refuses without the review and a green proof, opens the pull request into `release/<version>` and merges it with a squash after the answer of the developer in a terminal of their own.
 - [x] E13-T05-C2: After the merge it writes `completed` for the epic, closes its issue, deletes the fix branch, and says that `devflow release verify` runs again on the release branch.
