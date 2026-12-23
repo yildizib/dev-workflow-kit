@@ -91,7 +91,27 @@ impl TempDir {
         self.in_terminal(args, typed, "1")
     }
 
+    /// The same as `devflow_in_terminal`, with more variables of the environment.
+    pub fn devflow_in_terminal_with(
+        &self,
+        args: &[&str],
+        typed: &str,
+        env: &[(&str, String)],
+    ) -> io::Result<Output> {
+        self.in_terminal_with(args, typed, "", env)
+    }
+
     fn in_terminal(&self, args: &[&str], typed: &str, mark: &str) -> io::Result<Output> {
+        self.in_terminal_with(args, typed, mark, &[])
+    }
+
+    fn in_terminal_with(
+        &self,
+        args: &[&str],
+        typed: &str,
+        mark: &str,
+        env: &[(&str, String)],
+    ) -> io::Result<Output> {
         let program = env!("CARGO_BIN_EXE_devflow");
         let mut command = self.command("script", &self.path);
         // The two systems have two programs with this name.
@@ -105,6 +125,9 @@ impl TempDir {
             command
                 .env(format!("GIT_{who}_NAME"), "Test")
                 .env(format!("GIT_{who}_EMAIL"), "test@example.com");
+        }
+        for (name, value) in env {
+            command.env(name, value);
         }
         let mut child = command
             .env("CLAUDE_CODE_CHILD_SESSION", mark)

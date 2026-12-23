@@ -19,7 +19,7 @@ pub fn proof_file(version: &str) -> String {
 }
 
 /// The version of the release branch that is checked out.
-fn on_release(repository: &Repository) -> Result<String, String> {
+pub(super) fn on_release(repository: &Repository) -> Result<String, String> {
     repository
         .branch
         .as_deref()
@@ -30,6 +30,39 @@ fn on_release(repository: &Repository) -> Result<String, String> {
              `git switch release/<version>` goes back to it."
                 .to_owned()
         })
+}
+
+/// What the proof of the full QA says about the code of now.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// No proof was written.
+    Missing,
+    /// A proof for other code.
+    Other,
+    Red,
+    Green,
+}
+
+/// Whether a proof is there for exactly this fingerprint, and whether it is green.
+pub fn standing(
+    repository: &Repository,
+    version: &str,
+    code: &str,
+) -> Result<Standing, DocumentError> {
+    let folder = repository.common_folder()?;
+    let Some(text) = project_files::text(&folder, &proof_file(version))? else {
+        return Ok(Standing::Missing);
+    };
+    if !text
+        .lines()
+        .any(|line| line == format!("Fingerprint: {code}"))
+    {
+        return Ok(Standing::Other);
+    }
+    Ok(match text.lines().any(|line| line == "Result: verified") {
+        true => Standing::Green,
+        false => Standing::Red,
+    })
 }
 
 pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {

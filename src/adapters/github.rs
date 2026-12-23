@@ -173,6 +173,33 @@ pub fn merge_pull_request(
     succeeded(dir, &args).map(drop)
 }
 
+/// Publishes the release of an existing tag with its notes and the files that go with it.
+pub fn create_release(
+    dir: &Path,
+    tag: &str,
+    title: &str,
+    notes_file: &Path,
+    assets: &[std::path::PathBuf],
+) -> Result<(), String> {
+    let notes = notes_file.to_string_lossy();
+    let mut args = vec![
+        "release",
+        "create",
+        tag,
+        "--verify-tag",
+        "--title",
+        title,
+        "--notes-file",
+        &notes,
+    ];
+    let assets: Vec<String> = assets
+        .iter()
+        .map(|asset| asset.to_string_lossy().into_owned())
+        .collect();
+    args.extend(assets.iter().map(String::as_str));
+    succeeded(dir, &args).map(drop)
+}
+
 /// What GitHub says about an issue.
 pub fn issue_state(dir: &Path, number: u64) -> Result<Issue, String> {
     let number = number.to_string();

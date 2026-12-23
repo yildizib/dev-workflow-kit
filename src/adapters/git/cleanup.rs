@@ -62,6 +62,17 @@ impl Repository {
         Ok(String::from_utf8_lossy(&commit).trim().to_owned())
     }
 
+    /// Sets the tag `name` on `commit`; the tag must not exist yet.
+    pub fn create_tag(&self, name: &str, commit: &str) -> Result<(), GitError> {
+        answer(&self.root, &["tag", "--no-sign", "--", name, commit]).map(drop)
+    }
+
+    /// Sends the tag `name` to the remote.
+    pub fn push_tag(&self, remote: &str, name: &str) -> Result<(), GitError> {
+        let tag = format!("refs/tags/{name}:refs/tags/{name}");
+        answer(&self.root, &["push", "--quiet", remote, &tag]).map(drop)
+    }
+
     /// Deletes the branch on the remote, but only while it is at `commit`.
     pub fn delete_remote_branch(
         &self,

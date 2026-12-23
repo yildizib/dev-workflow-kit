@@ -102,6 +102,7 @@ Commands:
                 Run the full QA on the release branch, with the secret scan over its whole history
   release package <version>
                 Build the compiled files of a release from its tag, with a checksum file for each
+  release ship  Merge the verified release into main, tag it and publish it (the developer, in a terminal of their own)
   rights show   Show what the agent may do without asking, and what no right opens
   rights grant|revoke <group>[:<right>]
                 Let the agent do a kind of step without asking; only the developer can
@@ -196,7 +197,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             "pre-commit, commit-msg, pre-push, pre-tool-use, post-tool-use, stop, session-start or session-end"
         }
         "sync" => "status or push",
-        "release" => "check, start, verify or package",
+        "release" => "check, start, verify, package or ship",
         "rights" => "show, grant or revoke",
         "session" => "start or stop",
         _ => "",
@@ -269,6 +270,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "release start"
             | "release verify"
             | "release package"
+            | "release ship"
             | "rights show"
             | "rights grant"
             | "rights revoke"
@@ -298,6 +300,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
         "release start" => 2,
         "release verify" => 0,
         "release package" => 1,
+        "release ship" => 0,
         // The IDs or the reason, in as many words as it takes.
         "init" | "brainstorm close" | "plan change" | "epic update" | "epic review"
         | "epic cancel" | "task block" | "task review" | "session stop" => usize::MAX,
@@ -385,6 +388,11 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "release ship" => match release::ship(&std::env::current_dir()?, out) {
+            Ok(Ok(exit)) => return Ok(exit),
+            Ok(Err(reason)) => return hooked::<DocumentError>(Ok(vec![reason]), err),
+            Err(error) => return failed(err, &error),
+        },
         "release package" => {
             let Some(version) = rest.first().map(|word| word.to_string_lossy().into_owned()) else {
                 return wrong_use(err, "it is `devflow release package <version>`, as 1.2.0");

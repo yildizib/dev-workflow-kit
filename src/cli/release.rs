@@ -1,6 +1,7 @@
 //! `devflow release`: a release is checked, cut from `develop`, verified and shipped.
 
 mod package;
+mod ship;
 mod verify;
 
 use std::io::Write;
@@ -21,6 +22,7 @@ use crate::formats::plan::{self, Plan, Release};
 use crate::formats::terms::Status;
 
 pub use package::package;
+pub use ship::ship;
 pub use verify::verify;
 
 /// The plan as `develop` holds it, or why there is none.

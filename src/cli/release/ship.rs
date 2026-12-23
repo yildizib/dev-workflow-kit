@@ -1,0 +1,239 @@
+//! `devflow release ship`: the verified release goes into `main` by a pull request, gets its tag
+//! and is published with its notes and its packages.
+
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+
+use super::package::package;
+use super::verify::{Standing, on_release, standing};
+use crate::adapters::git::Repository;
+use crate::adapters::{agent, github, project_files, terminal};
+use crate::cli::Exit;
+use crate::cli::documents::DocumentError;
+use crate::core::release;
+
+const MAIN: &str = "main";
+
+/// Ships the release of the checked-out branch, for the code that the full QA was green for.
+pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {
+    let repository = Repository::find(dir)?;
+    let root = &repository.root;
+    let version = match on_release(&repository) {
+        Ok(version) => version,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    if !agent::developer_is_here() {
+        return Ok(Err(
+            "only the developer ships a release. Ask them to run `devflow release ship` in a \
+             terminal of their own."
+                .to_owned(),
+        ));
+    }
+    if !repository.is_clean()? {
+        return Ok(Err(
+            "there are changes that are not committed, and a release ships what is committed."
+                .to_owned(),
+        ));
+    }
+    let Some(commit) = repository.commit_of("HEAD")? else {
+        return Ok(Err("there is no commit yet.".to_owned()));
+    };
+    let code = repository.fingerprint(&commit)?.to_string();
+    let again = "Run `devflow release verify`.";
+    match standing(&repository, &version, &code)? {
+        Standing::Green => {}
+        Standing::Missing => {
+            return Ok(Err(format!("there is no full QA of this release. {again}")));
+        }
+        Standing::Other => {
+            return Ok(Err(format!(
+                "the full QA is for other code than this. {again}"
+            )));
+        }
+        Standing::Red => {
+            return Ok(Err(format!(
+                "the full QA of this code is not green. {again}"
+            )));
+        }
+    }
+    let config = project_files::config(root)?.unwrap_or_default();
+    let remote = repository.remote()?;
+    let connected = github::connection(&repository, &config)?.is_connected();
+    let (true, Some(remote)) = (connected, remote) else {
+        return Ok(Err(
+            "a release is shipped by a pull request on GitHub: it needs the tracker github, a \
+             remote, and `gh` logged in."
+                .to_owned(),
+        ));
+    };
+    let Some(notes) = repository.file_in(&commit, &release::notes_file(&version))? else {
+        return Ok(Err(format!(
+            "{} is not in the branch.",
+            release::notes_file(&version)
+        )));
+    };
+    let tag = release::tag(&version);
+    let question = format!(
+        "{notes}\nShip release {version}? This merges {branch} into {MAIN}, sets the tag {tag} \
+         and publishes the release. Type yes or no: ",
+        branch = release::branch(&version)
+    );
+    if terminal::ask(&question)? != "yes" {
+        return Ok(Err(format!(
+            "release {version} was not shipped: the answer was not yes."
+        )));
+    }
+    let mut done: Vec<String> = Vec::new();
+    let stop = |done: &[String], reason: String| {
+        let seen = match done.is_empty() {
+            true => "Nothing was done on GitHub.".to_owned(),
+            false => format!("Done: {}.", done.join(", ")),
+        };
+        Ok(Err(format!(
+            "the release is not shipped: {reason}. {seen} Correct it and run `devflow release \
+             ship` again; what is done is not repeated."
+        )))
+    };
+    let branch = release::branch(&version);
+    if let Err(error) = repository.push_branch(&remote, &branch) {
+        return stop(&done, error.to_string());
+    }
+    done.push(format!("{branch} is pushed"));
+    if repository.remote_commit(&remote, MAIN)?.is_none() {
+        return stop(&done, format!("{MAIN} is not on {remote}"));
+    }
+    let existing = match github::pull_request(root, &branch) {
+        Ok(found) => found.filter(|found| found.state != github::State::Closed),
+        Err(reason) => {
+            return stop(
+                &done,
+                format!("the pull request could not be looked up ({reason})"),
+            );
+        }
+    };
+    let number = match &existing {
+        Some(found) => found.number,
+        None => {
+            let title = format!("Release {version}");
+            let body = format!("The release was verified and the developer said yes.\n\n{notes}");
+            match github::create_pull_request(root, MAIN, &branch, &title, &body) {
+                Ok(number) => {
+                    done.push(format!("pull request #{number} is opened"));
+                    number
+                }
+                Err(reason) => {
+                    return stop(
+                        &done,
+                        format!("the pull request could not be opened ({reason})"),
+                    );
+                }
+            }
+        }
+    };
+    let merged = match existing {
+        Some(github::PullRequest {
+            state: github::State::Merged,
+            ..
+        }) => Ok(()),
+        _ => github::merge_pull_request(
+            root,
+            number,
+            &commit,
+            &format!("Release {version}: Merge the release into {MAIN}"),
+            "",
+        ),
+    };
+    if let Err(reason) = merged {
+        return stop(
+            &done,
+            format!("pull request #{number} could not be merged ({reason})"),
+        );
+    }
+    done.push(format!("pull request #{number} is merged"));
+    let merge = match repository.fetch_branch(&remote, MAIN) {
+        Ok(merge) => merge,
+        Err(error) => return stop(&done, error.to_string()),
+    };
+    if !repository.is_before(&commit, &merge)? {
+        return stop(
+            &done,
+            format!("the merge of #{number} does not hold {branch}"),
+        );
+    }
+    match repository.commit_of(&format!("refs/tags/{tag}"))? {
+        Some(tagged) if tagged != merge => {
+            return stop(
+                &done,
+                format!("the tag {tag} stands on another commit than the merge"),
+            );
+        }
+        Some(_) => {}
+        None => {
+            if let Err(error) = repository.create_tag(&tag, &merge) {
+                return stop(&done, error.to_string());
+            }
+        }
+    }
+    if let Err(error) = repository.push_tag(&remote, &tag) {
+        return stop(&done, error.to_string());
+    }
+    done.push(format!("the tag {tag} is set"));
+    if let Some(before) = repository.commit_of(&format!("refs/heads/{MAIN}"))?
+        && repository.is_before(&before, &merge)?
+    {
+        repository.move_branch(MAIN, &merge, Some(&before))?;
+    }
+    let mut assets = Vec::new();
+    if config.package.is_some() {
+        writeln!(out, "Packages")?;
+        match package(dir, &version, out)? {
+            Ok(Exit::Passed) => {}
+            Ok(_) => return stop(&done, "a package could not be built".to_owned()),
+            Err(reason) => return stop(&done, reason),
+        }
+        let made = repository
+            .common_folder()?
+            .join("devflow/release")
+            .join(&version);
+        let listed = fs::read_dir(&made).map_err(DocumentError::Output)?;
+        for entry in listed {
+            let path = entry.map_err(DocumentError::Output)?.path();
+            if path
+                .extension()
+                .is_some_and(|ext| ext == "gz" || ext == "sha256")
+            {
+                assets.push(path);
+            }
+        }
+        assets.sort();
+    }
+    let folder = repository
+        .common_folder()?
+        .join("devflow/release")
+        .join(&version);
+    fs::create_dir_all(&folder).map_err(DocumentError::Output)?;
+    let notes_path = folder.join("notes.md");
+    fs::write(&notes_path, &notes).map_err(DocumentError::Output)?;
+    if let Err(reason) = github::create_release(
+        root,
+        &tag,
+        &format!("Release {version}"),
+        &notes_path,
+        &assets,
+    ) {
+        return stop(
+            &done,
+            format!("the release could not be published ({reason})"),
+        );
+    }
+    writeln!(
+        out,
+        "\nRelease {version} is shipped: {MAIN} is at {merge:.7}, the tag is {tag}, and the \
+         release is published with {} files.\n\nNext step: `devflow release finish` takes {branch} \
+         back into {WORK}.",
+        assets.len(),
+        WORK = crate::core::kit::WORK
+    )?;
+    Ok(Ok(Exit::Passed))
+}
