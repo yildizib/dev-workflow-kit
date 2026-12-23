@@ -19,7 +19,7 @@ Goal: A hotfix epic is open on its own branch, cut from `main`, beside the open 
 Out of scope: the release fix (T02)
 Documents: docs/commands.md (a part `fix`)
 ## T02 fix-start-release-fix
-status: verified | issue: github#283 | branch: feature/E13-T02-fix-start-release-fix | pr: | depends: T01
+status: completed | issue: github#283 | branch: feature/E13-T02-fix-start-release-fix | pr: #284 (61fbb3c) | depends: T01
 Goal: The failures of a full QA run become one fix epic cut from the release branch.
 - [x] E13-T02-C1: `devflow fix start <topic> --release <version>` cuts the fix branch from `release/<version>` and writes one task for each failed check of the proof that `devflow release verify` wrote, with the epic in the release it fixes.
 - [x] E13-T02-C2: It refuses a release with no release branch, with no proof, or with a proof that is green.
