@@ -31,10 +31,10 @@ Out of scope: the plan or the layout of an old project (T03, T04)
 Documents: docs/commands.md (a part `migrate kit`)
 
 ## T03 migrate-all-preview
-status: in_progress | issue: github#310 | branch: feature/E10-T03-migrate-all-preview | pr: | depends: T02
+status: verified | issue: github#310 | branch: feature/E10-T03-migrate-all-preview | pr: | depends: T02
 Goal: Before anything is changed in a project under way, the developer sees what devflow would do.
-- [ ] E10-T03-C1: `devflow migrate all` without `--apply` changes nothing, and lists the obstacles first (a branch with a name the plan does not use and whether it has an open pull request, a missing `develop`, changes that are not committed), then each file of an older layout (the plan files, `scripts/`, `plan/` and `logs/` in the root, the kit under `docs/`, `.devflow/qa.conf`) with where it would go.
-- [ ] E10-T03-C2: It refuses a project that has devflow already (and names `migrate kit`) and a project without a repository, and on a project with no plan or old layout it says there is nothing to bring.
+- [x] E10-T03-C1: `devflow migrate all` without `--apply` changes nothing, and lists the obstacles first (a branch with a name the plan does not use and whether it has an open pull request, a missing `develop`, changes that are not committed), then each file of an older layout (the plan files, `scripts/`, `plan/` and `logs/` in the root, the kit under `docs/`, `.devflow/qa.conf`) with where it would go.
+- [x] E10-T03-C2: It refuses a project that has devflow already (and names `migrate kit`) and a project without a repository, and on a project with no plan or old layout it says there is nothing to bring.
 Out of scope: writing anything (T04), the conversion of the plan
 Documents: docs/commands.md (a part `migrate all`)
 
