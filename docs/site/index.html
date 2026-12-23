@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>devflow: done means proven</title>
+<meta name="description" content="devflow is a workflow tool for solo developers who build a product with an AI coding agent. One line installs it.">
+<style>
+:root{--ink:#14233a;--soft:#44546b;--paper:#f3f6fa;--line:#d5dde8;--pass:#1f8a5b;--cobalt:#2b5bd7}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 1.0625rem/1.6 system-ui,sans-serif}
+main{max-width:46rem;margin:0 auto;padding:4rem 1.5rem}
+h1{font-size:clamp(2.25rem,6vw,3.5rem);line-height:1.08;margin:0 0 1rem;letter-spacing:-.015em}
+p{margin:0 0 1.25rem;color:var(--soft)}
+.line{display:flex;gap:.75rem;align-items:center;background:var(--ink);color:#fff;border-radius:8px;padding:1rem 1.25rem}
+.line code{flex:1;overflow-x:auto;white-space:nowrap;font:500 .95rem/1.4 ui-monospace,Menlo,monospace}
+button{font:inherit;font-weight:700;background:#fff;color:var(--ink);border:0;border-radius:6px;padding:.5rem 1rem;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid #b97a06;outline-offset:3px}
+ul{padding-left:1.25rem;color:var(--soft)}
+a{color:var(--cobalt)}
+</style>
+</head>
+<body>
+<main>
+<h1>devflow: done means proven</h1>
+<p>devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a release in fixed stages, and scripts and git hooks check every step.</p>
+<h2>Install</h2>
+<p>Paste one line into the terminal.</p>
+<div class="line">
+<code id="install-line">curl -fsSL https://raw.githubusercontent.com/yildizib/dev-workflow-kit/main/install.sh | sh</code>
+<button type="button" id="copy" aria-live="polite">Copy</button>
+</div>
+<ul>
+<li>macOS on Apple processors</li>
+<li>Linux on x86-64</li>
+</ul>
+<p>The script checks the package against its checksum, then puts the program in <code>~/.devflow/bin</code> and links it from <code>~/.local/bin</code>. <a href="https://github.com/yildizib/dev-workflow-kit/blob/main/docs/commands.md#install">What the script does</a> &middot; <a href="https://github.com/yildizib/dev-workflow-kit">Source</a></p>
+</main>
+<script>
+document.getElementById("copy").addEventListener("click", function () {
+  var button = this;
+  navigator.clipboard.writeText(document.getElementById("install-line").textContent).then(function () {
+    button.textContent = "Copied";
+  }, function () {
+    button.textContent = "Select the line and copy it";
+  });
+});
+</script>
+</body>
+</html>

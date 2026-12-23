@@ -2,7 +2,15 @@
 
 devflow is a workflow tool for solo developers who build a product with an AI coding agent. It takes the work from an idea to a released product in fixed stages, and scripts and git hooks check every step.
 
-> **Status: early development.** The loop from the product document to the closed epic works, with the hooks of Claude Code and GitHub. Releases, hotfixes, `update` and `migrate`, and agents and trackers other than Claude Code and GitHub are not built yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yildizib/dev-workflow-kit/main/install.sh | sh
+```
+
+For macOS on Apple processors and Linux on x86-64. It checks the package against its checksum, puts the program in `~/.devflow/bin` and links it from `~/.local/bin`. [What the script does](docs/commands.md#install).
+
+> **Status: early development.** The whole flow works, from the product document through epics, hotfixes and releases, with the hooks of Claude Code, Codex and OpenCode, and GitHub as the tracker. `update` and `migrate` for a project that already has devflow, and trackers other than GitHub, are not built yet. The full design is in [docs/devflow-product-plan.md](docs/devflow-product-plan.md).
 
 ## The problem
 

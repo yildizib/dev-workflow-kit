@@ -228,3 +228,50 @@ fn e15_t02_c3_the_path_is_told_about_the_profile_is_left_alone_and_the_mark_goes
     assert!(!dir.path().join("xattr.log").exists());
     Ok(())
 }
+
+const LINE: &str =
+    "curl -fsSL https://raw.githubusercontent.com/yildizib/dev-workflow-kit/main/install.sh | sh";
+
+fn own_file(path: &str) -> io::Result<String> {
+    fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
+}
+
+#[test]
+fn e15_t03_c1_the_readme_starts_with_the_install_line_and_a_status_that_is_right() -> io::Result<()>
+{
+    let readme = own_file("README.md")?;
+    let line = readme.find(LINE).unwrap_or(usize::MAX);
+    let problem = readme.find("## The problem").unwrap_or(0);
+    assert!(
+        line < problem,
+        "the install line comes before the rest of the README"
+    );
+    assert!(readme.contains("## Install"), "{readme}");
+    // The text no longer says that releases and hotfixes are missing.
+    assert!(!readme.contains("Releases, hotfixes,"), "{readme}");
+    assert!(readme.contains("`update` and `migrate`"), "{readme}");
+    // The install script that the line names is in the repository.
+    assert!(own_file("install.sh")?.starts_with("#!/bin/sh"));
+    Ok(())
+}
+
+#[test]
+fn e15_t03_c2_the_page_has_the_same_line_a_copy_button_and_both_platforms() -> io::Result<()> {
+    let page = own_file("docs/site/index.html")?;
+    assert!(
+        page.contains(&format!("<code id=\"install-line\">{LINE}</code>")),
+        "{page}"
+    );
+    assert!(
+        page.contains("id=\"copy\"") && page.contains("clipboard"),
+        "{page}"
+    );
+    assert!(page.contains("macOS on Apple processors") && page.contains("Linux on x86-64"));
+    // One page with nothing from outside: the old design and its fonts are gone.
+    assert!(
+        !page.contains("fonts.googleapis.com") && !page.contains("src=\"http"),
+        "{page}"
+    );
+    assert_eq!(page.matches("<html").count(), 1);
+    Ok(())
+}
