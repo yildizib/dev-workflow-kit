@@ -53,6 +53,24 @@ impl Repository {
         self.fed(&args, message.as_bytes())
     }
 
+    /// The tree that a merge of `other` into `commit` would make, or `None` when the merge has a
+    /// conflict. Nothing is changed.
+    pub fn merged_tree(&self, commit: &str, other: &str) -> Result<Option<String>, GitError> {
+        let args = ["merge-tree", "--write-tree", commit, other];
+        let output = git(&self.root, &args)?;
+        match output.status.code() {
+            Some(0) => {
+                let text = String::from_utf8_lossy(&output.stdout);
+                Ok(text.lines().next().map(str::to_owned))
+            }
+            Some(1) => Ok(None),
+            _ => Err(GitError::Failed {
+                command: args.join(" "),
+                reason: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            }),
+        }
+    }
+
     /// Merges `branch` into the branch that is checked out, with a merge commit and without a
     /// hook. A merge that has a conflict is taken back, and nothing is changed.
     pub fn merge_in(&self, branch: &str, message: &str) -> Result<(), GitError> {

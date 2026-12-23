@@ -1,5 +1,6 @@
 //! `devflow release`: a release is checked, cut from `develop`, verified and shipped.
 
+mod finished;
 mod package;
 mod ship;
 mod verify;
@@ -21,6 +22,7 @@ use crate::formats::epic as epic_file;
 use crate::formats::plan::{self, Plan, Release};
 use crate::formats::terms::Status;
 
+pub use finished::finish as back;
 pub use package::package;
 pub use ship::ship;
 pub use verify::verify;

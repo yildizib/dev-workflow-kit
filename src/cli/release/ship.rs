@@ -103,7 +103,7 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
     if repository.remote_commit(&remote, MAIN)?.is_none() {
         return stop(&done, format!("{MAIN} is not on {remote}"));
     }
-    let existing = match github::pull_request(root, &branch) {
+    let existing = match github::pull_request_into(root, &branch, MAIN) {
         Ok(found) => found.filter(|found| found.state != github::State::Closed),
         Err(reason) => {
             return stop(

@@ -10,7 +10,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Product and plan](#product-and-plan): `product`, `brainstorm`, `plan`
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
-- [Release](#release): `release check`, `start`, `verify`, `package`, `ship`
+- [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -198,6 +198,13 @@ The developer ships the verified release, in a terminal of their own. An agent i
 - Needs the tracker `github`, a remote and a logged-in `gh`. It pushes the release branch, opens the pull request into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit and pushes the tag.
 - Builds the packages from the tag (`devflow release package`) when `package:` is described, then publishes the GitHub release with the notes and every package and checksum file.
 - A step that is done is not repeated: the same command goes on after a failure. The release branch stays until `devflow release finish`.
+
+### `devflow release finish`
+The shipped release comes back into `develop`, and its branch goes. Run it on the release branch, with everything committed.
+- Refuses until the release is shipped: the tag `v<version>` must stand on a commit that holds the branch.
+- Merges the release into `develop` in a frozen copy first (a conflict stops it, and nothing is changed) and runs the checks of a task (format, lint, unused imports, compile, build, tests, architecture) on that result. A failed check names itself and nothing is opened on GitHub.
+- Then pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and brings `develop` here.
+- Only after that merge it switches to `develop` and deletes the release branch here and on the remote. The tag stays. A release is called finished only then; after a failure the same command goes on, and what is done is not repeated.
 
 ## GitHub
 
