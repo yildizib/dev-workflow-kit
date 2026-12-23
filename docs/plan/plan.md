@@ -106,7 +106,7 @@ Out of scope: hotfix and release fix (E13), publishing pages
 Notes: Commands: `release check`, `start`, `verify`, `ship`, `finish` (product document 6.10). Tasks: T01 `check` and `start`; T02 the release notes from the closed epics; T03 `verify`, the full QA with the secret scan over the whole history; T04 the packages, built from the tag in a clean copy with their checksums, for macOS on Apple Silicon and Linux x64, described under `package:` in `.devflow/config.yml`; T05 `ship`; T06 `finish`. Decisions: devflow does not write the version into the files of the project, the project owns its version file; the version is the argument of `release start` and must be higher than the last tag.
 
 ### E13 fix
-status: in_progress | depends: E09
+status: completed | depends: E09
 Goal: A hotfix reaches `main`, and a failure of the full QA is fixed on the release branch, each by a fix epic.
 Out of scope: publishing pages
 Notes: Commands: `fix start`, `verify`, `ship`, `finish` (product document 6.11). A fix epic is the only epic that may be open beside another one.
