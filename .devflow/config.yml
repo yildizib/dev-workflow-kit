@@ -23,3 +23,10 @@ trackers: github
 not_applicable:
   screen: a command-line tool has no screens
   dependency_scan: there are no dependencies, and a test keeps it so
+
+# What a release ships: one file for each platform, built by scripts/build-package.sh.
+package:
+  name: devflow
+  files: devflow
+  macos_arm64: sh scripts/build-package.sh macos_arm64
+  linux_x64: sh scripts/build-package.sh linux_x64

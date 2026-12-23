@@ -190,7 +190,7 @@ The full QA on the release branch (the branch must be checked out, and everythin
 Builds the compiled files of a release from its tag `v<version>`, which `devflow release ship` sets.
 - Describes in `.devflow/config.yml`: `package:` with `name`, `files` (paths of the compiled files, separated by commas), and a build command for `macos_arm64` and `linux_x64`. `devflow setup check` reports a description with gaps, and refuses one it does not understand.
 - Each target is built in a fresh copy of the tagged code, so nothing that is not committed gets in. The build must leave every listed file.
-- Writes `<name>-<version>-<target>.tar.gz` with a `.sha256` file into `.git/devflow/release/<version>/`. The archive holds only the listed files, no source. Nothing is committed.
+- Writes `<name>-<version>-<target>.tar.gz` with a `.sha256` file into `.git/devflow/release/<version>/`. The archive holds only the listed files, no source. Nothing is committed. The files keep the paths they are listed with, so a project that wants its program at the root of the archive lists it by its plain name. devflow does so: `files: devflow`, put there by `scripts/build-package.sh <target>` (the Linux build runs in Docker).
 
 ### `devflow release ship`
 The developer ships the verified release, in a terminal of their own. An agent is refused: the command is always the developer's.

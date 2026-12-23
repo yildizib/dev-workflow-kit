@@ -13,7 +13,7 @@ that no test can prove E15-T01-C3 [manual]: ...
 -->
 
 ## T01 package-description
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#297 | branch: feature/E15-T01-package-description | pr: | depends: none
 Goal: The package of devflow itself is described, so a release builds it for both platforms.
 - [ ] E15-T01-C1: `.devflow/config.yml` has a `package:` with the name `devflow`, the file `target/release/devflow` and a build command for `macos_arm64` and `linux_x64`; `devflow setup check` reports it complete.
 - [ ] E15-T01-C2: `devflow release package` on a project with this description writes `devflow-<version>-<target>.tar.gz` and its `.sha256`, and the archive holds the single file `devflow` at its root.
