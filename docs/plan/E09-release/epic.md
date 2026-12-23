@@ -23,3 +23,4 @@ Out of scope: hotfix and release fix (E13), publishing pages
 ## Change log
 
 - 2026-12-22: T01: the must-have points are free text and cannot be matched to epics by a program; the developer approved on 2026-12-22 that release check lists the epics that are not completed and prints the must-have list
+- 2026-12-23: T08: The developer approved a new task T08: ship builds the packages before any outward step, so a failed build leaves no tag without a release.
