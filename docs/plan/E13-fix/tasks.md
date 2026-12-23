@@ -12,7 +12,7 @@ that no test can prove E13-T01-C3 [manual]: ...
     Documents: what the task changes in them, or none
 -->
 ## T01 fix-start-hotfix
-status: verified | issue: github#281 | branch: feature/E13-T01-fix-start-hotfix | pr: | depends: none
+status: completed | issue: github#281 | branch: feature/E13-T01-fix-start-hotfix | pr: #282 (5c07ae8) | depends: none
 Goal: A hotfix epic is open on its own branch, cut from `main`, beside the open epic.
 - [x] E13-T01-C1: `devflow fix start <topic>` takes the next free epic ID from the plan on `develop`, cuts `hotfix/E<ID>-<topic>` from `main`, writes `epic.md` and `tasks.md` frames, and adds the epic to `plan.md` on that branch in a release of its own, the next patch version after the last tag.
 - [x] E13-T01-C2: It works while another epic is open, which stays as it is, and refuses a second fix epic while one is open, a topic that is not a plain word, and a project without a tag or without `main`.
