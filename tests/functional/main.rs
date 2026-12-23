@@ -36,6 +36,7 @@ mod hooks;
 mod init;
 mod init_agents;
 mod init_existing;
+mod install;
 mod own_hooks;
 mod own_kit;
 mod plan;

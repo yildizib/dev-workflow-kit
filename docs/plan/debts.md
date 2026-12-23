@@ -21,3 +21,6 @@ Known shortcuts, the newest last.
 - 2026-12-23, E13-T01: Merging a hotfix back into develop can conflict in plan.md, because both sides edit it near the end; fix finish (T06) must handle plan.md
 - 2026-12-23, E13: fix ship and fix finish were only run against a stand-in gh, never against real GitHub; the first real hotfix or release will be the test
 - 2026-12-23, E13: The release notes of a release do not list release-fix epics
+- 2026-12-23, E15: install.sh and the packages were only run against a local release folder, never against a real GitHub release: the first real use is the release 0.2.0, whose linux_x64 package is built in Docker by scripts/build-package.sh
+- 2026-12-23, E15: The page of gh-pages (PR 303) is already published, but its install line has no package to fetch until release 0.2.0 is shipped
+- 2026-12-23, E15: install.sh resolves the latest version by the redirect of github.com/.../releases/latest and takes any later release, also one that is not for this platform; no signature of the packages, only their checksum
