@@ -46,7 +46,7 @@ Out of scope: sync, release, fix, init
 Documents: none
 
 ## T05 sync-release-fix-use-it
-status: verified | issue: github#355 | branch: feature/E22-T05-sync-release-fix-use-it | pr: | depends: T04
+status: completed | issue: github#355 | branch: feature/E22-T05-sync-release-fix-use-it | pr: #356 (76eaa41) | depends: T04
 Goal: The other commands reach the host only through the contract.
 - [x] E22-T05-C1: `sync`, `sync push`, `release ship`, `release finish`, `fix ship`, `fix finish`, `init` and the pre-tool-use hook call no `github::` function.
 - [x] E22-T05-C2: The reference `github#41` in a plan is read with the name of the adapter, and no plan file changes; the tests of these commands pass with the same expectations.
