@@ -5,21 +5,57 @@ use std::io;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
-use super::git::{GitError, Repository};
 use super::shell::OF_A_HOOK;
-use crate::core::connection::{self, Connection, Gh};
+use crate::core::connection::{Connection, Local, Offline, Reached};
+use crate::core::forge::{self, CodeHost, Effect, Forge, HostProgram};
+use crate::core::rights::Right;
 use crate::core::sync::{Issue, Pull};
-use crate::formats::config::{Config, Tracker};
 
-/// Whether the project is carried to GitHub, and whether GitHub answers now. Asks nothing of
-/// GitHub for a project that is local only.
-pub fn connection(repository: &Repository, config: &Config) -> Result<Connection, GitError> {
-    let has_tracker = config.trackers.contains(&Tracker::Github);
-    let has_remote = repository.remote()?.is_some();
-    Ok(match connection::local(has_tracker, has_remote) {
-        Some(local) => Connection::Local(local),
-        None => probe(&repository.root).into(),
-    })
+/// What the program `gh` answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Gh {
+    /// It cannot be started: it is not installed, or not in the path.
+    Missing,
+    NotLoggedIn,
+    /// It is there and logged in, but the repository did not answer; the text is what it said.
+    NotReached(String),
+    /// The name of the repository, such as `owner/name`.
+    Reached(String),
+}
+
+const SHOWN_NAME: &str = "GitHub";
+
+impl From<Gh> for Connection {
+    fn from(gh: Gh) -> Self {
+        let offline = |why: String| {
+            Self::Offline(Offline {
+                host: SHOWN_NAME.to_owned(),
+                why,
+            })
+        };
+        match gh {
+            Gh::Missing => offline(
+                "the program `gh` was not found. Install it (https://cli.github.com) and run \
+                 `devflow sync status` again."
+                    .to_owned(),
+            ),
+            Gh::NotLoggedIn => offline(
+                "`gh` is not logged in. Run `gh auth login`, then `devflow sync status`."
+                    .to_owned(),
+            ),
+            Gh::NotReached(said) => {
+                let said = said.lines().next().unwrap_or_default().trim();
+                offline(format!(
+                    "{SHOWN_NAME} did not answer ({said}). Check the connection and the remote, \
+                     then run `devflow sync status`."
+                ))
+            }
+            Gh::Reached(repository) => Self::Connected(Reached {
+                host: SHOWN_NAME.to_owned(),
+                repository,
+            }),
+        }
+    }
 }
 
 /// One question that tells all: the repository of the remote, which needs the program, the login
@@ -56,21 +92,7 @@ pub fn create_issue(dir: &Path, title: &str, body: &str) -> Result<u64, String> 
     )?)
 }
 
-/// What GitHub knows of the pull request of a branch.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PullRequest {
-    pub number: u64,
-    pub state: State,
-    /// The commit that the merge made on the target branch.
-    pub merge_commit: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum State {
-    Open,
-    Merged,
-    Closed,
-}
+pub use crate::core::forge::{PullRequest, State};
 
 /// The newest pull request that has `branch` as its head; `None` when it has none.
 pub fn pull_request(dir: &Path, branch: &str) -> Result<Option<PullRequest>, String> {
@@ -328,4 +350,267 @@ fn run(dir: &Path, args: &[&str]) -> io::Result<Output> {
         command.env_remove(name);
     }
     command.output()
+}
+
+/// GitHub as a host of the contract. The functions above stay what they were; this only gives
+/// them to the core under the names of the contract.
+pub struct GitHub;
+
+impl forge::Tracker for GitHub {
+    fn create_issue(&self, dir: &Path, title: &str, body: &str) -> Result<u64, String> {
+        create_issue(dir, title, body)
+    }
+
+    fn close_issue(&self, dir: &Path, number: u64, comment: &str) -> Result<(), String> {
+        close_issue(dir, number, comment)
+    }
+
+    fn close_issue_not_planned(
+        &self,
+        dir: &Path,
+        number: u64,
+        comment: &str,
+    ) -> Result<(), String> {
+        close_issue_not_planned(dir, number, comment)
+    }
+
+    fn issue_state(&self, dir: &Path, number: u64) -> Result<Issue, String> {
+        issue_state(dir, number)
+    }
+}
+
+impl CodeHost for GitHub {
+    fn find_pull_request(
+        &self,
+        dir: &Path,
+        branch: &str,
+        base: Option<&str>,
+    ) -> Result<Option<PullRequest>, String> {
+        pull_request_with(dir, branch, base)
+    }
+
+    fn create_pull_request(
+        &self,
+        dir: &Path,
+        base: &str,
+        head: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<u64, String> {
+        create_pull_request(dir, base, head, title, body)
+    }
+
+    fn squash_pull_request(
+        &self,
+        dir: &Path,
+        number: u64,
+        head_commit: &str,
+        subject: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        squash_pull_request(dir, number, head_commit, subject, body)
+    }
+
+    fn merge_pull_request(
+        &self,
+        dir: &Path,
+        number: u64,
+        head_commit: &str,
+        subject: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        merge_pull_request(dir, number, head_commit, subject, body)
+    }
+
+    fn pull_state(&self, dir: &Path, number: u64) -> Result<Pull, String> {
+        pull_state(dir, number)
+    }
+
+    fn pull_request_base(&self, dir: &Path, number: u64) -> Result<String, String> {
+        pull_request_base(dir, number)
+    }
+
+    fn create_release(
+        &self,
+        dir: &Path,
+        tag: &str,
+        title: &str,
+        notes_file: &Path,
+        assets: &[std::path::PathBuf],
+    ) -> Result<(), String> {
+        create_release(dir, tag, title, notes_file, assets)
+    }
+}
+
+impl Forge for GitHub {
+    fn name(&self) -> &'static str {
+        "github"
+    }
+
+    fn shown_name(&self) -> &'static str {
+        SHOWN_NAME
+    }
+
+    fn connection(&self, dir: &Path, has_remote: bool) -> Connection {
+        match has_remote {
+            false => Connection::Local(Local::NoRemote),
+            true => probe(dir).into(),
+        }
+    }
+
+    fn host_program(&self) -> Option<&dyn HostProgram> {
+        Some(self)
+    }
+
+    fn newest_devflow_release(&self) -> Option<String> {
+        Some(format!("{DEVFLOW_REPOSITORY}/releases/latest"))
+    }
+
+    fn devflow_release_files(&self, version: &str) -> Option<String> {
+        Some(format!("{DEVFLOW_REPOSITORY}/releases/download/v{version}"))
+    }
+}
+
+/// Where the releases of devflow itself are.
+const DEVFLOW_REPOSITORY: &str = "https://github.com/yildizib/dev-workflow-kit";
+
+/// The program `gh`: which of its commands only read, which write, which merge into a permanent
+/// branch, and which can write anything.
+impl HostProgram for GitHub {
+    fn program(&self) -> &'static str {
+        "gh"
+    }
+
+    fn effect(&self, group: &str, action: Option<&str>) -> Effect {
+        let writes = |right| Effect::Writes {
+            right,
+            proof: false,
+        };
+        match (group, action) {
+            ("issue", Some("create")) => writes(Right::IssueOpen),
+            (
+                "issue",
+                Some(
+                    "edit" | "comment" | "reopen" | "transfer" | "pin" | "unpin" | "lock"
+                    | "unlock",
+                ),
+            ) => writes(Right::IssueUpdate),
+            ("issue", Some("close")) => writes(Right::IssueClose),
+            ("pr", Some("create")) => Effect::Writes {
+                right: Right::PullRequestOpen,
+                proof: true,
+            },
+            ("pr", Some("edit" | "comment" | "ready" | "review" | "reopen" | "update-branch")) => {
+                writes(Right::PullRequestUpdate)
+            }
+            ("pr", Some("close")) => writes(Right::PullRequestClose),
+            ("pr", Some("merge")) => Effect::Merges {
+                right: Right::PullRequestMerge,
+                permanent: &["main", "gh-pages"],
+                said: "merging into `main` and `gh-pages`",
+            },
+            ("issue", Some("view" | "list" | "status"))
+            | ("pr", Some("view" | "list" | "status" | "diff" | "checks"))
+            | ("release", Some("view" | "list" | "download"))
+            | ("repo", Some("view" | "list" | "clone"))
+            | ("auth", Some("status"))
+            | ("run", Some("view" | "list" | "watch")) => Effect::Reads,
+            ("release", _) => Effect::Developer("releases"),
+            ("api", _) => Effect::Anything("a call of the API can write anything"),
+            _ => Effect::Unknown,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn e06_t01_c1_the_state_is_one_of_three_and_each_names_the_next_step() {
+        let states = [
+            Connection::Local(Local::NoTracker(
+                "`trackers: github` to connect GitHub".to_owned(),
+            )),
+            Connection::Local(Local::NoRemote),
+            Gh::Missing.into(),
+            Gh::NotLoggedIn.into(),
+            Gh::NotReached("no route\nmore".to_owned()).into(),
+        ];
+        let next = [
+            "trackers: github",
+            "git remote add",
+            "Install it",
+            "gh auth login",
+            "Check",
+        ];
+        for (state, step) in states.iter().zip(next) {
+            let text = state.to_string();
+            assert!(text.contains(step), "{text}");
+            assert!(!state.is_connected(), "{text}");
+        }
+        assert!(states[4].to_string().contains("(no route)"));
+        let connected: Connection = Gh::Reached("me/shop".to_owned()).into();
+        assert!(connected.is_connected());
+        assert_eq!(connected.to_string(), "connected: GitHub, me/shop.");
+    }
+
+    #[test]
+    fn e22_t02_c1_github_is_found_by_its_name_and_asks_nothing_of_gh_without_a_remote() {
+        let forge = super::super::forges::find("github").unwrap();
+        assert_eq!((forge.name(), forge.shown_name()), ("github", "GitHub"));
+        // No remote: the answer is known, and the program `gh` is not started.
+        let connection = forge.connection(Path::new("/nonexistent"), false);
+        assert_eq!(connection, Connection::Local(Local::NoRemote));
+    }
+
+    #[test]
+    fn e22_t02_c2_the_words_of_gh_are_worded_by_the_adapter() {
+        let missing = Connection::from(Gh::Missing).to_string();
+        assert_eq!(
+            missing,
+            "offline: the program `gh` was not found. Install it (https://cli.github.com) and \
+             run `devflow sync status` again. The work goes on here; what needs GitHub is \
+             recorded as pending."
+        );
+        let logged_out = Connection::from(Gh::NotLoggedIn).to_string();
+        assert_eq!(
+            logged_out,
+            "offline: `gh` is not logged in. Run `gh auth login`, then `devflow sync status`. \
+             The work goes on here; what needs GitHub is recorded as pending."
+        );
+    }
+
+    #[test]
+    fn e22_t06_c1_the_adapter_names_its_program_and_says_what_each_command_does() {
+        let host = GitHub;
+        assert_eq!(host.program(), "gh");
+        let writes = |right| Effect::Writes {
+            right,
+            proof: false,
+        };
+        assert_eq!(host.effect("issue", Some("view")), Effect::Reads);
+        assert_eq!(host.effect("pr", Some("diff")), Effect::Reads);
+        assert_eq!(
+            host.effect("issue", Some("create")),
+            writes(Right::IssueOpen)
+        );
+        assert_eq!(
+            host.effect("pr", Some("create")),
+            Effect::Writes {
+                right: Right::PullRequestOpen,
+                proof: true
+            }
+        );
+        assert!(matches!(
+            host.effect("pr", Some("merge")),
+            Effect::Merges { permanent, .. } if permanent == ["main", "gh-pages"]
+        ));
+        assert_eq!(
+            host.effect("release", Some("create")),
+            Effect::Developer("releases")
+        );
+        assert!(matches!(host.effect("api", None), Effect::Anything(_)));
+        assert_eq!(host.effect("gist", Some("create")), Effect::Unknown);
+    }
 }

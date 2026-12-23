@@ -1,15 +1,15 @@
-//! `devflow sync push`: carries to GitHub what waited for it, and writes the numbers back.
+//! `devflow sync push`: carries to the host what waited for it, and writes the numbers back.
 
 use std::path::Path;
 
 use super::ahead;
 use crate::adapters::git::{GitError, Repository};
-use crate::adapters::{agent, github, project_files};
+use crate::adapters::{agent, forges, project_files};
 use crate::cli::documents::{Answer, DocumentError};
 use crate::cli::task::OnEpic;
+use crate::core::forge::{self, Forge};
 use crate::core::message;
-use crate::core::sync::{Issue, issue_number, pending};
-use crate::formats::config::Tracker;
+use crate::core::sync::{Issue, pending};
 use crate::formats::epic as epic_file;
 use crate::formats::status_line::with_value;
 use crate::formats::tasks::{self, Task};
@@ -19,7 +19,7 @@ use crate::formats::terms::Status;
 struct Work {
     epic: String,
     tasks: String,
-    /// What was done on GitHub, for the message.
+    /// What was done on the host, for the message.
     done: Vec<String>,
 }
 
@@ -27,8 +27,8 @@ pub fn push(dir: &Path, tag: Option<&str>) -> Answer {
     let repository = Repository::find(dir)?;
     let root = &repository.root;
     let config = project_files::config(root)?.unwrap_or_default();
-    let connection = github::connection(&repository, &config)?;
-    if !config.trackers.contains(&Tracker::Github) || !connection.is_connected() {
+    let (forge, connection) = forges::connect(&repository, &config)?;
+    if !connection.is_connected() {
         return Ok(Err(format!("nothing was carried: {connection}")));
     }
     let Some(branch) = OnEpic::open(&repository)? else {
@@ -88,7 +88,7 @@ pub fn push(dir: &Path, tag: Option<&str>) -> Answer {
         done: Vec::new(),
     };
     let mut work = work;
-    let failure = carry(&repository, &on, &remote, &wanted, &mut work)?;
+    let failure = carry(forge, &repository, &on, &remote, &wanted, &mut work)?;
 
     let changed = work.epic != project_files::text(root, &epic_file_name)?.unwrap_or_default()
         || work.tasks != project_files::text(root, &on.file)?.unwrap_or_default();
@@ -98,7 +98,11 @@ pub fn push(dir: &Path, tag: Option<&str>) -> Answer {
     }
     let mut is_committed = false;
     if !repository.uncommitted()?.is_empty() {
-        let mut message = format!("{}: Record what GitHub numbered", on.epic.id);
+        let mut message = format!(
+            "{}: Record what {} numbered",
+            on.epic.id,
+            forges::pending_host(forge)
+        );
         if let Some(tag) = tag {
             message += &format!("\n\n{tag}");
         }
@@ -194,6 +198,7 @@ fn moved(
 /// Opens the issues, pushes the branches and closes what is done. Gives the reason of the first
 /// step that fails; the steps after it are left.
 fn carry(
+    forge: &dyn Forge,
     repository: &Repository,
     on: &OnEpic,
     remote: &str,
@@ -201,13 +206,15 @@ fn carry(
     work: &mut Work,
 ) -> Result<Option<String>, DocumentError> {
     let root = &repository.root;
+    let host = forge.name();
+    let number_of = |value: &str| forge::issue_number(host, value);
     let epic_issue = epic_file::issue_value(&work.epic).to_owned();
     let tasks_now = read(on, &work.tasks)?;
     let found = pending(&epic_issue, &tasks_now, &[]);
-    // A completed task with an issue number can have an issue that is still open on GitHub.
+    // A completed task with an issue number can have an issue that is still open on the host.
     let has_done_issue = tasks_now
         .iter()
-        .any(|task| task.status == Status::Completed && issue_number(&task.issue).is_some());
+        .any(|task| task.status == Status::Completed && number_of(&task.issue).is_some());
     if found.is_empty() && wanted.is_empty() && !has_done_issue {
         return Ok(None);
     }
@@ -220,11 +227,12 @@ fn carry(
             on.epic.scope,
             epic_file::criteria(&work.epic).join("\n")
         );
-        match github::create_issue(root, &title, &body) {
+        match forge.create_issue(root, &title, &body) {
             Ok(number) => {
-                work.epic = epic_file::with_issue(&work.epic, &format!("github#{number}"));
+                let reference = forge::reference(host, number);
+                work.epic = epic_file::with_issue(&work.epic, &reference);
                 work.done
-                    .push(format!("the issue of the epic is opened: github#{number}"));
+                    .push(format!("the issue of the epic is opened: {reference}"));
             }
             Err(reason) => {
                 return Ok(Some(format!(
@@ -233,21 +241,19 @@ fn carry(
             }
         }
     }
-    let epic_number = issue_number(epic_file::issue_value(&work.epic));
+    let epic_number = number_of(epic_file::issue_value(&work.epic));
     for task in &tasks_now {
         if task.issue != "pending" {
             continue;
         }
         let title = format!("{}-{} {}", on.epic.id, task.id, task.name);
-        match github::create_issue(root, &title, &issue_body(on, epic_number, task)) {
+        match forge.create_issue(root, &title, &issue_body(on, epic_number, task)) {
             Ok(number) => {
-                let value = format!("github#{number}");
+                let value = forge::reference(host, number);
                 let text = with_value(&work.tasks, task.line + 1, "issue", &value);
                 work.tasks = text.unwrap_or_else(|| work.tasks.clone());
-                work.done.push(format!(
-                    "task {}: the issue is opened: github#{number}",
-                    task.id
-                ));
+                work.done
+                    .push(format!("task {}: the issue is opened: {value}", task.id));
             }
             Err(reason) => {
                 let what = format!(
@@ -267,36 +273,36 @@ fn carry(
     }
 
     // A task that the plan says is completed is done, whatever way it was merged: its issue closes
-    // when GitHub still has it open. A merge that waited needs no pull request any more.
+    // when the host still has it open. A merge that waited needs no pull request any more.
     for task in read(on, &work.tasks)? {
         if task.status != Status::Completed {
             continue;
         }
-        let Some(number) = issue_number(&task.issue) else {
+        let Some(number) = number_of(&task.issue) else {
             continue;
         };
-        match github::issue_state(root, number) {
+        match forge.issue_state(root, number) {
             Ok(Issue::Closed) => {}
             Ok(Issue::Open) => {
                 let comment = match done_commit(&task.pr) {
                     Some(commit) => format!("Done: merged into {} ({commit}).", on.branch),
                     None => format!("Done: merged into {}.", on.branch),
                 };
-                if let Err(reason) = github::close_issue(root, number, &comment) {
+                let reference = forge::reference(host, number);
+                if let Err(reason) = forge.close_issue(root, number, &comment) {
                     let what = format!(
-                        "the issue github#{number} of task {} could not be closed ({reason})",
+                        "the issue {reference} of task {} could not be closed ({reason})",
                         task.id
                     );
                     return Ok(Some(what));
                 }
-                work.done.push(format!(
-                    "task {}: the issue github#{number} is closed",
-                    task.id
-                ));
+                work.done
+                    .push(format!("task {}: the issue {reference} is closed", task.id));
             }
             Err(reason) => {
                 let what = format!(
-                    "the issue github#{number} of task {} could not be read ({reason})",
+                    "the issue {} of task {} could not be read ({reason})",
+                    forge::reference(host, number),
                     task.id
                 );
                 return Ok(Some(what));

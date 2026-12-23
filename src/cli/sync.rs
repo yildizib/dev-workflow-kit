@@ -7,21 +7,22 @@ use std::path::Path;
 use super::documents::{Answer, DocumentError};
 use super::task::OnEpic;
 use crate::adapters::git::Repository;
-use crate::adapters::{github, project_files};
+use crate::adapters::{forges, project_files};
 use crate::core::connection::Connection;
+use crate::core::forge::{self, Forge, State};
 use crate::core::sync::{self, Difference, Pull, Seen};
-use crate::formats::config::Tracker;
 use crate::formats::epic as epic_file;
 use crate::formats::terms::Status;
 
-/// Says whether GitHub is connected, what waits for it, and where the plan and GitHub differ.
+/// Says whether the host is connected, what waits for it, and where the plan and the host differ.
 /// It changes nothing, here or there: a difference is shown and never taken over.
 pub fn status(dir: &Path) -> Answer {
     let repository = Repository::find(dir)?;
     let config = project_files::config(&repository.root)?.unwrap_or_default();
-    let connection = github::connection(&repository, &config)?;
+    let (forge, connection) = forges::connect(&repository, &config)?;
+    let host = forges::pending_host(forge);
     let mut text = format!("{connection}\n");
-    if !config.trackers.contains(&Tracker::Github) {
+    if config.trackers.is_empty() {
         text += "\nNothing is carried to a tracker, so nothing waits.\n";
         return Ok(Ok(text));
     }
@@ -49,14 +50,21 @@ pub fn status(dir: &Path) -> Answer {
     }
 
     if !matches!(connection, Connection::Connected(_)) {
-        text += "\nThe plan cannot be compared with GitHub while it is not connected.\n";
+        text += &format!("\nThe plan cannot be compared with {host} while it is not connected.\n");
         return Ok(Ok(text));
     }
-    let (seen, failed) = look(&repository, &on, epic_issue);
-    let found = sync::differences(on.epic.id, on.epic.status, epic_issue, &on.tasks, &seen);
-    text += &differences(&found);
+    let (seen, failed) = look(forge, &repository, &on, epic_issue);
+    let found = sync::differences(
+        (forge.name(), host),
+        on.epic.id,
+        on.epic.status,
+        epic_issue,
+        &on.tasks,
+        &seen,
+    );
+    text += &differences(&found, host);
     if !failed.is_empty() {
-        text += "\nNot looked up on GitHub:\n";
+        text += &format!("\nNot looked up on {host}:\n");
         for reason in failed {
             text += &format!("  {reason}\n");
         }
@@ -64,9 +72,9 @@ pub fn status(dir: &Path) -> Answer {
     Ok(Ok(text))
 }
 
-fn differences(found: &[Difference]) -> String {
+fn differences(found: &[Difference], host: &str) -> String {
     if found.is_empty() {
-        return "\nThe plan and GitHub agree.\n".to_owned();
+        return format!("\nThe plan and {host} agree.\n");
     }
     let mut text =
         "\nDifferences: shown here, never taken over. The plan files are the source.\n".to_owned();
@@ -78,13 +86,13 @@ fn differences(found: &[Difference]) -> String {
 
 pub use push::push;
 
-/// What waits for GitHub in the open epic; nothing for a project that names no tracker.
+/// What waits for the host in the open epic; nothing for a project that names no tracker.
 pub(super) fn pending_of(
     repository: &Repository,
     on: &OnEpic,
 ) -> Result<Vec<sync::Pending>, DocumentError> {
     let config = project_files::config(&repository.root)?.unwrap_or_default();
-    if !config.trackers.contains(&Tracker::Github) {
+    if config.trackers.is_empty() {
         return Ok(Vec::new());
     }
     let file = format!("{}/epic.md", project_files::epic_folder(&on.epic));
@@ -127,41 +135,54 @@ pub(super) fn ahead(
     Ok(found)
 }
 
-/// What GitHub says about the issues and the pull requests that the plan names, and the pull
+/// What the host says about the issues and the pull requests that the plan names, and the pull
 /// requests of the tasks that are still open. What could not be asked is told apart.
-fn look(repository: &Repository, on: &OnEpic, epic_issue: &str) -> (Seen, Vec<String>) {
+fn look(
+    forge: &dyn Forge,
+    repository: &Repository,
+    on: &OnEpic,
+    epic_issue: &str,
+) -> (Seen, Vec<String>) {
+    let host = forge.name();
+    let number_of = |value: &str| forge::issue_number(host, value);
     let root = &repository.root;
     let mut seen = Seen::default();
     let mut failed = Vec::new();
-    if let Some(number) = sync::issue_number(epic_issue) {
-        match github::issue_state(root, number) {
+    if let Some(number) = number_of(epic_issue) {
+        match forge.issue_state(root, number) {
             Ok(state) => seen.epic_issue = Some(state),
-            Err(reason) => failed.push(format!("issue github#{number}: {reason}")),
+            Err(reason) => failed.push(format!(
+                "issue {}: {reason}",
+                forge::reference(host, number)
+            )),
         }
     }
     for task in &on.tasks {
-        if let Some(number) = sync::issue_number(&task.issue) {
-            match github::issue_state(root, number) {
+        if let Some(number) = number_of(&task.issue) {
+            match forge.issue_state(root, number) {
                 Ok(state) => {
                     seen.issues.insert(task.id, state);
                 }
-                Err(reason) => failed.push(format!("issue github#{number}: {reason}")),
+                Err(reason) => failed.push(format!(
+                    "issue {}: {reason}",
+                    forge::reference(host, number)
+                )),
             }
         }
         if let Some(number) = sync::pull_number(&task.pr) {
-            match github::pull_state(root, number) {
+            match forge.pull_state(root, number) {
                 Ok(state) => {
                     seen.pulls.insert(task.id, (number, state));
                 }
                 Err(reason) => failed.push(format!("pull request #{number}: {reason}")),
             }
         } else if task.status != Status::Completed && !task.branch.is_empty() {
-            match github::pull_request(root, &task.branch) {
+            match forge.find_pull_request(root, &task.branch, None) {
                 Ok(Some(found)) => {
                     let state = match found.state {
-                        github::State::Open => Pull::Open,
-                        github::State::Merged => Pull::Merged,
-                        github::State::Closed => Pull::Closed,
+                        State::Open => Pull::Open,
+                        State::Merged => Pull::Merged,
+                        State::Closed => Pull::Closed,
                     };
                     seen.pulls.insert(task.id, (found.number, state));
                 }
