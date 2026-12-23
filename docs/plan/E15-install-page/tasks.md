@@ -1,0 +1,39 @@
+# E15 install-page: tasks
+
+<!-- One part like this for each task. A task takes about a day at most. A criterion that only a
+functional or screen test of the whole epic can prove is written E15-T01-C2 [epic]: ..., and one
+that no test can prove E15-T01-C3 [manual]: ...
+
+    ## T01 name
+    status: planned | issue: | branch: | pr: | depends: none
+    Goal: what is there when the task is done
+    - [ ] E15-T01-C1: what is true then
+    Out of scope: what is left out
+    Documents: what the task changes in them, or none
+-->
+
+## T01 package-description
+status: planned | issue: | branch: | pr: | depends: none
+Goal: The package of devflow itself is described, so a release builds it for both platforms.
+- [ ] E15-T01-C1: `.devflow/config.yml` has a `package:` with the name `devflow`, the file `target/release/devflow` and a build command for `macos_arm64` and `linux_x64`; `devflow setup check` reports it complete.
+- [ ] E15-T01-C2: `devflow release package` on a project with this description writes `devflow-<version>-<target>.tar.gz` and its `.sha256`, and the archive holds the single file `devflow` at its root.
+Out of scope: the install script (T02), signing the packages
+Documents: docs/commands.md (`release package`: the name and the layout of the archive)
+
+## T02 install-script
+status: planned | issue: | branch: | pr: | depends: T01
+Goal: `install.sh` installs devflow from the packages of a release, or stops without changing anything.
+- [ ] E15-T02-C1: On macOS arm64 and Linux x64 the script takes the package of the platform and its `.sha256` from the release, checks them, unpacks `devflow` into `~/.devflow/bin`, links it into `~/.local/bin`, and says so; running it again replaces the program and does not fail.
+- [ ] E15-T02-C2: A package whose checksum does not match, a missing package, and a platform that is not supported (another system or another processor) each stop the script with a message that names the cause, and leave `~/.devflow` and `~/.local/bin` as they were.
+- [ ] E15-T02-C3: When `~/.local/bin` is not on the `PATH` the script says what to add and changes no file of the shell; on macOS it removes the quarantine mark from the program when there is one.
+Out of scope: `update` (E10), Windows, a package manager
+Documents: docs/commands.md (a part `install`)
+
+## T03 install-line-and-page
+status: planned | issue: | branch: | pr: | depends: T02
+Goal: The one line stands where a new person looks first.
+- [ ] E15-T03-C1: The first lines of `README.md` hold the `curl -fsSL ... | sh` line for `install.sh` on `main`, and the status note and the text about releases are right for 0.2.0.
+- [ ] E15-T03-C2: The page for `gh-pages` (one `index.html`, the old design removed) shows the same line with a copy button and the two supported platforms; a test checks that the line is the same as in the README.
+- [ ] E15-T03-C3 [manual]: The developer has seen the page and agrees that it goes onto `gh-pages`; nothing on `gh-pages` was changed before.
+Out of scope: a domain name, analytics, a documentation site
+Documents: README.md

@@ -112,7 +112,7 @@ Out of scope: publishing pages
 Notes: Commands: `fix start`, `verify`, `ship`, `finish` (product document 6.11). A fix epic is the only epic that may be open beside another one.
 
 ### E15 install-page
-status: planned | depends: E09
+status: in_progress | depends: E09
 Goal: Someone who installs devflow for the first time pastes one line into the terminal, and devflow is installed, also on a Mac where Gatekeeper blocks a program from a browser.
 Out of scope: `update` of an installed devflow (E10)
 Notes: One `curl ... | sh` line for macOS and Linux that picks the package of the platform, checks it against SHA256SUMS, and installs it into `~/.devflow`; it stops with a clear message on a platform that is not supported. The same line stands at the very top of `README.md` and on the page of `gh-pages`, whose current design is removed. The names of the packages and the place of the install are the ones of E09 and are taken over by E10. `gh-pages` is never changed without asking the developer.
