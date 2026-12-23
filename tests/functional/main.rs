@@ -34,6 +34,7 @@ mod hook_push_proof;
 mod hook_secrets;
 mod hook_tool;
 mod hooks;
+mod host_steps;
 mod init;
 mod init_agents;
 mod init_existing;

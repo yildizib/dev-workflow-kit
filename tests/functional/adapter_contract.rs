@@ -131,6 +131,7 @@ fn decide(
         pull_request_base: None,
         proof: &proven,
         protected,
+        hosts: &[],
     };
     let Some(request) = event.request else {
         return Ok(None);

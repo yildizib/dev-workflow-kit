@@ -7,7 +7,8 @@ use std::process::{Command, Output, Stdio};
 
 use super::shell::OF_A_HOOK;
 use crate::core::connection::{Connection, Local, Offline, Reached};
-use crate::core::forge::{self, CodeHost, Forge};
+use crate::core::forge::{self, CodeHost, Effect, Forge, HostProgram};
+use crate::core::rights::Right;
 use crate::core::sync::{Issue, Pull};
 
 /// What the program `gh` answered.
@@ -456,6 +457,58 @@ impl Forge for GitHub {
             true => probe(dir).into(),
         }
     }
+
+    fn host_program(&self) -> Option<&dyn HostProgram> {
+        Some(self)
+    }
+}
+
+/// The program `gh`: which of its commands only read, which write, which merge into a permanent
+/// branch, and which can write anything.
+impl HostProgram for GitHub {
+    fn program(&self) -> &'static str {
+        "gh"
+    }
+
+    fn effect(&self, group: &str, action: Option<&str>) -> Effect {
+        let writes = |right| Effect::Writes {
+            right,
+            proof: false,
+        };
+        match (group, action) {
+            ("issue", Some("create")) => writes(Right::IssueOpen),
+            (
+                "issue",
+                Some(
+                    "edit" | "comment" | "reopen" | "transfer" | "pin" | "unpin" | "lock"
+                    | "unlock",
+                ),
+            ) => writes(Right::IssueUpdate),
+            ("issue", Some("close")) => writes(Right::IssueClose),
+            ("pr", Some("create")) => Effect::Writes {
+                right: Right::PullRequestOpen,
+                proof: true,
+            },
+            ("pr", Some("edit" | "comment" | "ready" | "review" | "reopen" | "update-branch")) => {
+                writes(Right::PullRequestUpdate)
+            }
+            ("pr", Some("close")) => writes(Right::PullRequestClose),
+            ("pr", Some("merge")) => Effect::Merges {
+                right: Right::PullRequestMerge,
+                permanent: &["main", "gh-pages"],
+                said: "merging into `main` and `gh-pages`",
+            },
+            ("issue", Some("view" | "list" | "status"))
+            | ("pr", Some("view" | "list" | "status" | "diff" | "checks"))
+            | ("release", Some("view" | "list" | "download"))
+            | ("repo", Some("view" | "list" | "clone"))
+            | ("auth", Some("status"))
+            | ("run", Some("view" | "list" | "watch")) => Effect::Reads,
+            ("release", _) => Effect::Developer("releases"),
+            ("api", _) => Effect::Anything("a call of the API can write anything"),
+            _ => Effect::Unknown,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -515,5 +568,38 @@ mod tests {
             "offline: `gh` is not logged in. Run `gh auth login`, then `devflow sync status`. \
              The work goes on here; what needs GitHub is recorded as pending."
         );
+    }
+
+    #[test]
+    fn e22_t06_c1_the_adapter_names_its_program_and_says_what_each_command_does() {
+        let host = GitHub;
+        assert_eq!(host.program(), "gh");
+        let writes = |right| Effect::Writes {
+            right,
+            proof: false,
+        };
+        assert_eq!(host.effect("issue", Some("view")), Effect::Reads);
+        assert_eq!(host.effect("pr", Some("diff")), Effect::Reads);
+        assert_eq!(
+            host.effect("issue", Some("create")),
+            writes(Right::IssueOpen)
+        );
+        assert_eq!(
+            host.effect("pr", Some("create")),
+            Effect::Writes {
+                right: Right::PullRequestOpen,
+                proof: true
+            }
+        );
+        assert!(matches!(
+            host.effect("pr", Some("merge")),
+            Effect::Merges { permanent, .. } if permanent == ["main", "gh-pages"]
+        ));
+        assert_eq!(
+            host.effect("release", Some("create")),
+            Effect::Developer("releases")
+        );
+        assert!(matches!(host.effect("api", None), Effect::Anything(_)));
+        assert_eq!(host.effect("gist", Some("create")), Effect::Unknown);
     }
 }

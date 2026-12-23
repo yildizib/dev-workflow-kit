@@ -140,12 +140,14 @@ fn for_command(repository: &Repository, shell: &Shell<'_>, protected: &[Protecte
     };
     let proof = || proof_of(repository);
     let base = base_of_merge(repository, shell.command);
+    let hosts = forges::programs();
     let context = Context {
         rights: &rights,
         branch: repository.branch.as_deref(),
         pull_request_base: base.as_deref(),
         proof: &proof,
         protected,
+        hosts: &hosts,
     };
     steps::decide(shell, &context)
 }

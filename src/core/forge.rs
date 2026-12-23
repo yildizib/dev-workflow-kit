@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use super::connection::Connection;
+use super::rights::Right;
 use super::sync::{Issue, Pull};
 
 /// What a host knows of the pull request of a branch.
@@ -129,6 +130,41 @@ pub trait CodeHost {
     ) -> Result<(), String>;
 }
 
+/// What one command of the program of a host does, for the rules of the steps of an agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// It only reads: no right, no proof.
+    Reads,
+    /// It writes on the host and needs this right. `proof` says whether the proof of the task
+    /// comes first.
+    Writes { right: Right, proof: bool },
+    /// It merges a pull request: it needs the right and the proof, and it is the developer's when
+    /// the pull request goes into one of `permanent` or into a branch that is not known. `said`
+    /// is what the developer is told about it.
+    Merges {
+        right: Right,
+        permanent: &'static [&'static str],
+        said: &'static str,
+    },
+    /// Only the developer does it.
+    Developer(&'static str),
+    /// It can write anything, so nothing can be said about it. The text says why.
+    Anything(&'static str),
+    /// The command has no kind of step yet.
+    Unknown,
+}
+
+/// The program of a host that an agent runs, and what its commands do. The rules of the steps ask
+/// it, so they name no program of a host.
+pub trait HostProgram {
+    /// The name of the program, as it is typed.
+    fn program(&self) -> &'static str;
+
+    /// What the command `<program> <group> <action>` does. `action` is the first word after the
+    /// group that is no option.
+    fn effect(&self, group: &str, action: Option<&str>) -> Effect;
+}
+
 /// A host of a project: its tracker, its code host, and whether it can be reached now.
 pub trait Forge: Tracker + CodeHost {
     /// The name that `trackers:` in `.devflow/config.yml` and a reference in a plan give it.
@@ -140,6 +176,11 @@ pub trait Forge: Tracker + CodeHost {
     /// Whether the host can be reached now. `has_remote` tells whether the project has a remote.
     /// Nothing is asked of the host when the answer is already known.
     fn connection(&self, dir: &Path, has_remote: bool) -> Connection;
+
+    /// The program that an agent runs to reach the host, when it has one.
+    fn host_program(&self) -> Option<&dyn HostProgram> {
+        None
+    }
 }
 
 #[cfg(test)]
