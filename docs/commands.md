@@ -11,6 +11,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
+- [Install](#install): `install.sh`
 - [Fix](#fix): `fix start`, `fix start --release`, `fix verify`, `fix ship`, `fix finish`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
@@ -207,6 +208,15 @@ The shipped release comes back into `develop`, and its branch goes. Run it on th
 - Merges the release into `develop` in a frozen copy first (a conflict stops it, and nothing is changed) and runs the checks of a task (format, lint, unused imports, compile, build, tests, architecture) on that result. A failed check names itself and nothing is opened on GitHub.
 - Then pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and brings `develop` here.
 - Only after that merge it switches to `develop` and deletes the release branch here and on the remote. The tag stays. A release is called finished only then; after a failure the same command goes on, and what is done is not repeated.
+
+## Install
+
+The first install of devflow is one line, `curl -fsSL <address>/install.sh | sh`. The script `install.sh` is POSIX `sh` and needs `curl` and `tar`.
+
+- Takes the package `devflow-<version>-<target>.tar.gz` of this platform from the latest GitHub release (`macos_arm64` for macOS on Apple processors, `linux_x64` for Linux on x86-64) and its `.sha256`, and checks the package against it. Any other system or processor stops it with a message that names them.
+- Only after the check it puts `devflow` into `~/.devflow/bin` and a link to it into `~/.local/bin`. Every failure comes before that, so a failed install changes nothing. It refuses to take the place of a file in `~/.local/bin` that is not a link. Running it again replaces the program.
+- Says when `~/.local/bin` is not on the `PATH`, and what to add. It never edits a file of the shell. On macOS it removes the quarantine mark of the program when there is one, so Gatekeeper does not block it.
+- `DEVFLOW_HOME` changes the place of the program, `DEVFLOW_VERSION` the version, and `DEVFLOW_RELEASE_URL` the folder that holds the package files; the tests install from a local folder with them.
 
 ## Fix
 
