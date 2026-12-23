@@ -64,6 +64,13 @@ pub fn programs() -> Vec<&'static dyn HostProgram> {
         .collect()
 }
 
+/// The host that holds the releases of devflow itself, which `devflow update` fetches.
+pub fn devflow_releases() -> Option<&'static dyn Forge> {
+    all_adapters()
+        .into_iter()
+        .find(|forge| forge.newest_devflow_release().is_some())
+}
+
 /// What the developer adds to name a host, in the words of the registry: `trackers: github` to
 /// connect GitHub. Several hosts are joined with `or`.
 pub fn how_to_connect() -> String {

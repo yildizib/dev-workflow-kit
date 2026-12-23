@@ -42,7 +42,7 @@ pub const OPERATIONS: [&str; 12] = [
     "create_release",
 ];
 
-/// How a plan names an issue of a host: `github#41` for the host `github`.
+/// How a plan names an issue of a host: the name of the host, `#` and the number.
 pub fn reference(host: &str, number: u64) -> String {
     format!("{host}#{number}")
 }
@@ -179,6 +179,17 @@ pub trait Forge: Tracker + CodeHost {
 
     /// The program that an agent runs to reach the host, when it has one.
     fn host_program(&self) -> Option<&dyn HostProgram> {
+        None
+    }
+
+    /// The address that leads to the newest release of devflow itself, when this host holds the
+    /// releases of devflow.
+    fn newest_devflow_release(&self) -> Option<String> {
+        None
+    }
+
+    /// The address of the folder with the files of release `version` of devflow itself.
+    fn devflow_release_files(&self, _version: &str) -> Option<String> {
         None
     }
 }

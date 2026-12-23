@@ -1,8 +1,5 @@
 //! What `devflow update` decides without touching anything: which package, which version.
 
-/// Where the releases of devflow are.
-pub const REPOSITORY: &str = "https://github.com/yildizib/dev-workflow-kit";
-
 /// The name that the packages give to a platform, or `None` for a platform without a package.
 pub fn target(system: &str, machine: &str) -> Option<&'static str> {
     match (system, machine) {
