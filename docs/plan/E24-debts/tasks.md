@@ -13,10 +13,10 @@ that no test can prove E24-T01-C3 [manual]: ...
 -->
 
 ## T01 commit-variable
-status: in_progress | issue: github#332 | branch: feature/E24-T01-commit-variable | pr: | depends: none
+status: verified | issue: github#332 | branch: feature/E24-T01-commit-variable | pr: | depends: none
 Goal: An agent cannot set `DEVFLOW_COMMIT` in a command and so pass for devflow in the rule of a release branch.
-- [ ] E24-T01-C1: The hook of a tool blocks a shell command of an agent that sets `DEVFLOW_COMMIT`, written inline (`DEVFLOW_COMMIT=1 git commit`), with `export` or with `env`, and names the reason.
-- [ ] E24-T01-C2: A command without the variable, and a commit that devflow makes itself, are not blocked.
+- [x] E24-T01-C1: The hook of a tool blocks a shell command of an agent that sets `DEVFLOW_COMMIT`, written inline (`DEVFLOW_COMMIT=1 git commit`), with `export` or with `env`, and names the reason.
+- [x] E24-T01-C2: A command without the variable, and a commit that devflow makes itself, are not blocked.
 Out of scope: other variables of the environment
 Documents: docs/commands.md (the rule of the release branch)
 
