@@ -30,7 +30,7 @@ pub use review::{Reading, record as record_review, show as show_review};
 pub(crate) use start::write as write_frames;
 pub use start::{approve, start};
 pub use update::update;
-pub use verify::{standing, verify};
+pub use verify::{standing, verify, verify_fix};
 
 /// Reports every mistake in the documents of the open epic in one run.
 pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, DocumentError> {

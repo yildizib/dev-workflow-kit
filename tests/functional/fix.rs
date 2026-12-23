@@ -5,6 +5,8 @@ use std::io;
 
 use crate::epic_start::{PLAN, project};
 use crate::repository::TempDir;
+use crate::task_start::{EPIC, TASKS, project_with, run};
+use crate::task_verify::{CONFIG, change, read, tests};
 
 /// A project with `main` at the tag `v0.1.0` and `develop` one commit further.
 fn released(name: &str) -> io::Result<TempDir> {
@@ -154,5 +156,79 @@ fn e13_t02_c2_it_refuses_no_release_branch_no_proof_and_a_green_proof() -> io::R
     let (code, said) = fix_start(&done, &args)?;
     assert_ne!(code, Some(0), "{said}");
     assert!(said.contains("nothing to fix"), "{said}");
+    Ok(())
+}
+
+const CHECK: &str =
+    "#!/bin/sh\necho \"$1\" >> .git/checks.log\nif [ \"$1\" = tests ]; then . ./tests.sh; fi\n";
+const GREEN: [(&str, &str); 3] = [
+    ("card::e02_t01_c1_refuses", "ok"),
+    ("card::e02_t01_c2_shows", "ok"),
+    ("bank::e02_t02_c1_pays", "ok"),
+];
+const PROOF: &str = "docs/plan/E02-payment/proofs/epic.md";
+
+/// A fix epic on its branch, with two tasks that no task branch ever closes.
+fn fix_epic(name: &str, script: &str) -> io::Result<TempDir> {
+    let dir = project_with(name, EPIC, TASKS)?;
+    fs::create_dir_all(dir.path().join(".devflow"))?;
+    fs::write(dir.path().join(".devflow/config.yml"), CONFIG)?;
+    let version = concat!(env!("CARGO_PKG_VERSION"), "\n");
+    fs::write(dir.path().join(".devflow/version"), version)?;
+    fs::write(dir.path().join(".gitignore"), "/.devflow/bin/\n/reports/\n")?;
+    fs::write(dir.path().join("check.sh"), CHECK)?;
+    fs::write(dir.path().join("tests.sh"), script)?;
+    let plan = dir.path().join("docs/plan/plan.md");
+    let text = fs::read_to_string(&plan)?;
+    fs::write(
+        &plan,
+        text.replace("depends: none", "depends: none | fix: hotfix"),
+    )?;
+    dir.git(&["branch", "-m", "hotfix/E02-payment"])?;
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+#[test]
+fn e13_t03_c1_the_checks_of_a_task_and_every_criterion_run_and_the_proof_is_written()
+-> io::Result<()> {
+    let dir = fix_epic("fix-verify", &tests(&GREEN))?;
+    let (code, text) = run(&dir, &["fix", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("Epic E02 payment is verified"), "{text}");
+    // The checks of a task, not the medium QA.
+    assert!(
+        text.contains("tests") && !text.contains("functional"),
+        "{text}"
+    );
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| E02-T02-C1 |"), "{proof}");
+
+    // A red test and a criterion without a test are named.
+    let red = tests(&[
+        ("card::e02_t01_c1_refuses", "FAILED"),
+        ("bank::e02_t02_c1_pays", "ok"),
+    ]);
+    change(&dir, "tests.sh", &red)?;
+    let (code, text) = run(&dir, &["fix", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("E02-T01-C1 is red"), "{text}");
+    assert!(text.contains("is empty"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e13_t03_c2_the_review_works_on_a_fix_branch_for_the_code_of_the_proof() -> io::Result<()> {
+    let dir = fix_epic("fix-review", &tests(&GREEN))?;
+    let (code, text) = run(&dir, &["fix", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    dir.commit_all()?;
+    let (code, text) = run(&dir, &["epic", "review", "clean"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("The review of E02 is complete"), "{text}");
+    // An epic is not checked by `fix verify`, and a fix epic is not checked by `epic verify`.
+    let (code, text) = run(&dir, &["epic", "verify"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("fix verify"), "{text}");
     Ok(())
 }

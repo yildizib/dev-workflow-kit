@@ -11,7 +11,7 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 - [Epic](#epic): `epic start`, `check`, `update`, `review`, `verify`, `accept`, `close`, `cancel`
 - [Task](#task): `task start`, `block`, `verify`, `review`, `finish`, `clean`, `next`
 - [Release](#release): `release check`, `start`, `verify`, `package`, `ship`, `finish`
-- [Fix](#fix): `fix start`, `fix start --release`
+- [Fix](#fix): `fix start`, `fix start --release`, `fix verify`
 - [GitHub](#github): `sync status`, `sync push`
 - [Agent rights and hooks](#agent-rights-and-hooks): `rights`, the hooks of Claude Code
 - [Git hooks and secrets](#git-hooks-and-secrets): `hook`, `secrets`
@@ -224,6 +224,14 @@ Opens a hotfix. Takes the next free epic ID from the plan on `develop`, cuts `ho
 Opens a release fix, for the failures of the full QA. Reads the proof that `devflow release verify` wrote for `<version>`, cuts `hotfix/E<ID>-<topic>` from `release/<version>`, and writes one task for each failure of that proof, with a criterion that says the failure is gone. The epic goes into the release it fixes, at the end of its block, marked with `| fix: release`.
 
 - Refuses a release with no release branch, with no proof, or with a proof that is green; and every case that `fix start <topic>` refuses, except the tag and `main`.
+
+### `devflow fix verify`
+
+Checks a fix epic on its branch, in the foreground. Runs the checks of a task (not the medium QA of an epic) on a frozen copy, runs the tests of every criterion of every task (a fix epic has no task branches, so no task is ever finished), and writes the proof of the epic with the fingerprint of the code, as `devflow epic verify` does.
+
+- A red check, a red test and a criterion without a test are named.
+- Then `devflow epic review` works on the fix branch for the same code. There is no acceptance step: the developer decides at the ship step.
+- `devflow epic verify` refuses a fix epic, and `devflow fix verify` an ordinary one.
 
 ## GitHub
 
