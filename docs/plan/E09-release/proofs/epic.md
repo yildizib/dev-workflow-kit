@@ -2,7 +2,7 @@
 
 Written by `devflow epic verify` on 2026-12-23. It is never edited by hand.
 
-Fingerprint: d3f87da9254f377d03130a189bfec1ac86f6654c
+Fingerprint: 30ea05c424833521ff14ab5dbb98c2e209ec9557
 
 ## Criteria
 
@@ -23,6 +23,8 @@ Fingerprint: d3f87da9254f377d03130a189bfec1ac86f6654c
 | E09-T06-C2 | The release branch is deleted locally and on the remote only after that merge, the tag stays, and a release is not called finished before it. | release::e09_t06_c2_the_branch_goes_only_after_the_merge_and_the_tag_stays | green |
 | E09-T07-C1 | A test runs `scripts/test-macos.sh` with a stand-in of `tmux` that leaves its socket file as the real one does, and fails when the script does not remove that file, whether its checks passed or failed. | platform_tests::e09_t07_c1_the_test_fails_when_the_script_leaves_the_socket_file_passed_or_failed | green |
 | E09-T07-C2 | The same test, run with the cleanup line of the script taken out, fails. | platform_tests::e09_t07_c2_without_the_cleanup_line_of_the_script_the_same_test_fails | green |
+| E09-T08-C1 | `devflow release ship` builds the packages from the release commit in a clean copy before it pushes, opens a pull request, merges or sets a tag; when a build fails it names the target and nothing is changed on GitHub, in the remote or in the tags. | release::e09_t08_c1_a_package_that_cannot_be_built_stops_ship_before_anything_outside | green |
+| E09-T08-C2 | After the merge, `ship` sets the tag only when the content of the merge commit is the content of the release commit; otherwise it stops before the tag and says so. | release::e09_t08_c2_ship_sets_no_tag_when_the_merge_holds_other_content_than_the_release | green |
 
 ## Checks
 
@@ -49,7 +51,7 @@ verified
 
 How to start it, on a clean copy of the epic:
 
-1. `git switch epic/E09-release`; the code has the fingerprint d3f87da9254f377d03130a189bfec1ac86f6654c.
+1. `git switch epic/E09-release`; the code has the fingerprint 30ea05c424833521ff14ab5dbb98c2e209ec9557.
 2. Build it: `cargo build --release`
 3. Run the whole suite: `cargo test`
 
@@ -71,6 +73,6 @@ What came out:
 - end_to_end: passed
 - coverage: passed
 - dependency_scan: not applicable: there are no dependencies, and a test keeps it so
-- coverage of the changed code: the tests reach 4000 of 4419 lines of the changed code, and the threshold is 80%
+- coverage of the changed code: the tests reach 4060 of 4482 lines of the changed code, and the threshold is 80%
 
-The review of the epic is not complete: the epic has no review, and this project demands one. `devflow epic review` shows what to read.
+The review of the epic is not complete: the review is for other code, and this project demands one. `devflow epic review` shows what to read.
