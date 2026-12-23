@@ -804,3 +804,43 @@ fn e24_t04_c1_a_release_fix_is_named_in_the_notes_of_its_release() -> io::Result
     assert!(notes.contains("- A card is accepted."), "{notes}");
     Ok(())
 }
+
+fn set_version(dir: &TempDir, version: &str) -> io::Result<()> {
+    fs::write(dir.path().join("docs/version.txt"), format!("{version}\n"))?;
+    commit(dir, "E02: Set the version")
+}
+
+const READS_VERSION: &str = "\nversion: cat docs/version.txt\n";
+
+#[test]
+fn e23_t04_c2_fix_ship_refuses_a_wrong_version_before_the_host_and_says_which() -> io::Result<()> {
+    // A hotfix is shipped as the next patch.
+    let dir = fix_base("fix-ship-version", HOTFIX_PLAN, READS_VERSION)?;
+    dir.git(&["tag", "v1.0.0", "main"])?;
+    set_version(&dir, "1.0.1")?;
+    prove(&dir)?;
+    set_version(&dir, "1.0.0")?;
+    let (code, text) = fix_ship(&dir, "1.0.1", "yes\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("reports version 1.0.0"), "{text}");
+    assert!(!text.contains("Ship hotfix"), "{text}");
+    assert!(!crate::task_pull_request::calls(&dir).contains("pr|create"));
+    Ok(())
+}
+
+#[test]
+fn e23_t04_c3_fix_ship_with_the_right_version_asks_the_developer_and_an_agent_cannot_answer()
+-> io::Result<()> {
+    let dir = fix_base("fix-ship-question", HOTFIX_PLAN, READS_VERSION)?;
+    dir.git(&["tag", "v1.0.0", "main"])?;
+    set_version(&dir, "1.0.1")?;
+    prove(&dir)?;
+    let (code, text) = fix_ship(&dir, "1.0.1", "no\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("Ship hotfix 1.0.1?"), "{text}");
+    assert!(text.contains("was not shipped"), "{text}");
+    let (code, text) = run(&dir, &["fix", "ship", "1.0.1"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("only the developer ships"), "{text}");
+    Ok(())
+}
