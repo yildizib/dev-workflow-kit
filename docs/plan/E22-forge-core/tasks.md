@@ -13,7 +13,7 @@ that no test can prove E22-T01-C3 [manual]: ...
 -->
 
 ## T01 forge-contract
-status: verified | issue: github#347 | branch: feature/E22-T01-forge-contract | pr: | depends: none
+status: completed | issue: github#347 | branch: feature/E22-T01-forge-contract | pr: #348 (e7aced5) | depends: none
 Goal: What a code host and an issue tracker give devflow is one contract, and every adapter is found in one registry.
 - [x] E22-T01-C1: The contract in `src/core` has two parts: the tracker (open an issue, close it as done or as not planned, read its state) and the code host (find, open, squash and merge a pull request, read its state and base, publish a release). It also has the connection, with the three answers local, offline (with its reason) and connected (with the name of the repository), and the name that devflow shows for the host.
 - [x] E22-T01-C2: Every public function of `src/adapters/github.rs` maps to one operation of the contract, and none is left without one.
