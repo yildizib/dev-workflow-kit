@@ -27,3 +27,4 @@ pub mod steps;
 pub mod sync;
 pub mod task_changes;
 pub mod tasks;
+pub mod update;

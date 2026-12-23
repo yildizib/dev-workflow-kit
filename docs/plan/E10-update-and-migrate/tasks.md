@@ -13,7 +13,7 @@ that no test can prove E10-T01-C3 [manual]: ...
 -->
 
 ## T01 update
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#306 | branch: feature/E10-T01-update | pr: | depends: none
 Goal: The installed devflow is brought to the newest release, or stays as it was.
 - [ ] E10-T01-C1: `devflow update` finds the newest release, fetches the package of this platform and its checksum, checks it, and replaces the program of the devflow home with it; it then says the old and the new version. It needs no project and changes none.
 - [ ] E10-T01-C2: It says the program is the newest already, and changes nothing, when the release is not newer than the running version.

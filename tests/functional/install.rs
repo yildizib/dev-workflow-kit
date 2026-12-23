@@ -8,7 +8,7 @@ use crate::repository::TempDir;
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh");
 
 /// A folder with a release: the package of each target, with its checksum, holding a program.
-fn release_folder(dir: &TempDir, version: &str) -> io::Result<()> {
+pub fn release_folder(dir: &TempDir, version: &str) -> io::Result<()> {
     let release = dir.path().join("release");
     fs::create_dir_all(&release)?;
     let build = dir.path().join("build");
@@ -40,7 +40,7 @@ fn release_folder(dir: &TempDir, version: &str) -> io::Result<()> {
 }
 
 /// A `uname` that answers for the platform of the test, and a `xattr` that writes down its call.
-fn fake_tools(dir: &TempDir, system: &str, machine: &str) -> io::Result<String> {
+pub fn fake_tools(dir: &TempDir, system: &str, machine: &str) -> io::Result<String> {
     let bin = dir.path().join("fake-bin");
     fs::create_dir_all(&bin)?;
     let uname =
@@ -94,7 +94,7 @@ fn untouched(dir: &TempDir) {
     assert!(!home(dir).join(".local").exists());
 }
 
-fn run_program(path: &Path) -> io::Result<String> {
+pub fn run_program(path: &Path) -> io::Result<String> {
     let output = Command::new(path).output()?;
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }

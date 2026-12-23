@@ -20,6 +20,7 @@ mod show;
 mod status;
 mod sync;
 mod task;
+mod update;
 
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -43,6 +44,7 @@ Usage: devflow <command>
 Commands:
   help          Show this text
   init          Set devflow up in this project (--agent <tool> for each agent tool)
+  update        Bring the installed devflow to the newest release
   product start Write docs/product.md with a question for every part
   product check [--approved]
                 Show what is missing in it, or record that the developer approved it
@@ -158,7 +160,7 @@ impl From<Exit> for ExitCode {
 pub fn start(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit {
     // These two are about the program that was called, and work also when the copy does not.
     let about_itself = args.first().is_none_or(|command| {
-        ["help", "--help", "-h", "--version", "-V"].contains(&&*command.to_string_lossy())
+        ["help", "--help", "-h", "--version", "-V", "update"].contains(&&*command.to_string_lossy())
     });
     let is_off = std::env::var_os(handover::SWITCH).is_some_and(|value| value == "off");
     if !about_itself && !is_off {
@@ -248,6 +250,7 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
             | "--version"
             | "-V"
             | "init"
+            | "update"
             | "setup check"
             | "setup agent"
             | "product start"
@@ -823,6 +826,10 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
                 Err(error) => return failed(err, &error),
             }
         }
+        "update" => match update::run() {
+            Ok(text) => text,
+            Err(error) => return failed(err, &error),
+        },
         "status" => match status::text(&std::env::current_dir()?) {
             Ok(text) => text,
             Err(error) => return failed(err, &error),
