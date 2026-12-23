@@ -388,7 +388,7 @@ pub fn shippable(name: &str, except: &[(&str, &str)], extra: &str) -> io::Result
             "[ \"$1\" = --head ] && { head=$2; shift; }; shift; done",
             "[ \"$1\" = --head ] && { head=$2; shift; }; [ \"$1\" = --base ] && { base=$2; shift; }; shift; done",
         )
-        .replace("pr-$(key \"$head\")\"", "pr-$(key \"$head\")-$base\"");
+        .replace("pr-$(key \"$head\")\"", "pr-$(key \"$head\")-$(key \"$base\")\"");
     dir.script("bin/gh", &gh)?;
     let address = dir.path().join("remote.git").display().to_string();
     dir.git(&["init", "--quiet", "--bare", &address])?;

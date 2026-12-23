@@ -26,6 +26,7 @@ use crate::formats::plan::Epic;
 pub use accept::accept;
 pub(crate) use accept::proved_and_reviewed;
 pub use cancel::cancel;
+pub(crate) use close::cleanup;
 pub use close::close;
 pub(crate) use review::ready;
 pub use review::{Reading, record as record_review, show as show_review};

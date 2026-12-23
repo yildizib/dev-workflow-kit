@@ -295,7 +295,7 @@ fn on_github(
 
 /// Closes the issue of the epic and deletes its branch. Says what came of it; the merge is made,
 /// so nothing here is a refusal.
-fn cleanup(
+pub(crate) fn cleanup(
     repository: &Repository,
     epic: &Epic,
     branch: &str,

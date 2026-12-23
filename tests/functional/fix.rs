@@ -275,30 +275,77 @@ fn commit(dir: &TempDir, message: &str) -> io::Result<()> {
     git(dir, &args).map(|_| ())
 }
 
-/// A hotfix epic that is verified and reviewed, with a remote, the stand-in `gh`, and the tag
-/// `v1.0.0` on `main`.
-fn shippable_hotfix(name: &str, extra: &str) -> io::Result<TempDir> {
+/// A fix epic on its branch with this plan, with a remote, the stand-in `gh` and the notes of the
+/// release; not yet verified.
+fn fix_base(name: &str, plan: &str, extra: &str) -> io::Result<TempDir> {
     let dir = shippable(name, &[], extra)?;
-    dir.git(&["tag", "v1.0.0", "main"])?;
     dir.git(&["checkout", "--quiet", "-b", "hotfix/E02-payment"])?;
     let folder = dir.path().join("docs/plan/E02-payment");
     fs::create_dir_all(&folder)?;
-    fs::write(dir.path().join("docs/plan/plan.md"), HOTFIX_PLAN)?;
-    fs::write(folder.join("epic.md"), EPIC)?;
+    fs::write(dir.path().join("docs/plan/plan.md"), plan)?;
+    fs::write(folder.join("epic.md"), epic_with_issue())?;
     fs::write(folder.join("tasks.md"), HOTFIX_TASKS)?;
     fs::remove_file(dir.path().join("docs/releases/1.0.0.md"))?;
     commit(&dir, "E02: Plan the epic")?;
-    let (code, text) = run(&dir, &["fix", "verify"])?;
+    Ok(dir)
+}
+
+/// Verifies the epic and reviews it, as the agent does before the developer ships.
+fn prove(dir: &TempDir) -> io::Result<()> {
+    let (code, text) = run(dir, &["fix", "verify"])?;
     assert_eq!(code, Some(0), "{text}");
-    commit(&dir, "E02: Record the proof")?;
-    let (code, text) = run(&dir, &["epic", "review", "clean"])?;
+    commit(dir, "E02: Record the proof")?;
+    let (code, text) = run(dir, &["epic", "review", "clean"])?;
     assert_eq!(code, Some(0), "{text}");
-    commit(&dir, "E02: Record the review")?;
+    commit(dir, "E02: Record the review")
+}
+
+/// A hotfix epic that is verified and reviewed, with the tag `v1.0.0` on `main`.
+fn shippable_hotfix(name: &str, extra: &str) -> io::Result<TempDir> {
+    let dir = fix_base(name, HOTFIX_PLAN, extra)?;
+    dir.git(&["tag", "v1.0.0", "main"])?;
+    prove(&dir)?;
+    Ok(dir)
+}
+
+const RELEASE_FIX_PLAN: &str = "\
+# Plan
+
+Status: accepted (2026-12-21)
+
+## Release 1.0.0: first
+
+Must have:
+- a card can be saved
+
+### E02 payment
+status: in_progress | depends: none | fix: release
+Goal: The QA is green.
+Out of scope: refunds
+";
+
+/// A release fix, cut from `release/1.0.0`, which is on the remote.
+fn release_fix(name: &str) -> io::Result<TempDir> {
+    let dir = shippable(name, &[], "")?;
+    dir.git(&["push", "--quiet", "origin", "release/1.0.0"])?;
+    dir.git(&["checkout", "--quiet", "-b", "hotfix/E02-payment"])?;
+    let folder = dir.path().join("docs/plan/E02-payment");
+    fs::create_dir_all(&folder)?;
+    fs::write(dir.path().join("docs/plan/plan.md"), RELEASE_FIX_PLAN)?;
+    fs::write(folder.join("epic.md"), epic_with_issue())?;
+    fs::write(folder.join("tasks.md"), HOTFIX_TASKS)?;
+    commit(&dir, "E02: Plan the epic")?;
     Ok(dir)
 }
 
 fn fix_ship(dir: &TempDir, version: &str, typed: &str) -> io::Result<(Option<i32>, String)> {
-    let output = dir.devflow_in_terminal_with(&["fix", "ship", version], typed, &gh_env(dir))?;
+    let words = ["fix", "ship", version];
+    let words = if version.is_empty() {
+        &words[..2]
+    } else {
+        &words[..]
+    };
+    let output = dir.devflow_in_terminal_with(words, typed, &gh_env(dir))?;
     let text = [&output.stdout[..], &output.stderr[..]].concat();
     Ok((
         output.status.code(),
@@ -367,4 +414,86 @@ fn e13_t04_c2_a_hotfix_is_merged_into_main_tagged_and_published() -> io::Result<
     let parents = crate::task_pull_request::remote(&dir, &["log", "-1", "--format=%P", &merge])?;
     assert_eq!(parents.split_whitespace().count(), 2, "{parents}");
     Ok(())
+}
+
+#[test]
+fn e13_t05_c1_a_release_fix_needs_proof_and_review_and_is_squashed_into_the_release()
+-> io::Result<()> {
+    let dir = release_fix("fix-ship-release")?;
+    // An agent, or a command with no terminal.
+    let (code, text) = run(&dir, &["fix", "ship"])?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("only the developer ships"), "{text}");
+    // No proof yet.
+    let (code, text) = fix_ship(&dir, "", "yes\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("has no proof"), "{text}");
+    prove(&dir)?;
+    // A version is not given for a release fix.
+    let (code, text) = fix_ship(&dir, "1.0.1", "yes\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("without one"), "{text}");
+    // The answer must be yes, and then nothing is done on GitHub.
+    let (code, text) = fix_ship(&dir, "", "no\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        crate::task_pull_request::calls(&dir)
+            .lines()
+            .all(|line| !line.contains("pr|create"))
+    );
+    let (code, text) = fix_ship(&dir, "", "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = crate::task_pull_request::calls(&dir);
+    assert!(
+        log.contains("pr|create|--base|release/1.0.0|--head|hotfix/E02-payment|"),
+        "{log}"
+    );
+    assert!(
+        log.contains("pr|merge|1|--squash|--match-head-commit|"),
+        "{log}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e13_t05_c2_after_the_merge_the_epic_is_completed_its_issue_closed_and_its_branch_gone()
+-> io::Result<()> {
+    let dir = release_fix("fix-ship-release-after")?;
+    prove(&dir)?;
+    let (code, text) = fix_ship(&dir, "", "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("`devflow release verify` runs the full QA again"),
+        "{text}"
+    );
+    let plan = dir.git_answer(&["show", "release/1.0.0:docs/plan/plan.md"])?;
+    assert!(
+        plan.contains("status: completed | depends: none | fix: release"),
+        "{plan}"
+    );
+    let remote =
+        crate::task_pull_request::remote(&dir, &["rev-parse", "refs/heads/release/1.0.0"])?;
+    assert_eq!(dir.git_answer(&["rev-parse", "release/1.0.0"])?, remote);
+    assert_eq!(
+        dir.git_answer(&["branch", "--show-current"])?.trim(),
+        "release/1.0.0"
+    );
+    assert!(
+        dir.git_answer(&["branch", "--list", "hotfix/*"])?
+            .trim()
+            .is_empty()
+    );
+    let heads = crate::task_pull_request::remote(&dir, &["branch", "--list", "hotfix/*"])?;
+    assert!(heads.trim().is_empty(), "{heads}");
+    let log = crate::task_pull_request::calls(&dir);
+    assert!(log.contains("issue|close|5|"), "{log}");
+    Ok(())
+}
+
+/// The epic file of the shared fixtures, with an issue number.
+fn epic_with_issue() -> String {
+    EPIC.replace(
+        "Status: accepted (2026-12-21)\n",
+        "Status: accepted (2026-12-21)\n\nIssue: github#5\n",
+    )
 }
