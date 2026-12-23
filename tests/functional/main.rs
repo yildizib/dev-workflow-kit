@@ -37,6 +37,7 @@ mod init;
 mod init_agents;
 mod init_existing;
 mod install;
+mod migrate_all;
 mod migrate_kit;
 mod own_hooks;
 mod own_kit;
