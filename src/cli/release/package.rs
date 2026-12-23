@@ -10,6 +10,7 @@ use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::core::kit::CONFIG;
 use crate::core::release;
+use crate::formats::config::Package;
 
 /// Builds one archive for each described target, each in a fresh copy of the tagged code, and
 /// writes the archives with their checksum files into the git folder, which no commit carries.
@@ -95,6 +96,52 @@ pub fn package(
         target_folder.display()
     )?;
     Ok(Ok(Exit::Passed))
+}
+
+/// Builds every target in a clean copy of `commit`, as `release package` does, but keeps nothing
+/// and packs nothing: it says, before anything is done outside this machine, whether the
+/// packages can be built. The error names the target that cannot.
+pub fn preflight(
+    repository: &Repository,
+    version: &str,
+    commit: &str,
+    description: &Package,
+    out: &mut dyn Write,
+) -> Result<Result<(), String>, DocumentError> {
+    let missing = description.missing();
+    if !missing.is_empty() {
+        return Ok(Err(format!(
+            "the package is not described completely, it lacks: {}.",
+            missing.join(", ")
+        )));
+    }
+    let content = repository.content(commit)?;
+    for (target, command) in &description.targets {
+        write!(out, "  {target:12}  ")?;
+        let (folder, _) = repository.copy_in(&format!("preflight-{version}-{target}"), &content)?;
+        let built = shell::run(&folder, command, &[]).map_err(|error| fail(&folder, &error))?;
+        if !built.status.success() {
+            writeln!(
+                out,
+                "build failed\n{}",
+                String::from_utf8_lossy(&built.output)
+            )?;
+            return Ok(Err(format!("the package for {target} cannot be built")));
+        }
+        let absent: Vec<&String> = description
+            .files
+            .iter()
+            .filter(|file| !folder.join(file).is_file())
+            .collect();
+        if !absent.is_empty() {
+            writeln!(out, "the build left no file: {absent:?}")?;
+            return Ok(Err(format!(
+                "the build for {target} left no file: {absent:?}"
+            )));
+        }
+        writeln!(out, "can be built")?;
+    }
+    Ok(Ok(()))
 }
 
 fn fail(file: &Path, error: &std::io::Error) -> DocumentError {

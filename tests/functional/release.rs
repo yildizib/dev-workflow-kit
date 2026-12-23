@@ -638,3 +638,51 @@ fn e09_t06_c2_the_branch_goes_only_after_the_merge_and_the_tag_stays() {
     );
     assert_eq!(calls(&dir).matches("pr|create|--base|develop").count(), 1);
 }
+
+#[test]
+fn e09_t08_c1_a_package_that_cannot_be_built_stops_ship_before_anything_outside() {
+    let broken = PACKAGE.replace("echo linux > out/tool", "false");
+    let dir = shippable("ship-preflight", &[], &broken).unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "yes\n").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("the package for linux_x64 cannot be built"),
+        "{text}"
+    );
+    assert!(text.contains("Nothing was done on GitHub"), "{text}");
+    assert_eq!(calls(&dir).matches("pr|").count(), 0, "{}", calls(&dir));
+    let on_remote = remote(&dir, &["for-each-ref", "--format=%(refname)"]).unwrap();
+    assert!(
+        !on_remote.contains("release/1.0.0") && !on_remote.contains("tags/"),
+        "{on_remote}"
+    );
+    assert_eq!(dir.git_answer(&["tag", "--list", "v1.0.0"]).unwrap(), "");
+}
+
+#[test]
+fn e09_t08_c2_ship_sets_no_tag_when_the_merge_holds_other_content_than_the_release() {
+    let dir = shippable("ship-content", &[], "").unwrap();
+    let (code, text) = release(&dir, &["verify"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    // The stand-in merges the tree of the base, not of the release.
+    let path = dir.path().join("bin/gh");
+    let gh = fs::read_to_string(&path).unwrap();
+    let other = gh.replace(
+        "tree=$(git_remote rev-parse \"refs/heads/$head^{tree}\")",
+        "tree=$(git_remote rev-parse \"refs/heads/$base^{tree}\")",
+    );
+    assert_ne!(gh, other);
+    dir.script("bin/gh", &other).unwrap();
+    let (code, text) = ship(&dir, "yes\n").unwrap();
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("is not the content of release/1.0.0"),
+        "{text}"
+    );
+    assert_eq!(dir.git_answer(&["tag", "--list", "v1.0.0"]).unwrap(), "");
+    assert!(!calls(&dir).contains("release|create"));
+    let tags = remote(&dir, &["tag", "--list"]).unwrap();
+    assert!(tags.is_empty(), "{tags}");
+}
