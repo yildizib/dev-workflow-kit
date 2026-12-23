@@ -30,10 +30,10 @@ Out of scope: `update` (E10), Windows, a package manager
 Documents: docs/commands.md (a part `install`)
 
 ## T03 install-line-and-page
-status: in_progress | issue: github#301 | branch: feature/E15-T03-install-line-and-page | pr: | depends: T02
+status: verified | issue: github#301 | branch: feature/E15-T03-install-line-and-page | pr: | depends: T02
 Goal: The one line stands where a new person looks first.
-- [ ] E15-T03-C1: The first lines of `README.md` hold the `curl -fsSL ... | sh` line for `install.sh` on `main`, and the status note and the text about releases are right for 0.2.0.
-- [ ] E15-T03-C2: The page for `gh-pages` (one `index.html`, the old design removed) shows the same line with a copy button and the two supported platforms; a test checks that the line is the same as in the README.
+- [x] E15-T03-C1: The first lines of `README.md` hold the `curl -fsSL ... | sh` line for `install.sh` on `main`, and the status note and the text about releases are right for 0.2.0.
+- [x] E15-T03-C2: The page for `gh-pages` (one `index.html`, the old design removed) shows the same line with a copy button and the two supported platforms; a test checks that the line is the same as in the README.
 - [ ] E15-T03-C3 [manual]: The developer has seen the page and agrees that it goes onto `gh-pages`; nothing on `gh-pages` was changed before.
 Out of scope: a domain name, analytics, a documentation site
 Documents: README.md
