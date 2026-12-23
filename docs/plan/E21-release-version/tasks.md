@@ -13,7 +13,7 @@ that no test can prove E21-T01-C3 [manual]: ...
 -->
 
 ## T01 version-check
-status: verified | issue: github#322 | branch: feature/E21-T01-version-check | pr: | depends: none
+status: completed | issue: github#322 | branch: feature/E21-T01-version-check | pr: #323 (9f94336) | depends: none
 Goal: The version that the project reports is compared with the version number of a release or a hotfix, where devflow decides to go on.
 - [x] E21-T01-C1: `.devflow/config.yml` takes `version: <command>`; a file without the key is read as before, and the key with no command, or with a second line under it, is refused with its line number.
 - [x] E21-T01-C2: The version of the project is what the command prints, without surrounding white space, run in a clean copy of the commit that is meant; a command that fails or prints nothing is an error that names the command and what it said.
