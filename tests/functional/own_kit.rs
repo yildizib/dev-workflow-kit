@@ -55,3 +55,28 @@ fn e21_t02_c2_the_version_file_is_the_one_of_the_kit() {
     let text = fs::read_to_string(root.join(".devflow/version")).unwrap();
     assert_eq!(text, concat!(env!("CARGO_PKG_VERSION"), "\n"));
 }
+
+/// The documents name the setting `version`, the commands that compare it, and the message.
+#[test]
+fn e21_t03_c1_the_documents_name_the_setting_and_the_places_of_the_check() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let product = fs::read_to_string(root.join("docs/devflow-product-plan.md")).unwrap();
+    let commands = fs::read_to_string(root.join("docs/commands.md")).unwrap();
+    for part in [
+        "`version:`",
+        "`release start` makes the same comparison again",
+        "`devflow release ship` refuses without a green full QA",
+        "`fix start` does not check it",
+        "was not checked",
+    ] {
+        assert!(product.contains(part), "the product document lacks: {part}");
+    }
+    for part in [
+        "`version` is one command that prints the version of the project",
+        "`release check`, `release start`, `release verify`, `release ship`",
+        "`fix verify` for a hotfix",
+        "version: <command>",
+    ] {
+        assert!(commands.contains(part), "docs/commands.md lacks: {part}");
+    }
+}
