@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-use super::package::package;
+use super::package::{package, preflight};
 use super::verify::{Standing, on_release, standing};
 use crate::adapters::git::Repository;
 use crate::adapters::{agent, github, project_files, terminal};
@@ -84,6 +84,18 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
             "release {version} was not shipped: the answer was not yes."
         )));
     }
+    if let Some(description) = &config.package {
+        writeln!(
+            out,
+            "The packages are tried first, before anything is pushed"
+        )?;
+        if let Err(reason) = preflight(&repository, &version, &commit, description, out)? {
+            return Ok(Err(format!(
+                "the release is not shipped: {reason}. Nothing was done on GitHub, in the remote \
+                 or in the tags."
+            )));
+        }
+    }
     let mut done: Vec<String> = Vec::new();
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
@@ -159,6 +171,16 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
         return stop(
             &done,
             format!("the merge of #{number} does not hold {branch}"),
+        );
+    }
+    if repository.content(&merge)? != repository.content(&commit)? {
+        return stop(
+            &done,
+            format!(
+                "the content of the merge commit is not the content of {branch}, so what was \
+                 tried is not what would be tagged; {MAIN} got something else in the meantime. \
+                 No tag is set"
+            ),
         );
     }
     match repository.commit_of(&format!("refs/tags/{tag}"))? {

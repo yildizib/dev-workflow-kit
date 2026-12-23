@@ -63,9 +63,9 @@ Out of scope: `scripts/test-linux.sh`
 Documents: none
 
 ## T08 ship-preflight
-status: planned | issue: | branch: | pr: | depends: T05
+status: verified | issue: github#277 | branch: feature/E09-T08-ship-preflight | pr: | depends: T05
 Goal: A package that cannot be built stops `devflow release ship` before anything is done outside this machine.
-- [ ] E09-T08-C1: `devflow release ship` builds the packages from the release commit in a clean copy before it pushes, opens a pull request, merges or sets a tag; when a build fails it names the target and nothing is changed on GitHub, in the remote or in the tags.
-- [ ] E09-T08-C2: After the merge, `ship` sets the tag only when the content of the merge commit is the content of the release commit; otherwise it stops before the tag and says so.
+- [x] E09-T08-C1: `devflow release ship` builds the packages from the release commit in a clean copy before it pushes, opens a pull request, merges or sets a tag; when a build fails it names the target and nothing is changed on GitHub, in the remote or in the tags.
+- [x] E09-T08-C2: After the merge, `ship` sets the tag only when the content of the merge commit is the content of the release commit; otherwise it stops before the tag and says so.
 Out of scope: deleting a tag; the packages are still built from the tag after it is set
 Documents: docs/commands.md (`release`)

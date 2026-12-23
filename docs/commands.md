@@ -195,8 +195,9 @@ Builds the compiled files of a release from its tag `v<version>`, which `devflow
 The developer ships the verified release, in a terminal of their own. An agent is refused: the command is always the developer's.
 - Refuses unless the full QA (`devflow release verify`) is green for exactly the code of the release branch now, and the working copy is clean.
 - Shows the release notes and asks `yes`; any other answer ships nothing.
+- When `package:` is described, it first builds every target from the release commit in a clean copy and keeps nothing. A build that fails names its target and stops the command before anything is pushed, opened, merged or tagged.
 - Needs the tracker `github`, a remote and a logged-in `gh`. It pushes the release branch, opens the pull request into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit and pushes the tag.
-- Builds the packages from the tag (`devflow release package`) when `package:` is described, then publishes the GitHub release with the notes and every package and checksum file.
+- After the merge it sets the tag only when the merge commit has the content of the release commit, otherwise it stops before the tag. Then it builds the packages from the tag (`devflow release package`) when `package:` is described, then publishes the GitHub release with the notes and every package and checksum file.
 - A step that is done is not repeated: the same command goes on after a failure. The release branch stays until `devflow release finish`.
 
 ### `devflow release finish`
