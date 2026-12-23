@@ -8,6 +8,7 @@ use crate::adapters::{agent, forges, project_files};
 use crate::cli::documents::{Answer, DocumentError};
 use crate::cli::secrets;
 use crate::cli::task::{self, seal};
+use crate::core::connection::Connection;
 use crate::core::epic as rules;
 use crate::core::forge::{self, Forge, PullRequest, State};
 use crate::core::kit::{PLAN, WORK};
@@ -206,6 +207,13 @@ pub fn close(dir: &Path) -> Answer {
         pull_request,
     );
     let push = match (&remote, pull_request) {
+        (Some(remote), None) if matches!(connection, Connection::Offline(_)) => format!(
+            "\n{} did not answer, so the merge exists only here. Next step: push the merge \
+             commit to a branch (`git push {remote} {WORK}:refs/heads/{branch}`), open a pull \
+             request from it into {WORK} and merge it with a merge commit. A push of {WORK} \
+             itself is refused where {WORK} is guarded.\n",
+            forge.shown_name()
+        ),
         (Some(remote), None) => format!("\nNext step: `git push {remote} {WORK}`.\n"),
         _ => String::new(),
     };
