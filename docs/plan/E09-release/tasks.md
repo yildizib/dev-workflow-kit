@@ -48,10 +48,10 @@ Goal: A verified release reaches `main`, is tagged and is published with its not
 Out of scope: pages, the way back into `develop`
 Documents: docs/commands.md (`release`)
 ## T06 finish
-status: in_progress | issue: github#273 | branch: feature/E09-T06-finish | pr: | depends: T05
+status: verified | issue: github#273 | branch: feature/E09-T06-finish | pr: | depends: T05
 Goal: The release comes back into `develop` and its branch is gone.
-- [ ] E09-T06-C1: `devflow release finish` opens the pull request from the release branch back into `develop` and merges it with a merge commit after the checks of a task ran on the merged result.
-- [ ] E09-T06-C2: The release branch is deleted locally and on the remote only after that merge, the tag stays, and a release is not called finished before it.
+- [x] E09-T06-C1: `devflow release finish` opens the pull request from the release branch back into `develop` and merges it with a merge commit after the checks of a task ran on the merged result.
+- [x] E09-T06-C2: The release branch is deleted locally and on the remote only after that merge, the tag stays, and a release is not called finished before it.
 Out of scope: hotfix and release fix (E13)
 Documents: docs/commands.md (`release`), docs/devflow-product-plan.md (6.10, if it differs)
 ## T07 macos-cleanup-test
