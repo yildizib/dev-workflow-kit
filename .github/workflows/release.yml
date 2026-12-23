@@ -1,0 +1,57 @@
+# Written by devflow. It builds the packages of a release on GitHub, in a clean checkout of the
+# tag, with the build command of each target in `.devflow/config.yml`, and attaches them with
+# their checksums to the release of the tag. A tag starts it, and so does a manual run with the
+# tag as input.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to build
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos_arm64
+            runner: macos-14
+          - target: linux_x64
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      TARGET: ${{ matrix.target }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - name: Build the package of the target
+        run: |
+          set -eu
+          version=${TAG#v}
+          name=$(sed -n 's/^  name: *//p' .devflow/config.yml | head -1)
+          files=$(sed -n 's/^  files: *//p' .devflow/config.yml | head -1)
+          command=$(sed -n "s/^  ${TARGET}: *//p" .devflow/config.yml | head -1)
+          sh -c "$command"
+          archive="${name}-${version}-${TARGET}.tar.gz"
+          tar czf "$archive" $files
+          shasum -a 256 "$archive" > "${archive}.sha256"
+          echo "ARCHIVE=${archive}" >> "$GITHUB_ENV"
+      - name: Attach the package to the release of the tag
+        run: |
+          set -eu
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --verify-tag --title "Release ${TAG#v}" --notes "Packages built by the release workflow." \
+            || gh release view "$TAG" >/dev/null
+          gh release upload "$TAG" "$ARCHIVE" "${ARCHIVE}.sha256" --clobber

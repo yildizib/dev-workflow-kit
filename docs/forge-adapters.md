@@ -37,6 +37,7 @@ The contract is four traits. An adapter implements each method; the line says wh
 - `shown_name` is the name that devflow shows to the developer (`GitHub`).
 - `connection` says whether the host can be reached now: *local* (no tracker, or no remote), *offline* (named, with a remote, but it does not answer; the reason is given) or *connected*. Ask nothing of the host when the answer is already known.
 - `host_program` gives the `HostProgram` below when an agent runs a program of the host. The default is none.
+- `host_files` gives the files that the host needs in a project that names it, such as the workflow that builds a release. `init` and `migrate kit` write them when they are missing and never overwrite a changed one. The default is none.
 - `newest_devflow_release` and `devflow_release_files` give the addresses of the releases of devflow itself, when the host holds them. The default is none.
 
 **`HostProgram`**, the program that an agent runs:
