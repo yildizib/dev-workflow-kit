@@ -147,7 +147,7 @@ Notes: Today 13 files of `src/cli` call `github::` and 7 files of `src/core` nam
 status: planned | depends: E22
 Goal: At `release ship` the developer chooses whether the packages are built here or on the host of the code, and a release counts as shipped only with its checked packages.
 Out of scope: signing the packages; building other targets than `macos_arm64` and `linux_x64`
-Notes: `local` stays as it is (Docker, OrbStack). `remote` is the adapter of the host; for GitHub a workflow `.github/workflows/release.yml`, written by `init` and `migrate kit`, run by the tag and by hand with the tag as input, that builds the tag in a clean copy and attaches the packages with their checksums. `release ship` waits for the run and stops when it fails. It pays the two debts of E09: a package that cannot be built no longer leaves a tag without a release, and a published release is not published twice.
+Notes: `local` stays as it is (Docker, OrbStack). `remote` is the adapter of the host; for GitHub a workflow `.github/workflows/release.yml`, written by `init` and `migrate kit`, run by the tag and by hand with the tag as input, that builds the tag in a clean copy and attaches the packages with their checksums. `release ship` waits for the run and stops when it fails. It pays the two debts of E09: a package that cannot be built no longer leaves a tag without a release, and a published release is not published twice. The version check in `release ship` and `fix ship` gets a test of its own: E23 rewrites the package step of `release ship`, so the way to drive a ship that needs the developer's terminal is built there (the debt of E21).
 
 ## Not planned yet
 
