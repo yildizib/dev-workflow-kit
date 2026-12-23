@@ -176,7 +176,7 @@ fn proof_of(repository: &Repository) -> Proof {
     }
 }
 
-/// The branch that `gh pr merge <number>` merges into, asked of the host only for that command.
+/// The branch that a command to merge a pull request merges into, asked of the host only for that command.
 fn base_of_merge(repository: &Repository, command: &str) -> Option<String> {
     let words: Vec<&str> = command.split_whitespace().collect();
     let at = words.windows(2).position(|pair| pair == ["pr", "merge"])?;

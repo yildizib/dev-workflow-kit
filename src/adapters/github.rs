@@ -461,7 +461,18 @@ impl Forge for GitHub {
     fn host_program(&self) -> Option<&dyn HostProgram> {
         Some(self)
     }
+
+    fn newest_devflow_release(&self) -> Option<String> {
+        Some(format!("{DEVFLOW_REPOSITORY}/releases/latest"))
+    }
+
+    fn devflow_release_files(&self, version: &str) -> Option<String> {
+        Some(format!("{DEVFLOW_REPOSITORY}/releases/download/v{version}"))
+    }
 }
+
+/// Where the releases of devflow itself are.
+const DEVFLOW_REPOSITORY: &str = "https://github.com/yildizib/dev-workflow-kit";
 
 /// The program `gh`: which of its commands only read, which write, which merge into a permanent
 /// branch, and which can write anything.

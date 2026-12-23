@@ -15,8 +15,14 @@ The core knows a host in one contract (`src/core/forge.rs`; no process, no file)
 ## What stays as it was
 The functions of the GitHub adapter are the same; the adapter gives them to the core under the names of the contract. The operations map to them one to one, and a test keeps the public functions of `github.rs` and the list of operations together: `pull_request` and `pull_request_into` are one operation, `find_pull_request`, with an optional base.
 
+## Added by the later tasks of the epic
+6. **Callers.** The commands of tasks, epics, sync, releases and fixes, `init` and the hook take their adapter from the registry and call no function of a host. Where a text names the host it asks the adapter for its shown name; a reference in a plan is written and read with the name of the adapter, so `github#41` is the reference of the adapter `github`.
+7. **The program of the host that an agent runs.** An adapter may give a `HostProgram`: the name of the program (`gh`) and, for each of its commands, whether it only reads, writes and needs a right, merges into a permanent branch, is the developer's, or can write anything. The rules of the steps ask it and name no program. No rule became weaker: the same commands need the same rights, the same proof and the same developer.
+8. **The releases of devflow itself.** The address that `devflow update` fetches from belongs to the adapter that holds the releases, not to the core.
+9. **Tests.** A test scans `src/core` and `src/cli` for the names of a host and for calls of an adapter; what it lets pass is an allowlist with a reason for each entry (`gh-pages`, the files of the old kit that `migrate` knows, the forms of the secret tokens of a host). A contract test runs against every registered adapter. `docs/forge-adapters.md` says what a new host adds.
+
 ## Not decided here
-- The callers in `src/cli` and the texts that name GitHub move in later tasks of the same epic; each keeps its tests.
-- The rules for the program of the host that an agent runs (`gh`) come from the adapter in a later task, and none becomes weaker.
 - The wait for a run of the host is added to the contract where it is first used (E23).
+- Which options of the program of a host take a value (`--repo`, `-R`) is still known by `subcommand` in the core; it is a recorded debt.
+- The registry gives one forge per project, so a tracker alone next to the code host of another host cannot be chosen through it yet; it is a recorded debt.
 - The contract is internal for now, as the neutral format of 0009 is.
