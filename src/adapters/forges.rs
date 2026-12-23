@@ -5,7 +5,7 @@ use crate::adapters::git::{GitError, Repository};
 use crate::adapters::github::GitHub;
 use crate::adapters::local::LocalOnly;
 use crate::core::connection::Connection;
-use crate::core::forge::Forge;
+use crate::core::forge::{Forge, HostProgram};
 use crate::formats::config::{Config, Tracker};
 
 /// The adapter of a project that names no tracker.
@@ -54,6 +54,14 @@ pub fn named_host(forge: &dyn Forge) -> &'static dyn Forge {
 /// The name that devflow shows for the host that what is pending waits for.
 pub fn pending_host(forge: &dyn Forge) -> &'static str {
     named_host(forge).shown_name()
+}
+
+/// The programs that an agent runs to reach a host, for the rules of its steps.
+pub fn programs() -> Vec<&'static dyn HostProgram> {
+    all_adapters()
+        .into_iter()
+        .filter_map(|forge| forge.host_program())
+        .collect()
 }
 
 /// What the developer adds to name a host, in the words of the registry: `trackers: github` to
@@ -125,6 +133,22 @@ mod tests {
         assert_eq!(pending_host(of(&[])), "GitHub");
         assert_eq!(named_host(of(&[])).name(), "github");
         assert_eq!(named_host(of(&[Tracker::Github])).name(), "github");
+    }
+
+    #[test]
+    fn e22_t06_c1_the_rules_of_the_steps_name_no_program_of_a_host() {
+        let steps = include_str!("../core/steps.rs");
+        let code = steps.split("#[cfg(test)]").next().unwrap_or_default();
+        for program in programs().iter().map(|host| host.program()) {
+            for (number, line) in code.lines().enumerate() {
+                let words = line.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'));
+                assert!(
+                    !words.clone().any(|word| word == program),
+                    "core/steps.rs:{}: names the program {program}: {line}",
+                    number + 1
+                );
+            }
+        }
     }
 
     #[test]

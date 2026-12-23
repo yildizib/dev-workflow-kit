@@ -5,6 +5,7 @@
 use super::adapter::Protected;
 use super::agent::{Decision, Shell};
 use super::edits;
+use super::forge::{Effect, HostProgram};
 use super::rights::{Right, Rights};
 
 /// Whether the proof that a step needs is complete.
@@ -26,6 +27,8 @@ pub struct Context<'a> {
     pub proof: &'a dyn Fn() -> Proof,
     /// The files that no hand and no redirection of the shell writes: the ones of every tool.
     pub protected: &'a [Protected],
+    /// The programs of the hosts that the agent reaches: the rules of their commands.
+    pub hosts: &'a [&'a dyn HostProgram],
 }
 
 /// The branches that nothing is committed or pushed to directly.
@@ -68,6 +71,7 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
             pull_request_base: context.pull_request_base,
             proof: context.proof,
             protected: context.protected,
+            hosts: context.hosts,
         };
         let step = classify(segment, &here);
         answer = worse(answer, decide_step(&step, &here));
@@ -353,10 +357,12 @@ fn classify(segment: &Segment, context: &Context<'_>) -> Step {
             ..step("git")
         },
         "git" => git(&rest, context),
-        "gh" => gh(&rest, context),
         "devflow" => devflow(&rest),
         "cargo" => cargo(&rest),
-        _ => other(program, &rest),
+        _ => match context.hosts.iter().find(|host| host.program() == program) {
+            Some(host) => host_step(*host, &rest, context),
+            None => other(program, &rest),
+        },
     }
 }
 
@@ -376,7 +382,7 @@ fn unknown(name: &str, why: &str) -> Step {
 
 /// The first word that is no option, and the words after it.
 fn subcommand<'a>(rest: &[&'a str]) -> (Option<&'a str>, Vec<&'a str>) {
-    // `git -C dir` and `gh --repo x` take a value; the common ones are named.
+    // `git -C dir` and `--repo x` take a value; the common ones are named.
     let mut at = 0;
     while at < rest.len() && rest[at].starts_with('-') {
         at += if ["-C", "-c", "--repo", "-R"].contains(&rest[at]) {
@@ -527,41 +533,33 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
     }
 }
 
-fn gh(rest: &[&str], context: &Context<'_>) -> Step {
+/// A command of the program of a host: what it does is the answer of the host itself.
+fn host_step(host: &dyn HostProgram, rest: &[&str], context: &Context<'_>) -> Step {
+    let program = host.program();
     let (Some(group), args) = subcommand(rest) else {
-        return step("gh");
+        return step(program);
     };
     let action = args.iter().copied().find(|arg| !arg.starts_with('-'));
     let name = match action {
-        Some(action) => format!("gh {group} {action}"),
-        None => format!("gh {group}"),
+        Some(action) => format!("{program} {group} {action}"),
+        None => format!("{program} {group}"),
     };
     let mut found = step(&name);
-    match (group, action) {
-        ("issue", Some("create")) => found.rights = vec![Right::IssueOpen],
-        (
-            "issue",
-            Some("edit" | "comment" | "reopen" | "transfer" | "pin" | "unpin" | "lock" | "unlock"),
-        ) => {
-            found.rights = vec![Right::IssueUpdate];
+    match host.effect(group, action) {
+        Effect::Reads => {}
+        Effect::Writes { right, proof } => {
+            found.rights = vec![right];
+            found.needs_proof = proof;
         }
-        ("issue", Some("close")) => found.rights = vec![Right::IssueClose],
-        ("issue", Some("view" | "list" | "status")) => {}
-        ("pr", Some("create")) => {
-            found.rights = vec![Right::PullRequestOpen];
-            found.needs_proof = true;
-        }
-        ("pr", Some("edit" | "comment" | "ready" | "review" | "reopen" | "update-branch")) => {
-            found.rights = vec![Right::PullRequestUpdate];
-        }
-        ("pr", Some("close")) => found.rights = vec![Right::PullRequestClose],
-        ("pr", Some("merge")) => {
-            found.rights = vec![Right::PullRequestMerge];
+        Effect::Merges {
+            right,
+            permanent,
+            said,
+        } => {
+            found.rights = vec![right];
             found.needs_proof = true;
             match context.pull_request_base {
-                Some("main" | "gh-pages") => {
-                    found.developer = Some("merging into `main` and `gh-pages`");
-                }
+                Some(base) if permanent.contains(&base) => found.developer = Some(said),
                 // What it merges into must be known, or it could be one of them.
                 None => {
                     found.developer =
@@ -570,14 +568,11 @@ fn gh(rest: &[&str], context: &Context<'_>) -> Step {
                 Some(_) => {}
             }
         }
-        ("pr", Some("view" | "list" | "status" | "diff" | "checks")) => {}
-        ("release", Some("view" | "list" | "download")) => {}
-        ("release", _) => found.developer = Some("releases"),
-        ("repo", Some("view" | "list" | "clone")) => {}
-        ("auth", Some("status")) => {}
-        ("run", Some("view" | "list" | "watch")) => {}
-        ("api", _) => return unknown("gh api", "a call of the API can write anything"),
-        _ => return unknown(&name, "this tracker command has no kind of step yet"),
+        Effect::Developer(what) => found.developer = Some(what),
+        Effect::Anything(why) => return unknown(&format!("{program} {group}"), why),
+        Effect::Unknown => {
+            return unknown(&name, "this tracker command has no kind of step yet");
+        }
     }
     found
 }
@@ -747,6 +742,7 @@ mod tests {
             pull_request_base: None,
             proof: &proven,
             protected: &FILES_OF_A_TOOL,
+            hosts: &[],
         };
         decide(&Shell { command }, &context)
     }
@@ -814,11 +810,7 @@ mod tests {
     #[test]
     fn e07_t02_c2_a_right_belongs_to_the_kind_of_step_and_not_to_the_tool() {
         let feature = Some("feature/E07-T02-x");
-        for command in [
-            "gh issue create --title x",
-            "devflow task start E07-T02",
-            "devflow epic start E08",
-        ] {
+        for command in ["devflow task start E07-T02", "devflow epic start E08"] {
             assert!(
                 is_ask(&decide_with(command, &["git"], feature, Proof::Complete)),
                 "{command}"
@@ -829,21 +821,6 @@ mod tests {
                 "{command}"
             );
         }
-        assert!(is_ask(&decide_with(
-            "gh issue close 4",
-            &["issue:open"],
-            feature,
-            Proof::Complete
-        )));
-        assert_eq!(
-            decide_with(
-                "gh issue close 4",
-                &["issue:close"],
-                feature,
-                Proof::Complete
-            ),
-            Decision::Allow
-        );
         assert!(is_ask(&decide_with(
             "devflow task clean",
             &["git"],
@@ -866,13 +843,7 @@ mod tests {
             Decision::Allow
         );
         // An unknown writing command is asked, also with everything granted.
-        for command in [
-            "gh api -X POST repos/x/y/issues",
-            "gh gist create f",
-            "git frobnicate",
-            "devflow frobnicate",
-            "curl x",
-        ] {
+        for command in ["git frobnicate", "devflow frobnicate", "curl x"] {
             assert!(
                 is_ask(&decide_with(command, &all(), feature, Proof::Complete)),
                 "{command}"
@@ -880,8 +851,6 @@ mod tests {
         }
         // Reading needs no right.
         for command in [
-            "gh pr view 3",
-            "gh issue list",
             "git log --oneline",
             "devflow status",
             "devflow sync status",
@@ -972,7 +941,6 @@ mod tests {
         let feature = Some("feature/E07-T02-x");
         for command in [
             "git tag v1.0.0",
-            "gh release create v1",
             "devflow rights grant git",
             "devflow secrets allow x y",
             "devflow epic start --approved",
@@ -1034,35 +1002,6 @@ mod tests {
         }
         assert_eq!(
             decide_with("git push", &all(), feature, Proof::Complete),
-            Decision::Allow
-        );
-        // A merge into `main` is the developer's, whatever is granted.
-        let rights = rights(&all());
-        let complete = || Proof::Complete;
-        let context = Context {
-            rights: &rights,
-            branch: feature,
-            pull_request_base: Some("main"),
-            proof: &complete,
-            protected: &FILES_OF_A_TOOL,
-        };
-        assert!(
-            matches!(decide(&Shell { command: "gh pr merge 4 --squash" }, &context), Decision::Ask(text) if text.contains("`main` and `gh-pages`"))
-        );
-        let context = Context {
-            rights: &rights,
-            branch: feature,
-            pull_request_base: Some("develop"),
-            proof: &complete,
-            protected: &FILES_OF_A_TOOL,
-        };
-        assert_eq!(
-            decide(
-                &Shell {
-                    command: "gh pr merge 4 --squash"
-                },
-                &context
-            ),
             Decision::Allow
         );
         // A refusal beats a question in a command line with both.
@@ -1348,6 +1287,7 @@ mod tests {
             pull_request_base: None,
             proof: &proven,
             protected: &FILES_OF_A_TOOL,
+            hosts: &[],
         };
         let shell = Shell {
             command: "git push --force",
