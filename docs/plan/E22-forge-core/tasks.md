@@ -22,7 +22,7 @@ Out of scope: moving a caller; the wait for a run (E23); an adapter of another h
 Documents: docs/architecture/adr (new record 0010)
 
 ## T02 github-adapter
-status: planned | issue: | branch: | pr: | depends: T01
+status: in_progress | issue: github#349 | branch: feature/E22-T02-github-adapter | pr: | depends: T01
 Goal: Everything specific to GitHub is in one adapter, and its behaviour does not change.
 - [ ] E22-T02-C1: The GitHub adapter fills the contract with the same `gh` calls; the tests of `src/adapters/github.rs` pass with the same expectations.
 - [ ] E22-T02-C2: The answers of `gh` (missing, not logged in, not reached) and the messages that name GitHub and `https://cli.github.com` live in the adapter; `src/core/connection.rs` names no host.

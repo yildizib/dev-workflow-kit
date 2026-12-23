@@ -2,6 +2,7 @@
 //! of the contract that needs a host says so (decision record 0010).
 use std::path::{Path, PathBuf};
 
+use crate::adapters::forges;
 use crate::core::connection::{Connection, Local};
 use crate::core::forge::{self, CodeHost, Forge, PullRequest};
 use crate::core::sync::{Issue, Pull};
@@ -102,6 +103,6 @@ impl Forge for LocalOnly {
     }
 
     fn connection(&self, _: &Path, _: bool) -> Connection {
-        Connection::Local(Local::NoTracker)
+        Connection::Local(Local::NoTracker(forges::how_to_connect()))
     }
 }
