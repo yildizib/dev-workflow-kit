@@ -145,7 +145,7 @@ pub fn ship(
         "{notes}\nShip hotfix {version}? This merges {branch} into {MAIN}, sets the tag {tag} and \
          publishes the release. Type yes or no: "
     );
-    if terminal::ask(&question)? != "yes" {
+    if terminal::decide(&question)? != "yes" {
         return Ok(Err(format!(
             "hotfix {version} was not shipped: the answer was not yes."
         )));
@@ -263,7 +263,7 @@ fn ship_release_fix(
         id = on.epic.id,
         name = on.epic.name
     );
-    if terminal::ask(&question)? != "yes" {
+    if terminal::decide(&question)? != "yes" {
         return Ok(Err(
             "the fix was not shipped: the answer was not yes.".to_owned()
         ));

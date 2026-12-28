@@ -50,7 +50,7 @@ fn finished(name: &str, manual: bool) -> io::Result<TempDir> {
 }
 
 /// The epic is verified and reviewed, and both are committed.
-fn ready(name: &str, manual: bool) -> io::Result<TempDir> {
+pub fn ready(name: &str, manual: bool) -> io::Result<TempDir> {
     let dir = finished(name, manual)?;
     let (code, text) = crate::epic_verify::verified(&dir)?;
     assert_eq!(code, Some(0), "{text}");

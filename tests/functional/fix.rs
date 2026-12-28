@@ -860,7 +860,7 @@ fn hotfix_ship(dir: &TempDir, typed: &str, assets: &str) -> io::Result<(Option<i
     ))
 }
 
-fn packaged_hotfix(name: &str) -> io::Result<TempDir> {
+pub fn packaged_hotfix(name: &str) -> io::Result<TempDir> {
     let dir = fix_base(name, HOTFIX_PLAN, HOTFIX_PACKAGE)?;
     dir.git(&["tag", "v1.0.0", "main"])?;
     set_version(&dir, "1.0.1")?;

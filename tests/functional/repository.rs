@@ -1,7 +1,7 @@
 //! A temporary folder with git, away from the git configuration of the user.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -11,6 +11,22 @@ pub struct TempDir {
     /// The devflow home, beside the folder and not in it, as for a real project.
     home: PathBuf,
 }
+
+/// One step of the developer in a terminal: `on` is waited for in what came since the last step.
+/// An empty `on` waits for any question of the developer.
+pub struct Step<'a> {
+    pub on: &'a str,
+    pub then: Then<'a>,
+}
+
+pub enum Then<'a> {
+    Type(&'a str),
+    /// Makes an empty file, from the folder of the project.
+    Touch(&'a str),
+}
+
+/// How the questions end that wait for an answer.
+const QUESTIONS: [&str; 2] = ["Type yes or no: ", "(Enter is here): "];
 
 impl TempDir {
     /// `name` must be unique among the tests; they run side by side.
@@ -120,7 +136,26 @@ impl TempDir {
         mark: &str,
         env: &[(&str, String)],
     ) -> io::Result<Output> {
-        let program = env!("CARGO_BIN_EXE_devflow");
+        // Each line answers the next question: what is typed before a question is dropped.
+        let steps: Vec<Step> = typed
+            .split_inclusive('\n')
+            .map(|line| Step {
+                on: "",
+                then: Then::Type(line),
+            })
+            .collect();
+        self.steps_in_terminal(env!("CARGO_BIN_EXE_devflow"), args, &steps, mark, env)
+    }
+
+    /// Runs `program` in a terminal of its own and does the steps, one after the other.
+    pub fn steps_in_terminal(
+        &self,
+        program: &str,
+        args: &[&str],
+        steps: &[Step],
+        mark: &str,
+        env: &[(&str, String)],
+    ) -> io::Result<Output> {
         let mut command = self.command("script", &self.path);
         // The two systems have two programs with this name.
         if cfg!(target_os = "macos") {
@@ -145,12 +180,72 @@ impl TempDir {
             .spawn()?;
         // It stays open until the end: a closed one would be the end of the typed text too.
         let mut input = child.stdin.take();
-        if let Some(input) = &mut input {
-            input.write_all(typed.as_bytes())?;
+        let mut screen = child.stdout.take();
+        let mut shown = Vec::new();
+        let mut seen = 0;
+        let mut steps = steps.iter().peekable();
+        let mut part = [0; 4096];
+        while let Some(screen) = &mut screen {
+            while let Some(step) = steps.peek()
+                && let Some(end) = end_of(&shown[seen..], step.on)
+            {
+                seen += end;
+                match step.then {
+                    Then::Type(text) => {
+                        if let Some(input) = &mut input {
+                            input.write_all(text.as_bytes())?;
+                        }
+                    }
+                    Then::Touch(file) => fs::write(self.path.join(file), "")?,
+                }
+                steps.next();
+            }
+            match screen.read(&mut part)? {
+                0 => break,
+                count => shown.extend_from_slice(&part[..count]),
+            }
         }
-        let output = child.wait_with_output();
+        let mut output = child.wait_with_output()?;
         drop(input);
-        output
+        output.stdout = shown;
+        Ok(output)
+    }
+
+    /// Runs devflow in a terminal in which `early` was typed before it started, and does the steps
+    /// afterwards. `.git/tty-before` and `.git/tty-after` hold the state of the terminal.
+    pub fn devflow_typed_ahead(
+        &self,
+        args: &[&str],
+        early: &str,
+        steps: Vec<Step>,
+        env: &[(&str, String)],
+    ) -> io::Result<Output> {
+        // The shell lives on after Ctrl-C, to write down the state of the terminal.
+        let devflow = env!("CARGO_BIN_EXE_devflow");
+        self.script(
+            ".git/ahead.sh",
+            &format!(
+                "#!/bin/sh\ntrap : INT\nstty -g > .git/tty-before\necho READY\n\
+                 until [ -e .git/go ]; do sleep 0.05; done\n'{devflow}' \"$@\"\ncode=$?\n\
+                 stty -g > .git/tty-after\nexit $code\n"
+            ),
+        )?;
+        let _ = fs::remove_file(self.path.join(".git/go"));
+        let last = early.trim_end().lines().last().unwrap_or_default();
+        let mut all = vec![
+            Step {
+                on: "READY",
+                then: Then::Type(early),
+            },
+            // The terminal shows what was typed when it has it.
+            Step {
+                on: last,
+                then: Then::Touch(".git/go"),
+            },
+        ];
+        all.extend(steps);
+        let script = self.path.join(".git/ahead.sh").display().to_string();
+        self.steps_in_terminal(&script, args, &all, "", env)
     }
 
     /// Writes an executable script with its folder. A child process writes it: a file that this
@@ -227,4 +322,18 @@ pub fn install_a_package(dir: &TempDir) -> io::Result<()> {
     let found = dir.command("sh", dir.path()).arg("find.sh").status()?;
     assert!(found.success(), "the working copy has the package");
     Ok(())
+}
+
+/// Where the first `text`, or the first question for an empty one, ends in `shown`.
+fn end_of(shown: &[u8], text: &str) -> Option<usize> {
+    let one = [text];
+    let wanted: &[&str] = if text.is_empty() { &QUESTIONS } else { &one };
+    wanted
+        .iter()
+        .filter_map(|text| {
+            let text = text.as_bytes();
+            let at = shown.windows(text.len()).position(|part| part == text)?;
+            Some(at + text.len())
+        })
+        .min()
 }

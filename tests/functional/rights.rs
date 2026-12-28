@@ -6,7 +6,7 @@ use std::process::Output;
 
 use crate::repository::TempDir;
 
-fn project(name: &str) -> io::Result<TempDir> {
+pub fn project(name: &str) -> io::Result<TempDir> {
     let dir = TempDir::new(name)?;
     dir.git(&["init", "--quiet"])?;
     fs::write(dir.path().join("README"), "x")?;
@@ -22,7 +22,7 @@ fn said(output: &Output) -> (Option<i32>, String) {
     )
 }
 
-fn show(dir: &TempDir) -> io::Result<String> {
+pub fn show(dir: &TempDir) -> io::Result<String> {
     let output = dir.devflow(dir.path(), &["rights", "show"])?;
     let (code, text) = said(&output);
     assert_eq!(code, Some(0), "{text}");

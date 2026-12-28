@@ -81,7 +81,7 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
          and publishes the release. Type yes or no: ",
         branch = release::branch(&version)
     );
-    if terminal::ask(&question)? != "yes" {
+    if terminal::decide(&question)? != "yes" {
         return Ok(Err(format!(
             "release {version} was not shipped: the answer was not yes."
         )));
@@ -152,7 +152,7 @@ pub(crate) fn ask_where_built(forge: &dyn Forge) -> Result<Built, DocumentError>
     let host = forge.shown_name();
     let question =
         format!("Build the packages here or on {host}? Type here or host (Enter is here): ");
-    Ok(match terminal::ask(&question)?.as_str() {
+    Ok(match terminal::decide(&question)?.as_str() {
         "host" => Built::OnTheHost,
         _ => Built::Here,
     })

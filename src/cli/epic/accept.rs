@@ -73,7 +73,7 @@ pub fn accept(dir: &Path) -> Answer {
     let mut text = text;
     for (label, shows) in proof::open_rows(&text) {
         let question = format!("{label}: {shows}\nIs this so? Type yes or no: ");
-        if terminal::ask(&question)? != "yes" {
+        if terminal::decide(&question)? != "yes" {
             return Ok(Err(format!("{label} was not answered with yes.")));
         }
         match proof::with_answer(&text, &label, &date) {
@@ -83,7 +83,7 @@ pub fn accept(dir: &Path) -> Answer {
     }
     let demo = proof::demo(&text).unwrap_or_default();
     let question = format!("{demo}\nDo you accept the epic {name}? Type yes or no: ");
-    if terminal::ask(&question)? != "yes" {
+    if terminal::decide(&question)? != "yes" {
         return Ok(Err(format!(
             "{name} was not accepted: the answer was not yes."
         )));
