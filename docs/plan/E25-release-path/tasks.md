@@ -43,7 +43,7 @@ Out of scope: the copy of the commit hook, which keeps its rule
 Documents: docs/commands.md, docs/forge-adapters.md
 
 ## T04 copies-outside-the-project
-status: verified | issue: github#387 | branch: feature/E25-T04-copies-outside-the-project | pr: | depends: T03
+status: completed | issue: github#387 | branch: feature/E25-T04-copies-outside-the-project | pr: #388 (d723946) | depends: T03
 Goal: No tool finds the installed packages of the working copy from a copy of devflow.
 - [x] E25-T04-C1: Every copy lies outside the folder of the project, in a place of its own for each project and each worktree.
 - [x] E25-T04-C2: In a project whose check needs an installed package that `setup:` does not install, `release verify` and `epic verify` are red, although the working copy has the package.
