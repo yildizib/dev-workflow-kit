@@ -90,3 +90,10 @@ Goal: The path of a release is walked once more in the container of the field te
 - [x] E25-T08-C2 [manual]: G15, G17, G18, G19, G20, G21, G23, G24, G30 and G31 are tried again there, and the result of each is written into the field test note.
 Out of scope: the findings of the other epics
 Documents: docs/brainstorm/2026-12-28-field-test.md
+
+## T09 one-builder
+status: planned | issue: - | branch: - | pr: - | depends: T08
+Goal: The packages of a release that were built here are not replaced by a run of the host that still builds.
+- [ ] E25-T09-C1: When an earlier run of the host for the tag still builds, `release ship` with `here` uploads nothing and names the run and the two ways on: wait until it ends, or cancel it on the host.
+Out of scope: stopping the run on the host
+Documents: docs/commands.md
