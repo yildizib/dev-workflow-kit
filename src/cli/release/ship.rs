@@ -14,11 +14,10 @@ use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::core::forge::RunEnd;
 use crate::core::forge::{Forge, PullRequest, State};
+use crate::core::kit::MAIN;
 use crate::core::release;
 use crate::core::version;
 use crate::formats::config::{Config, Package};
-
-const MAIN: &str = "main";
 
 /// Ships the release of the checked-out branch, for the code that the full QA was green for.
 pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {

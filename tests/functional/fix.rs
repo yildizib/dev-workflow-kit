@@ -901,3 +901,113 @@ fn e23_t06_c4_fix_ship_takes_the_same_two_ways_to_the_packages() -> io::Result<(
     assert!(text.contains("Hotfix 1.0.1 is shipped"), "{text}");
     Ok(())
 }
+
+const FIX_FOLDER: &str = "docs/plan/E04-card-crash";
+
+/// Fills in the frames that `fix start` wrote, so that the epic can be approved.
+fn fill_in(dir: &TempDir, folder: &str, epic: &str) -> io::Result<()> {
+    let about = dir.path().join(folder).join("epic.md");
+    let text = fs::read_to_string(&about)?;
+    fs::write(
+        &about,
+        text.replace("## Epic criteria\n", "## Epic criteria\n\n- It is gone.\n"),
+    )?;
+    let tasks = format!(
+        "# {epic}: tasks\n\n## T01 crash\nstatus: planned | issue: | branch: | pr: | depends: none\n\
+         Goal: The crash is gone.\n- [ ] {epic}-T01-C1: The crash is gone.\nOut of scope: refunds\n\
+         Documents: none\n"
+    );
+    fs::write(dir.path().join(folder).join("tasks.md"), tasks)
+}
+
+/// A project whose release was merged into `main` as devflow does it: the merge commit on `main`
+/// never comes into `develop`.
+fn released_by_devflow(name: &str) -> io::Result<TempDir> {
+    let dir = project(name, PLAN)?;
+    dir.git(&["branch", "main"])?;
+    fs::write(dir.path().join("later.txt"), "later\n")?;
+    dir.commit_all()?;
+    dir.git(&["checkout", "--quiet", "main"])?;
+    dir.git(&["merge", "--quiet", "--no-ff", "-m", "Release", "develop"])?;
+    dir.git(&["tag", "v0.1.0"])?;
+    dir.git(&["checkout", "--quiet", "develop"])?;
+    fs::write(dir.path().join("unreleased.txt"), "next\n")?;
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+#[test]
+fn e25_t01_c1_a_hotfix_after_a_release_of_devflow_is_approved() -> io::Result<()> {
+    let dir = released_by_devflow("fix-approve-hotfix")?;
+    let main = dir.git_answer(&["rev-parse", "main"])?;
+    let (code, said) = fix_start(&dir, &["card-crash"])?;
+    assert_eq!(code, Some(0), "{said}");
+    fill_in(&dir, FIX_FOLDER, "E04")?;
+    let (code, said) = run(&dir, &["epic", "start", "--approved"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD~1"])?, main);
+    let about = read(&dir, &format!("{FIX_FOLDER}/epic.md"))?;
+    assert!(about.contains("Status: accepted ("), "{about}");
+    Ok(())
+}
+
+#[test]
+fn e25_t01_c2_a_release_fix_is_approved_on_top_of_the_release_notes() -> io::Result<()> {
+    let dir = with_release_branch("fix-approve-release", Some(RED))?;
+    dir.git(&["checkout", "--quiet", "release/0.1.0"])?;
+    fs::write(dir.path().join("notes.txt"), "0.1.0\n")?;
+    dir.commit_all()?;
+    let release = dir.git_answer(&["rev-parse", "HEAD"])?;
+    let (code, said) = fix_start(&dir, &["card-crash", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
+    fill_in(&dir, FIX_FOLDER, "E04")?;
+    let (code, said) = run(&dir, &["epic", "start", "--approved"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD~1"])?, release);
+    Ok(())
+}
+
+#[test]
+fn e25_t01_c3_a_branch_with_a_commit_of_its_own_is_refused_with_its_own_base() -> io::Result<()> {
+    let hotfix = released_by_devflow("fix-own-commit")?;
+    let release = with_release_branch("fix-own-commit-release", Some(RED))?;
+    let epic = project("epic-own-commit", PLAN)?;
+    let release_words = ["card-crash", "--release", "0.1.0"];
+    assert_eq!(fix_start(&hotfix, &["card-crash"])?.0, Some(0));
+    assert_eq!(fix_start(&release, &release_words)?.0, Some(0));
+    assert_eq!(run(&epic, &["epic", "start", "E02"])?.0, Some(0));
+    for (dir, base) in [
+        (&hotfix, "main"),
+        (&release, "release/0.1.0"),
+        (&epic, "develop"),
+    ] {
+        fs::write(dir.path().join("own.txt"), "own\n")?;
+        dir.git(&["add", "own.txt"])?;
+        dir.git(&["commit", "--quiet", "-m", "own"])?;
+        let (code, said) = run(dir, &["epic", "start", "--approved"])?;
+        assert_eq!(code, Some(1), "{base}: {said}");
+        let advice = format!("`git reset --soft {base}`");
+        assert!(said.contains(&advice), "{base}: {said}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t01_c4_the_review_of_a_fix_names_the_changes_since_its_own_base() -> io::Result<()> {
+    let dir = fix_epic("fix-review-base", &tests(&GREEN))?;
+    let (code, said) = run(&dir, &["epic", "review"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("`git diff main...HEAD`"), "{said}");
+    let plan = read(&dir, "docs/plan/plan.md")?;
+    let release_fix = plan.replace("fix: hotfix", "fix: release");
+    change(&dir, "docs/plan/plan.md", &release_fix)?;
+    let version = plan
+        .split("## Release ")
+        .nth(1)
+        .and_then(|rest| rest.split(':').next());
+    let (code, said) = run(&dir, &["epic", "review"])?;
+    assert_eq!(code, Some(0), "{said}");
+    let expected = format!("`git diff release/{}...HEAD`", version.unwrap_or_default());
+    assert!(said.contains(&expected), "{said}");
+    Ok(())
+}

@@ -13,12 +13,12 @@ that no test can prove E25-T01-C3 [manual]: ...
 -->
 
 ## T01 base-of-the-branch
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#381 | branch: feature/E25-T01-base-of-the-branch | pr: | depends: none
 Goal: A fix epic is approved and reviewed against the branch it was cut from.
-- [ ] E25-T01-C1: After a release whose merge commit on `main` is not in `develop`, `epic start --approved` on a new hotfix records the approval as the first commit of the branch.
-- [ ] E25-T01-C2: On a release fix it does the same, while the release branch holds the commit with the release notes.
-- [ ] E25-T01-C3: A branch with a commit of its own is still refused, and the message names the base of this branch (`main`, `release/<version>` or `develop`) in its `git reset --soft`.
-- [ ] E25-T01-C4: `epic review` on a fix epic names the changes since its own base, not since `develop`.
+- [x] E25-T01-C1: After a release whose merge commit on `main` is not in `develop`, `epic start --approved` on a new hotfix records the approval as the first commit of the branch.
+- [x] E25-T01-C2: On a release fix it does the same, while the release branch holds the commit with the release notes.
+- [x] E25-T01-C3: A branch with a commit of its own is still refused, and the message names the base of this branch (`main`, `release/<version>` or `develop`) in its `git reset --soft`.
+- [x] E25-T01-C4: `epic review` on a fix epic names the changes since its own base, not since `develop`.
 Out of scope: what `release finish` merges back
 Documents: docs/commands.md
 
