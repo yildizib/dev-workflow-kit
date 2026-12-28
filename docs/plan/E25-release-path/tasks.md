@@ -33,7 +33,7 @@ Out of scope: raising the version (E26)
 Documents: docs/commands.md
 
 ## T03 setup-in-the-copies
-status: verified | issue: github#385 | branch: feature/E25-T03-setup-in-the-copies | pr: | depends: T02
+status: completed | issue: github#385 | branch: feature/E25-T03-setup-in-the-copies | pr: #386 (9b0fcba) | depends: T02
 Goal: Every copy that runs commands of the project has the packages that its own code names.
 - [x] E25-T03-C1: `release verify` and the full QA of `fix ship` run `setup:` before the checks every time, and a setup that fails makes the QA red.
 - [x] E25-T03-C2: `epic verify` runs `setup:` again when the content of its copy changed since the last run, and not when it is the same.
