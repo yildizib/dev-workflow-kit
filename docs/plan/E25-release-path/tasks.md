@@ -23,7 +23,7 @@ Out of scope: what `release finish` merges back
 Documents: docs/commands.md
 
 ## T02 agent-cuts-a-release
-status: verified | issue: github#383 | branch: feature/E25-T02-agent-cuts-a-release | pr: | depends: T01
+status: completed | issue: github#383 | branch: feature/E25-T02-agent-cuts-a-release | pr: #384 (64f92db) | depends: T01
 Goal: The agent runs `release start`, and notes that are there already do not end in a raw error.
 - [x] E25-T02-C1: `release start` with the mark of an agent and its tag cuts the branch and commits the notes, without a secret review before it.
 - [x] E25-T02-C2: A secret in the text of the notes still stops the commit, and the branch and the file are taken back.
