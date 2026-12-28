@@ -3,6 +3,7 @@
 use std::fs;
 use std::io;
 
+use crate::release::set_up;
 use crate::repository::TempDir;
 use crate::task_finish::{finish, verify};
 use crate::task_start::{TASKS, run};
@@ -400,4 +401,34 @@ fn e12_t02_c3_a_result_for_older_code_is_never_called_a_proof_to_commit() {
         "{unknown}"
     );
     assert!(!unknown.contains("proof is written"), "{unknown}");
+}
+
+#[test]
+fn e25_t03_c2_the_setup_runs_again_only_when_the_copy_changed() -> io::Result<()> {
+    let dir = finished("epic-verify-setup")?;
+    let setup = "test -f wanted.txt || exit 1\necho epic >> \"$(git rev-parse --git-common-dir)/setup.log\"\n";
+    fs::write(dir.path().join("setup.sh"), setup)?;
+    fs::write(dir.path().join("wanted.txt"), "one\n")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let config = format!("setup: sh setup.sh\n{config}");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let mut runs = Vec::new();
+    for wanted in ["one\n", "one\n", "two\n", "two\n"] {
+        if read(&dir, "wanted.txt")? != wanted {
+            change(&dir, "wanted.txt", wanted)?;
+        }
+        let (code, text) = epic_verify(&dir)?;
+        assert_eq!(code, Some(0), "{text}");
+        runs.push(set_up(&dir)?.len());
+    }
+    assert_eq!(runs, [1, 0, 1, 0]);
+    // One that failed is not taken as done.
+    dir.git(&["rm", "--quiet", "wanted.txt"])?;
+    dir.commit_all()?;
+    for _ in 0..2 {
+        let (code, text) = epic_verify(&dir)?;
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("the setup command failed"), "{text}");
+    }
+    Ok(())
 }

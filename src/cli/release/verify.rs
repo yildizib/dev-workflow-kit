@@ -9,7 +9,7 @@ use crate::adapters::project_files;
 use crate::cli::Exit;
 use crate::cli::documents::{DocumentError, today};
 use crate::cli::secrets;
-use crate::cli::task::run_checks;
+use crate::cli::task::run_prepared;
 use crate::core::kit::CONFIG;
 use crate::core::release;
 use crate::core::version;
@@ -108,7 +108,7 @@ pub(crate) fn full_qa(
         folder.display()
     )?;
     // Nothing is narrowed to what changed: every check of the project, and every test.
-    let mut outcome = run_checks(&folder, &config, false, |_| true, out)?;
+    let mut outcome = run_prepared(&folder, &config, |_| true, out)?;
     writeln!(out, "\nSecret scan over the whole history of the branch")?;
     let history = repository.history_blobs(&commit)?;
     let found = secrets::committed(repository, &commit, &history)?;
