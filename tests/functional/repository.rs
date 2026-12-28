@@ -54,6 +54,12 @@ impl TempDir {
         Ok(())
     }
 
+    /// Gives the project a name for commits, for a test that lets git or devflow commit.
+    pub fn name_the_committer(&self) -> io::Result<()> {
+        self.git(&["config", "user.name", "Test"])?;
+        self.git(&["config", "user.email", "test@example.com"])
+    }
+
     /// Commits everything that is not ignored, without the hooks.
     pub fn commit_all(&self) -> io::Result<()> {
         self.git(&["add", "--all"])?;
@@ -276,6 +282,10 @@ impl TempDir {
             .env("DEVFLOW_HOME", &self.home)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            // git makes up no name from the machine, so a test that lacks one fails everywhere.
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", "user.useConfigOnly")
+            .env("GIT_CONFIG_VALUE_0", "true")
             // Never find a repository above the temporary folder.
             .env("GIT_CEILING_DIRECTORIES", &self.parent);
         // Set when the tests are started by a git hook.
@@ -336,4 +346,15 @@ fn end_of(shown: &[u8], text: &str) -> Option<usize> {
             Some(at + text.len())
         })
         .min()
+}
+
+#[test]
+fn e25_t10_c1_a_test_project_without_a_name_for_commits_cannot_commit() -> io::Result<()> {
+    let dir = TempDir::new("no-name-for-commits")?;
+    dir.git(&["init", "--quiet"])?;
+    let words = ["commit", "--quiet", "--allow-empty", "--message=one"];
+    let refused = dir.command("git", dir.path()).args(words).output()?;
+    assert!(!refused.status.success(), "{refused:?}");
+    dir.name_the_committer()?;
+    dir.git(&words)
 }

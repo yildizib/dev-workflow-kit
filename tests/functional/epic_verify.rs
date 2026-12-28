@@ -310,6 +310,19 @@ fn e11_t03_c3_a_run_that_is_killed_writes_no_proof_and_the_next_one_starts_anew(
 }
 
 #[test]
+fn e25_t10_c2_what_a_killed_run_left_half_written_does_not_stop_the_next_one() -> io::Result<()> {
+    let dir = finished("epic-verify-half-written")?;
+    assert_eq!(epic_verify(&dir)?.0, Some(0));
+    fs::remove_file(dir.path().join(PROOF))?;
+    fs::write(folder(&dir).join("epic-setup"), "")?;
+    fs::write(folder(&dir).join("epic-setup.devflow-new"), "")?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(read(&dir, PROOF)?.contains("verified"), "{text}");
+    Ok(())
+}
+
+#[test]
 fn e11_t06_c2_an_epic_verify_inside_a_run_of_epic_verify_is_a_call_of_its_own() {
     let outer = finished("epic-verify-outer").unwrap();
     let inner = finished("epic-verify-inner").unwrap();
