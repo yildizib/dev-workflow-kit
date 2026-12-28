@@ -1,0 +1,112 @@
+# field-test
+
+Status: planned as E25, E26, E27, E28, E29 (2026-12-28)
+
+## Question
+
+Can a solo developer take a product that is not written in Rust from the idea to a release and a hotfix with devflow 0.3.0, without a way out by hand? What has to change where the answer is no?
+
+## What we know
+
+**The test (2026-12-28).** devflow at 9256cdd, built in a Docker container without network. Product: a small command-line tool in TypeScript (Node 24). GitHub was a stand-in for `gh` that merges for real in a local origin and runs the steps of the release workflow. Reached: v0.1.0, v0.1.1 (a hotfix while an epic was open), v0.2.0, one cancelled epic. It took several ways out by hand, above all for the release fix and the hotfix.
+
+**Limits.** The stand-in proves no delays, branch protection, rights or runners of GitHub. The hooks got events in the format of Claude Code, not a real session. One person played the developer and the agent.
+
+**This repository is in the state of G23 too:** the merge commit of release 0.3.0 on `main` (6880e24) is not in `develop`. Until 0.4.0 a hotfix needs a pull request from `main` into `develop` first.
+
+**Findings, high**
+
+| ID | Finding |
+|---|---|
+| G01 | `trackers: github` cannot be committed before the first check commands exist. |
+| G03 | A task name with spaces passes every check and fails at `task start`. |
+| G05 | The results of the functional, screen and end-to-end checks are never read, so only `tests` can prove an `[epic]` criterion. |
+| G15 | The agent can never run `release start`: its commit asks for a secret review, and everything is rolled back before one can be made. |
+| G17 | `release verify` never runs `setup:`. A Node project passes by accident, with the `node_modules` of the folder above. |
+| G19 | The approval of a release fix is refused, and the advice (`git reset --soft develop`) leads to a pull request that cannot be merged. |
+| G21 | With packages built "here" the pushed tag starts the workflow too, and its packages replace the ones the developer saw. |
+| G23 | After a release made by devflow no hotfix can be approved. The advice stages unreleased work as deleted. |
+
+**Findings, medium**
+
+| ID | Finding |
+|---|---|
+| G04 | Every approval is asked twice, before and after the secret review. |
+| G07 | The hook knows `cargo` but not `npm`, `npx` or `node`: asked every time in Claude Code, blocked in Codex and OpenCode. |
+| G11 | A document that was not updated is only noticed by `task finish`, and correcting it makes the proof invalid. |
+| G13 | After the last epic no branch is right for raising the version. |
+| G14 | The release workflow only comes with `migrate kit`, and nothing says that it is missing. |
+| G16 | The agent merges a `kit/` branch into `develop` without a question. |
+| G18 | One cause in the full QA gives one task for each red check, with criteria that no test can prove. |
+| G24 | What is typed during the full QA answers the question "Ship?". |
+| G27 | The criteria of the epic itself are never checked and not shown at the acceptance. |
+| G28 | A task that depends on a cancelled one is blocked, and `epic check` does not say so. |
+| G29 | A `docs/` branch brings code into `develop` without a task, a proof or tests; locally also by a fast-forward. |
+| G30 | `release start` fails with a raw error when the release notes exist. |
+| G31 | The copy of `epic verify` keeps old dependencies. |
+| G32 | Checks that do nothing (`true`) are green. |
+| G33 | Without the hook of a tool the agent can record an approval of the developer by itself. |
+
+**Findings, low**
+
+| ID | Finding |
+|---|---|
+| G02 | The next step after a dropped topic contradicts the rule for closing a planned one. |
+| G06 | The hook says that `config.yml` cannot be read, but not which line is wrong. |
+| G08 | After a failed command the hook still says that a step is done. |
+| G09 | The line of `setup:` in the output of `epic verify` has no name. |
+| G10 | The demo of `epic accept` leaves `setup:` out. |
+| G12 | `status` shows the verify run of an epic that is closed. |
+| G20 | Messages of a fix epic name steps that do not exist for it. |
+| G22 | `release finish` is asked as a step of the developer, but section 15 gives it to the agent; merged `docs/` and `kit/` branches stay on the remote. |
+| G25 | Nothing says how `develop` gets into an open epic, and the plain merge of the agent stops half way. |
+| G26 | The issue of a started task is lost when its first commit is missing. |
+
+**What worked well.** The task loop, work without a connection with one `sync push` afterwards, the locks on criteria, proofs, status and hooks, the version check, the resume of a failed ship, the secret scanner.
+
+## Options
+
+**When**
+1. A hotfix 0.3.1 for the release path, the rest in 0.4.0. Opens the hotfix path sooner, costs a second release round.
+2. Everything in 0.4.0. Chosen by the developer.
+3. Only 0.3.1, the rest as debts. Leaves the first day and Node projects broken.
+
+**Criteria of an epic (G27)**
+1. `epic accept` asks for each one. No proof but the attention of the developer.
+2. An ID for each, and a test or `[manual]`. Chosen by the developer: the strongest guard.
+3. Only show them. Easy to overlook.
+
+**Approvals without a hook (G33)**
+1. The hook leaves a mark when it asks, and the command of an agent needs that mark. Chosen: the flow in Claude Code stays the same. The mark stops an accident, not an agent that forges it.
+2. Every approval only in the developer's own terminal. Strongest, but the developer types each one.
+3. Only document the gap.
+
+**Commands without a question (G07)**
+1. The approved check commands, and a list `run:` that the developer keeps. Chosen: works for every language.
+2. Only the exact check commands. A single test file would still be asked.
+3. Rules for each language in devflow. The core would have to know every tool.
+
+**Raising the version (G13)**
+1. `release start` runs a command of the project. Chosen: devflow still knows no build tool. It softens the decision of E21, that devflow raises no version.
+2. A task of the last epic by rule. When it is noticed late, one line needs a whole epic.
+
+## Open questions
+
+- [x] Which release carries the fixes? 0.4.0, no hotfix.
+- [x] How are the criteria of an epic guarded? With an ID and a test or `[manual]`. Epics that are approved already stay valid as they are.
+- [x] Who may record an approval? The agent only after the hook asked; otherwise the developer in a terminal.
+- [x] Which commands run without a question? The approved checks and the list `run:`.
+- [x] Who raises the version? `release start`, with the command `raise_version:` of the project; for a hotfix after its approval.
+- [x] What may a `docs/` branch change? Files under `docs/`, Markdown files and `.gitignore`; everything else is code.
+
+## Direction
+
+Five epics in release 0.4.0, one after the other. The release path comes first, because it blocks. The reports of all kinds of tests (E27) come before the criteria of an epic (E28), which are mostly proven by functional tests. Every fix starts with a red test that repeats the finding. At the end all 33 findings are tried again in the container.
+
+## Rough tasks
+
+- **E25 release-path** (G15, G17, G18, G19, G20, G21, G23, G24, G30, G31): the approval compares with the base of the branch; the commits of devflow need no reading by the agent; `setup:` in the copies, which move out of the project folder; packages from one place; one task for a release fix; clean input before "Ship?"; existing release notes.
+- **E26 first-day** (G01, G03, G13, G14): branch names from task names; the tracker in `init`; the missing workflow in `setup check`; `raise_version:`.
+- **E27 any-language** (G05, G06, G07, G09, G10): reports of all kinds of tests; the list `run:`; the messages around `config.yml` and `setup:`.
+- **E28 gates** (G04, G16, G27, G29, G32, G33): criteria of the epic; the mark of an approval; `kit/` merges; code on `docs/` branches; checks that do nothing.
+- **E29 loose-ends** (G02, G08, G11, G12, G22, G25, G26, G28): the rest, and all 33 findings tried again.

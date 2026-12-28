@@ -155,6 +155,45 @@ Goal: At `release ship` the developer chooses whether the packages are built her
 Out of scope: signing the packages; building other targets than `macos_arm64` and `linux_x64`
 Notes: `local` stays as it is (Docker, OrbStack). `remote` is the adapter of the host; for GitHub a workflow `.github/workflows/release.yml`, written by `init` and `migrate kit`, run by the tag and by hand with the tag as input, that builds the tag in a clean copy and attaches the packages with their checksums. `release ship` waits for the run and stops when it fails. It pays the two debts of E09: a package that cannot be built no longer leaves a tag without a release, and a published release is not published twice. The version check in `release ship` and `fix ship` gets a test of its own: E23 rewrites the package step of `release ship`, so the way to drive a ship that needs the developer's terminal is built there (the debt of E21). The wait for a run of the host is added to the contract of E22 here, where it is first used.
 
+## Release 0.4.0: ready for any project
+
+Must have:
+- a release, a release fix and a hotfix go from start to end without a way out by hand (E25)
+- a new project with a connected host starts without a detour, and its version is raised by the release (E26)
+- a project that is not written in Rust gets the same proof and the same quiet daily work (E27)
+- no gate of the product document can be walked around by accident (E28)
+- every finding of the field test is tried again, and its result is written down (E29)
+
+### E25 release-path
+status: planned | depends: E23
+Goal: A release, a release fix and a hotfix run from start to end with the steps that devflow names.
+Out of scope: raising the version (E26); a real run against GitHub, which comes with the release itself
+Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G15, G17, G18, G19, G20, G21, G23, G24, G30, G31. The approval compares the branch with its own base; a commit written by devflow needs no reading by the agent, while the scanner still runs; `setup:` runs in the copies of the QA, which move out of the project folder; the workflow of the host starts only when `release ship` starts it.
+
+### E26 first-day
+status: planned | depends: E25
+Goal: A new project gets its host, its task branches and its version number without a detour.
+Out of scope: other hosts than GitHub
+Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G01, G03, G13, G14. New setting `raise_version:`, which changes what E21 left out of scope: the project gives the command, devflow runs it.
+
+### E27 any-language
+status: planned | depends: E26
+Goal: A project in any language proves its criteria with every kind of test, and its everyday commands run without a question.
+Out of scope: rules for the tools of a language in the core
+Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G05, G06, G07, G09, G10. New settings: a report for each kind of test under `results:`, and the list `run:`.
+
+### E28 gates
+status: planned | depends: E27
+Goal: The gates that the product document describes hold: criteria of an epic, approvals, `kit/` and `docs/` branches, and checks that check something.
+Out of scope: an agent that forges the mark of an approval on purpose
+Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G04, G16, G27, G29, G32, G33. It needs the reports of E27. Epics that are approved already stay valid.
+
+### E29 loose-ends
+status: planned | depends: E28
+Goal: The remaining findings are fixed, and all 33 are tried again.
+Out of scope: new features
+Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G02, G08, G11, G12, G22, G25, G26, G28. The last task repeats every finding in the container of the field test and writes down the result of each.
+
 ## Not planned yet
 
 Parts of the product document that no epic covers so far:
@@ -177,3 +216,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-23: 0.3.0, E21, E22, E23: The developer approved the corrections of E21, E22 and E23 after the review of the order: the version check for a hotfix moves to fix verify and fix ship, E22 uses the trackers setting and a local adapter, E23 pays the two debts of E09.
 - 2026-12-23: 0.3.0, E22, E24: The developer approved the epic E24 debts (T01 to T06) in release 0.3.0 before E22, and E22 now depends on E24.
 - 2026-12-23: 0.3.0, E22, E23: The developer approved the three-state connection of E22 (local, offline, connected, with one local merge path in the core), the rules of the host program in E22, and the wait for a run of the host in E23.
+- 2026-12-28: 0.4.0, E25, E26, E27, E28, E29: The developer approved release 0.4.0 with the epics E25 to E29, which fix the 33 findings of the field test of 0.3.0, instead of a hotfix 0.3.1
