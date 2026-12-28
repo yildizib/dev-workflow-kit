@@ -75,7 +75,7 @@ Out of scope: finding the common cause of the failures
 Documents: docs/commands.md
 
 ## T07 typed-ahead-input
-status: verified | issue: github#393 | branch: feature/E25-T07-typed-ahead-input | pr: | depends: T06
+status: completed | issue: github#393 | branch: feature/E25-T07-typed-ahead-input | pr: #394 (daa07e5) | depends: T06
 Goal: Only what is typed after a question answers it.
 - [x] E25-T07-C1: In a terminal, `yes` and `here` that were typed while the full QA ran do not answer the questions of `fix ship`; the command waits for a new answer.
 - [x] E25-T07-C2: The same holds for every other question in which the developer decides: `release ship`, `epic accept`, `task finish` and `rights`.
