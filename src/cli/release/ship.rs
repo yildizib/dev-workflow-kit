@@ -313,6 +313,27 @@ pub(crate) fn publish(
             }
         }
     }
+    let folder = repository
+        .common_folder()?
+        .join("devflow/release")
+        .join(version);
+    fs::create_dir_all(&folder).map_err(DocumentError::Output)?;
+    if *built == Built::Here {
+        match going_on(root, *forge, &tag, &folder)? {
+            Ok(None) => {}
+            Ok(Some(run)) => {
+                let host = forge.shown_name();
+                return stop(
+                    &done,
+                    format!(
+                        "the run {run} of {tag} still builds on {host}, and its packages would \
+                         replace those built here. Wait until it ends, or cancel it on {host}"
+                    ),
+                );
+            }
+            Err(reason) => return stop(&done, reason),
+        }
+    }
     // The packages are built from the tag that is here, before it goes out: a package that cannot
     // be built leaves no tag on the remote.
     let assets = match (config.package.is_some(), built) {
@@ -331,11 +352,6 @@ pub(crate) fn publish(
     {
         repository.move_branch(MAIN, &merge, Some(&before))?;
     }
-    let folder = repository
-        .common_folder()?
-        .join("devflow/release")
-        .join(version);
-    fs::create_dir_all(&folder).map_err(DocumentError::Output)?;
     let notes_path = folder.join("notes.md");
     fs::write(&notes_path, notes).map_err(DocumentError::Output)?;
     if let (Some(description), Built::OnTheHost) = (&config.package, built) {
@@ -433,6 +449,27 @@ fn missing<'a>(expected: &'a [String], held: &[String]) -> Vec<&'a str> {
 /// Holds the number of the run that the ship started, in the folder of the release.
 const RUN: &str = "run";
 
+fn not_followed(tag: &str, reason: &str) -> String {
+    format!("the run of {tag} could not be followed ({reason})")
+}
+
+/// The run that an earlier call started for `tag`, when it has not ended.
+fn going_on(
+    root: &Path,
+    forge: &dyn Forge,
+    tag: &str,
+    folder: &Path,
+) -> Result<Result<Option<u64>, String>, DocumentError> {
+    let started = project_files::text(folder, RUN)?.and_then(|text| text.trim().parse().ok());
+    Ok(
+        match started.map(|run| forge.wait_for_run(root, tag, run, 0)) {
+            Some(Ok(RunEnd::Unfinished)) => Ok(started),
+            Some(Err(reason)) => Err(not_followed(tag, &reason)),
+            _ => Ok(None),
+        },
+    )
+}
+
 /// The packages are built on the host. The release with the notes is made first, the run is
 /// started and waited for, and the release must then hold every package. A run that an earlier
 /// call started and that still goes on is waited for instead; no other run counts.
@@ -446,14 +483,10 @@ fn on_the_host(
     expected: &[String],
 ) -> Result<Result<usize, String>, DocumentError> {
     let host = forge.shown_name();
-    let not_followed =
-        |reason: String| format!("the run of {tag} could not be followed ({reason})");
     // First, so that a run that ends in the meantime is seen by the files that it brought.
-    let started = project_files::text(folder, RUN)?.and_then(|text| text.trim().parse().ok());
-    let going_on = match started.map(|run| forge.wait_for_run(root, tag, run, 0)) {
-        Some(Ok(RunEnd::Unfinished)) => started,
-        Some(Err(reason)) => return Ok(Err(not_followed(reason))),
-        _ => None,
+    let going_on = match going_on(root, forge, tag, folder)? {
+        Ok(run) => run,
+        Err(reason) => return Ok(Err(reason)),
     };
     match forge.release_files(root, tag) {
         Ok(Some(held)) if missing(expected, &held).is_empty() => {
@@ -511,9 +544,12 @@ fn on_the_host(
             )));
         }
         Ok(RunEnd::NoRun) => {
-            return Ok(Err(not_followed(format!("{host} does not list run {run}"))));
+            return Ok(Err(not_followed(
+                tag,
+                &format!("{host} does not list run {run}"),
+            )));
         }
-        Err(reason) => return Ok(Err(not_followed(reason))),
+        Err(reason) => return Ok(Err(not_followed(tag, &reason))),
     }
     let held = match forge.release_files(root, tag) {
         Ok(Some(held)) => held,

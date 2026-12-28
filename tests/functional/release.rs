@@ -1335,6 +1335,30 @@ fn e25_t05_c2_packages_built_here_are_the_ones_of_the_release() -> io::Result<()
 }
 
 #[test]
+fn e25_t09_c1_packages_from_here_wait_until_the_run_on_the_host_has_ended() -> io::Result<()> {
+    let dir = on_the_host_project("ship-here-while-host")?;
+    let (code, text) = ship_on_the_host(&dir, "up", "running", "")?;
+    assert_ne!(code, Some(0), "{text}");
+    // The run would replace what is built here when it ends.
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("the run 101 of v1.0.0 still builds"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Wait until it ends, or cancel it on"),
+        "{text}"
+    );
+    assert!(!calls(&dir).contains("release|upload"), "{text}");
+    fs::write(runs_of(&dir), "101 completed cancelled\n")?;
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(calls(&dir).contains("release|upload"), "{text}");
+    Ok(())
+}
+
+#[test]
 fn e25_t05_c3_an_older_run_of_the_same_tag_does_not_count() -> io::Result<()> {
     for (name, older, end, expected) in [
         ("ship-older-failed", "completed failure", "success", true),
