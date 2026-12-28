@@ -120,8 +120,11 @@ pub fn approve(dir: &Path, tag: Option<&str>) -> Answer {
     let root = &repository.root;
     let plan = project_files::plan(root)?;
     let on = repository.branch.as_deref();
-    let mut open = plan.iter().flat_map(epic::open);
-    let Some(epic) = open.find(|epic| on == Some(&*epic::branch(epic))) else {
+    let of_branch = plan.as_ref().and_then(|plan| {
+        let epic = epic::open(plan).find(|epic| on == Some(&*epic::branch(epic)))?;
+        Some((epic, epic::base(plan, epic)))
+    });
+    let Some((epic, base)) = of_branch else {
         return Ok(Err(format!(
             "this is not the branch of the open epic. `devflow epic start <ID>` opens one; \
              `devflow status` shows which is open in {PLAN}."
@@ -136,10 +139,10 @@ pub fn approve(dir: &Path, tag: Option<&str>) -> Answer {
     let Some(head) = repository.commit_of("HEAD")? else {
         return Ok(Err("there is no commit yet.".to_owned()));
     };
-    if !repository.is_in(&head, WORK)? {
+    if !repository.is_in(&head, &base)? {
         return Ok(Err(format!(
             "the branch has commits already, but the approved plan is its first one. Take them \
-             back with `git reset --soft {WORK}`, which keeps the files, and run this again."
+             back with `git reset --soft {base}`, which keeps the files, and run this again."
         )));
     }
     let others = repository.uncommitted()?.into_iter();

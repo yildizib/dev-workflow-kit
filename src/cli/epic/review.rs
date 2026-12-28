@@ -6,7 +6,6 @@ use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::{Answer, DocumentError, today};
 use crate::cli::task::{self, OnEpic, add_debt, seal};
-use crate::core::kit::WORK;
 use crate::core::{review as rules, tasks};
 use crate::formats::plan::Epic;
 use crate::formats::review::{self, Review, State};
@@ -112,8 +111,9 @@ pub fn show(dir: &Path) -> Answer {
         },
         _ => "There is no review yet.".to_owned(),
     };
+    let base = &on.cut_from;
     Ok(Ok(format!(
-        "Read everything the epic changed as a reviewer: `git diff {WORK}...HEAD`\n\n\
+        "Read everything the epic changed as a reviewer: `git diff {base}...HEAD`\n\n\
          Does it do what the criteria of the epic say, and nothing that is out of scope?\n  {criteria}\n\
          Does it follow docs/coding-standards.md and the rules of the architecture?\n\n\
          {state}\n\n\

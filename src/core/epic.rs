@@ -1,7 +1,8 @@
 //! Rules about epics.
 
-use super::kit::WORK;
-use crate::formats::plan::{Epic, Plan};
+use super::kit::{MAIN, WORK};
+use super::release;
+use crate::formats::plan::{Epic, Fix, Plan};
 use crate::formats::terms::{EpicId, Status};
 
 /// The epics that were started and are neither closed nor cancelled, in the order of the plan.
@@ -22,6 +23,18 @@ pub fn find(plan: &Plan, id: EpicId) -> Option<&Epic> {
 pub fn branch(epic: &Epic) -> String {
     let kind = if epic.fix.is_some() { "hotfix" } else { "epic" };
     format!("{kind}/{}-{}", epic.id, epic.name)
+}
+
+/// The branch that the branch of the epic was cut from.
+pub fn base(plan: &Plan, epic: &Epic) -> String {
+    let mut releases = plan.releases.iter();
+    match epic.fix {
+        None => WORK.to_owned(),
+        Some(Fix::Hotfix) => MAIN.to_owned(),
+        Some(Fix::Release) => releases
+            .find(|release| release.epics.iter().any(|other| other.id == epic.id))
+            .map_or(WORK.to_owned(), |found| release::branch(&found.version)),
+    }
 }
 
 /// The first ID that no epic of the plan has.
@@ -112,6 +125,23 @@ mod tests {
         let plan = plan::read("plan.md", &text).unwrap();
         let open: Vec<_> = open(&plan).map(|epic| epic.id.to_string()).collect();
         assert_eq!(open, ["E02", "E03", "E04", "E05"]);
+    }
+
+    #[test]
+    fn e25_t01_c3_every_kind_of_epic_has_its_own_base() {
+        let text = "\
+## Release 0.1.0: first
+### E01 a
+status: in_progress | depends: none
+### E02 b
+status: in_progress | depends: none | fix: release
+## Release 0.0.2: hotfix
+### E03 c
+status: in_progress | depends: none | fix: hotfix
+";
+        let plan = plan::read("plan.md", text).unwrap();
+        let bases: Vec<_> = open(&plan).map(|epic| base(&plan, epic)).collect();
+        assert_eq!(bases, ["develop", "release/0.1.0", "main"]);
     }
 
     #[test]

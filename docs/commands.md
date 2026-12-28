@@ -86,7 +86,7 @@ One epic is open at a time. Its branch is `epic/E03-<name>`; its files are in `d
 
 ### `devflow epic start <ID>` and `devflow epic start --approved [AI-<vendor>-<model>]`
 
-`start` opens the epic: the plan on `develop` must be approved, the epics it depends on completed, and no other epic open. It makes the branch from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. `--approved` records the developer's approval of the tasks and criteria (`Status: accepted (<date>)`) and makes the plan of the epic the first commit. With GitHub connected it opens the epic issue (`Issue: github#<n>`, otherwise `Issue: pending`).
+`start` opens the epic: the plan on `develop` must be approved, the epics it depends on completed, and no other epic open. It makes the branch from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. `--approved` records the developer's approval of the tasks and criteria (`Status: accepted (<date>)`) and makes the plan of the epic the first commit; a branch that has commits its base does not have is refused. The base is `develop`, for a hotfix `main`, for a release fix `release/<version>`. With GitHub connected it opens the epic issue (`Issue: github#<n>`, otherwise `Issue: pending`).
 
 ### `devflow epic check`
 
@@ -100,7 +100,7 @@ The way to change the tasks of an open epic. The agent edits `tasks.md`; the com
 
 The required review of the whole epic, after the last task. Works on the checked-out epic branch, with every task closed and the cleanup done.
 
-- Without arguments it shows what to read: `git diff develop...HEAD`, the epic criteria, the out-of-scope list, the coding standards.
+- Without arguments it shows what to read: `git diff <base>...HEAD`, the epic criteria, the out-of-scope list, the coding standards. The base is the branch the epic was cut from: `develop`, for a hotfix `main`, for a release fix `release/<version>`.
 - `clean` records that nothing was found; `finding` records a finding. A finding ends as `fixed` or `debt` (a debt is added to `docs/plan/debts.md`).
 - The note is `proofs/epic-review.md`, for the fingerprint of the code that was read. A review of older code is marked outdated. The code must be committed.
 

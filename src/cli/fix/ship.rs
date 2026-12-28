@@ -13,14 +13,12 @@ use crate::cli::release::{
 };
 use crate::cli::task::OnEpic;
 use crate::core::forge::{PullRequest, State};
-use crate::core::kit::PLAN;
+use crate::core::kit::{MAIN, PLAN};
 use crate::core::release::{self, Part};
 use crate::formats::epic as epic_file;
 use crate::formats::plan::Fix;
 use crate::formats::status_line::with_value;
 use crate::formats::terms::Status;
-
-const MAIN: &str = "main";
 
 /// Ships the hotfix that is checked out as `version`: its own full QA, a pull request into
 /// `main` with a merge commit, the tag, the packages and the release.

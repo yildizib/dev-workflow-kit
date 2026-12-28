@@ -40,6 +40,9 @@ pub const PAGES: &str = "gh-pages";
 /// The branch the work starts from.
 pub const WORK: &str = "develop";
 
+/// The branch that holds the released versions.
+pub const MAIN: &str = "main";
+
 /// The branch on which devflow enters a project that has commits already.
 pub const INSTALL: &str = "kit/devflow-install";
 

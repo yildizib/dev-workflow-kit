@@ -13,6 +13,8 @@ use crate::formats::{approval, plan};
 pub struct OnEpic {
     pub epic: Epic,
     pub branch: String,
+    /// The branch it was cut from.
+    pub cut_from: String,
     /// The newest commit of the branch.
     pub base: String,
     /// Where the tasks are, their text, and what it says.
@@ -76,6 +78,7 @@ impl OnEpic {
         Ok(Ok(Self {
             epic: epic.clone(),
             branch: branch.to_owned(),
+            cut_from: epic::base(&plan, epic),
             base,
             file,
             text,

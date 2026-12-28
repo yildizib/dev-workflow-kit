@@ -8,7 +8,7 @@ use crate::adapters::project_files::{self, FileError};
 use crate::adapters::written_files::WrittenFiles;
 use crate::cli::documents::Answer;
 use crate::cli::release::proof_file;
-use crate::core::kit::{PLAN, WORK};
+use crate::core::kit::{MAIN, PLAN, WORK};
 use crate::core::{epic, fix, release};
 use crate::formats::plan;
 use crate::formats::terms::is_name;
@@ -18,8 +18,6 @@ mod ship;
 
 pub use finish::finish;
 pub use ship::ship;
-
-const MAIN: &str = "main";
 
 /// Opens a hotfix: the branch `hotfix/E<ID>-<topic>` from `main`, the frames of its two files,
 /// and the epic in a release of its own in the plan of that branch.
