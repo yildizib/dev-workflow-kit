@@ -1023,7 +1023,7 @@ fn e25_t01_c4_the_review_of_a_fix_names_the_changes_since_its_own_base() -> io::
 }
 
 #[test]
-fn e25_t06_c1_c2_a_release_fix_begins_with_one_task_that_wants_its_cause() -> io::Result<()> {
+fn e25_t06_c1_a_release_fix_begins_with_one_task_for_every_failure() -> io::Result<()> {
     let dir = with_release_branch("fix-one-task", Some(RED))?;
     let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
     assert_eq!(code, Some(0), "{said}");
@@ -1033,6 +1033,14 @@ fn e25_t06_c1_c2_a_release_fix_begins_with_one_task_that_wants_its_cause() -> io
     for failure in ["lint failed", "the history holds secrets"] {
         assert!(task.contains(failure), "{tasks}");
     }
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c2_a_release_fix_says_that_its_criterion_names_the_cause() -> io::Result<()> {
+    let dir = with_release_branch("fix-cause", Some(RED))?;
+    let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
     for part in [
         "name the cause",
         "a test that carries its ID",
