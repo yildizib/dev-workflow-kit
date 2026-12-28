@@ -106,7 +106,7 @@ The required review of the whole epic, after the last task. Works on the checked
 
 ### `devflow epic verify`
 
-The medium QA. Runs every configured check, the slow ones too, on a frozen copy of the committed content in `.git/devflow/epic` (kept between runs; `setup` runs when the copy is new). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
+The medium QA. Runs every configured check, the slow ones too, on a frozen copy of the committed content in `.git/devflow/epic` (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
@@ -187,6 +187,7 @@ Cuts `release/<version>` from `develop` and checks it out, when `check` is clean
 ### `devflow release verify`
 The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen copy of the branch.
 - First compares the version that the project reports (`version:`) with the number of the release, and stops on a difference.
+- Runs `setup` first, every time. When it fails, no check runs and the QA is red (`setup failed`).
 - Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
 - Writes the proof into the git folder (`.git/devflow/release/<version>.md`), because the release branch takes no commit of its own. It holds the fingerprint of the code, each check with its result, the scan, and `Result: verified` or `Result: not verified: <what>`.
 - A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (E13), and the QA runs again after that pull request is merged.
@@ -194,7 +195,7 @@ The full QA on the release branch (the branch must be checked out, and everythin
 ### `devflow release package <version>`
 Builds the compiled files of a release from its tag `v<version>`, which `devflow release ship` sets.
 - Describes in `.devflow/config.yml`: `package:` with `name`, `files` (paths of the compiled files, separated by commas), and a build command for `macos_arm64` and `linux_x64`. `devflow setup check` reports a description with gaps, and refuses one it does not understand.
-- Each target is built in a fresh copy of the tagged code, so nothing that is not committed gets in. The build must leave every listed file.
+- Each target is built in a fresh copy of the tagged code, so nothing that is not committed gets in. `setup` runs in each copy before the build. The build must leave every listed file.
 - Writes `<name>-<version>-<target>.tar.gz` with a `.sha256` file into `.git/devflow/release/<version>/`. The archive holds only the listed files, no source. Nothing is committed. The files keep the paths they are listed with, so a project that wants its program at the root of the archive lists it by its plain name. devflow does so: `files: devflow`, put there by `scripts/build-package.sh <target>` (the Linux build runs in Docker).
 
 ### `devflow release ship`
@@ -375,7 +376,7 @@ Called by git.
 `.devflow/config.yml` takes plain values only; a command that needs quotes goes into a script.
 
 ```yaml
-setup: npm ci                 # optional, runs first
+setup: npm ci                 # optional, brings what the project needs into a copy
 checks:
   lint: npx eslint .
   tests: npm test
@@ -394,6 +395,8 @@ values:
 ```
 
 The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage`, `dependency_scan`. Every check needs a command or a reason under `not_applicable`.
+
+`setup` runs in the frozen copies before their commands: in the copy of a commit when it is new or when a check fails, in the copy of `epic verify` and `fix verify` when its content changed, and every time for the full QA, for packages (here and on the host) and for the merges that `release finish` and `fix finish` try. The command of `version` runs without it, so it should need nothing that `setup` installs.
 
 `version` is one command that prints the version of the project. `release check`, `release start`, `release verify`, `release ship` (and `fix ship` through the full QA) and `fix verify` for a hotfix compare it with the version number that they are asked for, in a clean copy of the commit that is meant, and stop with both numbers when they differ. A command that fails or prints nothing stops them too, and names itself. Without the key nothing is compared and the command says so: `The version of the project was not checked: name the command that prints it in .devflow/config.yml with `version: <command>`.`
 

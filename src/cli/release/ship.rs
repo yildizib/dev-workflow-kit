@@ -91,12 +91,12 @@ pub fn ship(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, Doc
         false => Built::Here,
     };
     // The host builds from the tag it gets, so there is nothing to try here first.
-    if let (Some(description), Built::Here) = (&config.package, built) {
+    if config.package.is_some() && built == Built::Here {
         writeln!(
             out,
             "The packages are tried first, before anything is pushed"
         )?;
-        if let Err(reason) = preflight(&repository, &version, &commit, description, out)? {
+        if let Err(reason) = preflight(&repository, &version, &commit, &config, out)? {
             return Ok(Err(format!(
                 "the release is not shipped: {reason}. Nothing was done on {}, in the remote \
                  or in the tags.",

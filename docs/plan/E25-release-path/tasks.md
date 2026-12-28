@@ -33,12 +33,12 @@ Out of scope: raising the version (E26)
 Documents: docs/commands.md
 
 ## T03 setup-in-the-copies
-status: planned | issue: | branch: | pr: | depends: T02
+status: verified | issue: github#385 | branch: feature/E25-T03-setup-in-the-copies | pr: | depends: T02
 Goal: Every copy that runs commands of the project has the packages that its own code names.
-- [ ] E25-T03-C1: `release verify` and the full QA of `fix ship` run `setup:` before the checks every time, and a setup that fails makes the QA red.
-- [ ] E25-T03-C2: `epic verify` runs `setup:` again when the content of its copy changed since the last run, and not when it is the same.
-- [ ] E25-T03-C3: The copies in which packages are built, and those in which `release finish` and `fix finish` try the merge, run `setup:` first.
-- [ ] E25-T03-C4: The workflow of the GitHub adapter runs `setup:` before the build, and the file in this repository is equal to it.
+- [x] E25-T03-C1: `release verify` and the full QA of `fix ship` run `setup:` before the checks every time, and a setup that fails makes the QA red.
+- [x] E25-T03-C2: `epic verify` runs `setup:` again when the content of its copy changed since the last run, and not when it is the same.
+- [x] E25-T03-C3: The copies in which packages are built, and those in which `release finish` and `fix finish` try the merge, run `setup:` first.
+- [x] E25-T03-C4: The workflow of the GitHub adapter runs `setup:` before the build, and the file in this repository is equal to it.
 Out of scope: the copy of the commit hook, which keeps its rule
 Documents: docs/commands.md, docs/forge-adapters.md
 

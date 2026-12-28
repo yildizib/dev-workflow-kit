@@ -5,7 +5,7 @@ use std::io;
 
 use crate::epic_start::{PLAN, project};
 use crate::hook_branches::git;
-use crate::release::{gh_env, shippable};
+use crate::release::{gh_env, set_up, shippable, with_setup};
 use crate::repository::TempDir;
 use crate::task_start::{EPIC, TASKS, project_with, run};
 use crate::task_verify::{CONFIG, change, read, tests};
@@ -535,7 +535,11 @@ Out of scope: refunds
 /// A hotfix that is shipped, and still on its branch. With `diverged`, the plan of `develop` has
 /// changed at its end since the hotfix was cut, where the plan of the hotfix has changed too.
 fn shipped_hotfix(name: &str, diverged: bool) -> io::Result<TempDir> {
-    let dir = shippable(name, &[], "")?;
+    shipped_hotfix_of(shippable(name, &[], "")?, diverged)
+}
+
+/// The same from the project `dir`, on its release branch.
+fn shipped_hotfix_of(dir: TempDir, diverged: bool) -> io::Result<TempDir> {
     dir.git(&["checkout", "--quiet", "develop"])?;
     fs::write(dir.path().join("docs/plan/plan.md"), BASE_PLAN)?;
     dir.git(&["add", "docs/plan/plan.md"])?;
@@ -899,6 +903,19 @@ fn e23_t06_c4_fix_ship_takes_the_same_two_ways_to_the_packages() -> io::Result<(
     let (code, text) = hotfix_ship(&dir, "yes\nhost\n", "")?;
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("Hotfix 1.0.1 is shipped"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e25_t03_c1_c3_the_full_qa_and_the_merge_of_a_hotfix_are_set_up_first() -> io::Result<()> {
+    let dir = shippable("fix-setup", &[], "")?;
+    with_setup(&dir)?;
+    let dir = shipped_hotfix_of(dir, false)?;
+    // `fix verify` works in the copy `epic`, and the full QA of `fix ship` in `release`.
+    assert_eq!(set_up(&dir)?.last().map(String::as_str), Some("release"));
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(set_up(&dir)?, ["fix-finish"], "{text}");
     Ok(())
 }
 

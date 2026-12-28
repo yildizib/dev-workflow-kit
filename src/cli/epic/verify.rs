@@ -11,7 +11,7 @@ use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::{DocumentError, today};
 use crate::cli::release::{Found, check_version};
-use crate::cli::task::{OnEpic, Outcome, run_checks, seal};
+use crate::cli::task::{OnEpic, Outcome, run_checks, seal, set_up};
 use crate::cli::{Exit, epic::check_open};
 use crate::core::kit::{CONFIG, WORK};
 use crate::core::{checks, coverage, criteria, release, version};
@@ -215,6 +215,9 @@ pub fn elapsed(seconds: u64) -> String {
     }
 }
 
+/// The content for which `setup:` ran last in the copy, in the git folder of the working copy.
+const SET_UP: &str = "devflow/epic-setup";
+
 /// The checks and the proof. Gives the exit and a line for the result file.
 fn work(
     repository: &Repository,
@@ -224,7 +227,8 @@ fn work(
     out: &mut dyn Write,
 ) -> Result<Result<(Exit, String), String>, DocumentError> {
     let root = &repository.root;
-    let (folder, is_new) = repository.copy_in("epic", &repository.content(commit)?)?;
+    let content = repository.content(commit)?;
+    let (folder, is_new) = repository.copy_in("epic", &content)?;
     let Some(config) = project_files::config(&folder)? else {
         return Ok(Err(format!("{CONFIG} does not exist.")));
     };
@@ -233,18 +237,16 @@ fn work(
         "The checks run on a frozen copy in {}",
         folder.display()
     )?;
-    if is_new && let Some(command) = &config.setup {
-        let finished = crate::adapters::shell::run(&folder, command, &[]).map_err(|error| {
-            DocumentError::NotRun {
-                command: command.clone(),
-                error,
-            }
-        })?;
-        if !crate::cli::show::result(out, command, &finished)? {
+    let own = repository.own_folder()?;
+    if is_new || project_files::text(&own, SET_UP)?.as_deref() != Some(&*content) {
+        // A setup that fails or is stopped leaves no content that counts as prepared.
+        project_files::put(&own, SET_UP, "")?;
+        if !set_up(&folder, &config, out)? {
             return Ok(Err(
                 "the setup command failed, so nothing could be checked.".to_owned(),
             ));
         }
+        project_files::put(&own, SET_UP, &content)?;
     }
 
     // A fix epic has no task branches: every task counts, and the checks are those of a task.

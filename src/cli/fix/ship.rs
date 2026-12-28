@@ -147,13 +147,13 @@ pub fn ship(
         true => ask_where_built(forge)?,
         false => Built::Here,
     };
-    if let (Some(description), Built::Here) = (&config.package, built) {
+    if config.package.is_some() && built == Built::Here {
         writeln!(
             out,
             "The packages are tried first, before anything is pushed"
         )?;
         if let Err(reason) =
-            crate::cli::release::preflight(&repository, version, &commit, description, out)?
+            crate::cli::release::preflight(&repository, version, &commit, &config, out)?
         {
             return Ok(Err(format!(
                 "the hotfix is not shipped: {reason}. Nothing was done on {}, in the remote \

@@ -413,6 +413,146 @@ fn with_package(name: &str, package: &str) -> io::Result<TempDir> {
     Ok(dir)
 }
 
+/// Brings the one "package" of the project, `installed.txt`, and writes down for which copy.
+const SETUP: &str = "\
+cp wanted.txt installed.txt || exit 1
+basename \"$PWD\" >> \"$(git rev-parse --git-common-dir)/setup.log\"
+";
+
+/// Gives the project of the checked-out branch a `setup:`, without which `lint` is red.
+pub fn with_setup(dir: &TempDir) -> io::Result<()> {
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    let text = text
+        .replace("\nsetup:\n", "\nsetup: sh setup.sh\n")
+        .replace(
+            "\n  lint: true\n",
+            "\n  lint: cmp wanted.txt installed.txt\n",
+        );
+    assert!(
+        text.contains("sh setup.sh") && text.contains("cmp"),
+        "{text}"
+    );
+    fs::write(&config, text)?;
+    fs::write(dir.path().join("setup.sh"), SETUP)?;
+    fs::write(dir.path().join("wanted.txt"), "one\n")?;
+    // The developer has the package in the working copy, which no commit carries.
+    fs::write(dir.path().join("installed.txt"), "one\n")?;
+    let ignore = dir.path().join(".gitignore");
+    let text = fs::read_to_string(&ignore)?;
+    fs::write(&ignore, format!("{text}/installed.txt\n"))?;
+    dir.commit_all()
+}
+
+/// The copies in which `setup:` ran since the last call, in their order.
+pub fn set_up(dir: &TempDir) -> io::Result<Vec<String>> {
+    let log = dir.path().join(".git/setup.log");
+    let text = fs::read_to_string(&log).unwrap_or_default();
+    fs::write(&log, "")?;
+    Ok(text.lines().map(str::to_owned).collect())
+}
+
+#[test]
+fn e25_t03_c1_release_verify_runs_the_setup_every_time() -> io::Result<()> {
+    let dir = on_release("release-setup", "true", &[])?;
+    with_setup(&dir)?;
+    // The copy is new, then the same, and then it wants another package.
+    for wanted in ["one\n", "one\n", "two\n"] {
+        if fs::read_to_string(dir.path().join("wanted.txt"))? != wanted {
+            fs::write(dir.path().join("wanted.txt"), wanted)?;
+            dir.commit_all()?;
+        }
+        let (code, text) = release(&dir, &["verify"])?;
+        assert_eq!(code, Some(0), "{wanted}: {text}");
+        assert_eq!(set_up(&dir)?, ["release"], "{text}");
+        assert!(proof(&dir).contains("- setup: passed"), "{}", proof(&dir));
+    }
+    dir.git(&["rm", "--quiet", "wanted.txt"])?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    let proof = proof(&dir);
+    assert!(proof.contains("- setup: failed"), "{proof}");
+    assert!(
+        proof.contains("Result: not verified: setup failed\n"),
+        "{proof}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e25_t03_c3_packages_and_the_merge_of_a_release_are_set_up_first() -> io::Result<()> {
+    let package = PACKAGE.replace("mkdir", "cmp wanted.txt installed.txt && mkdir");
+    let dir = shippable("ship-setup", &[], &package)?;
+    with_setup(&dir)?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    set_up(&dir)?;
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let targets = ["linux_x64", "macos_arm64"];
+    let copies =
+        ["preflight", "package"].map(|kind| targets.map(|target| format!("{kind}-1.0.0-{target}")));
+    assert_eq!(set_up(&dir)?, copies.concat(), "{text}");
+    let (code, text) = finish(&dir, "up")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(set_up(&dir)?, ["release-finish"], "{text}");
+    Ok(())
+}
+
+#[test]
+fn e25_t03_c3_a_setup_that_fails_builds_no_package() -> io::Result<()> {
+    let dir = with_package("package-no-setup", PACKAGE)?;
+    with_setup(&dir)?;
+    dir.git(&["rm", "--quiet", "wanted.txt"])?;
+    dir.commit_all()?;
+    dir.git(&["tag", "v1.0.0"])?;
+    let (code, text) = release(&dir, &["package", "1.0.0"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("the setup command failed"), "{text}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    assert!(!made.join("tool-1.0.0-macos_arm64.tar.gz").exists());
+    Ok(())
+}
+
+/// The step of the workflow that builds, run as the host runs it: with `sh` in a checkout.
+#[test]
+fn e25_t03_c4_the_workflow_runs_the_setup_before_the_build() -> io::Result<()> {
+    let own = include_str!("../../.github/workflows/release.yml");
+    assert_eq!(own, include_str!("../../src/adapters/github/release.yml"));
+    let step = own.split("- name: Build the package").nth(1);
+    let step = step.and_then(|text| text.split("run: |\n").nth(1));
+    let step = step.unwrap_or_default();
+    let lines = step
+        .lines()
+        .take_while(|line| line.starts_with("          "));
+    let script: String = lines.map(|line| format!("{}\n", line.trim())).collect();
+    assert!(script.contains("tar czf"), "{script}");
+    let package = PACKAGE.replace("mkdir", "cmp wanted.txt installed.txt && mkdir");
+    let dir = with_package("workflow-setup", &package)?;
+    let build = || {
+        let mut shell = dir.command("sh", dir.path());
+        shell.args(["-c", &script]).env("GITHUB_ENV", "/dev/null");
+        shell
+            .env("TAG", "v1.0.0")
+            .env("TARGET", "linux_x64")
+            .output()
+    };
+    // Without a `setup:` there is nothing to run, and this build misses its package.
+    let (code, text) = said(&build()?);
+    assert_ne!(code, Some(0), "{text}");
+    with_setup(&dir)?;
+    let (code, text) = said(&build()?);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(dir.path().join("tool-1.0.0-linux_x64.tar.gz").is_file());
+    // A setup that fails stops the build.
+    fs::remove_file(dir.path().join("wanted.txt"))?;
+    fs::write(dir.path().join("out/tool"), "old")?;
+    let (code, text) = said(&build()?);
+    assert_ne!(code, Some(0), "{text}");
+    Ok(())
+}
+
 fn setup_check(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
     Ok(said(
         &dir.devflow_with_name(dir.path(), &["setup", "check"])?,

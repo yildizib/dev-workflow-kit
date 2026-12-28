@@ -1,7 +1,7 @@
 # Written by devflow. It builds the packages of a release on GitHub, in a clean checkout of the
-# tag, with the build command of each target in `.devflow/config.yml`, and attaches them with
-# their checksums to the release of the tag. A tag starts it, and so does a manual run with the
-# tag as input.
+# tag, with `setup:` and the build command of each target in `.devflow/config.yml`, and attaches
+# them with their checksums to the release of the tag. A tag starts it, and so does a manual run
+# with the tag as input.
 name: release
 
 on:
@@ -43,6 +43,8 @@ jobs:
           name=$(sed -n 's/^  name: *//p' .devflow/config.yml | head -1)
           files=$(sed -n 's/^  files: *//p' .devflow/config.yml | head -1)
           command=$(sed -n "s/^  ${TARGET}: *//p" .devflow/config.yml | head -1)
+          setup=$(sed -n 's/^setup: *//p' .devflow/config.yml | head -1)
+          if [ -n "$setup" ]; then sh -c "$setup"; fi
           sh -c "$command"
           archive="${name}-${version}-${TARGET}.tar.gz"
           tar czf "$archive" $files
