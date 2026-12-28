@@ -206,12 +206,19 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
         Ok(Found::NotChecked) => format!(" {}", version::not_checked()),
         Err(reason) => return Ok(Err(reason)),
     };
+    let file = release::notes_file(version);
+    if repository.file_in(&base, &file)?.is_some() {
+        return Ok(Err(format!(
+            "{file} is in {WORK} already, but devflow writes this file from the closed epics. Take \
+             it out of {WORK} on a docs/ branch, with `git rm {file}` or, to keep its text, \
+             `git mv {file} <other name>`. Then start the release again."
+        )));
+    }
     let before = match &repository.branch {
         Some(branch) => branch.clone(),
         None => repository.commit_of("HEAD")?.unwrap_or_default(),
     };
     repository.start_branch(&branch, &base)?;
-    let file = release::notes_file(version);
     let notes = release::notes(found, &parts(&repository, &base, found)?);
     let mut written = WrittenFiles::default();
     let mut message = format!("Release {version}: Write the release notes");

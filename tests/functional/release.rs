@@ -169,6 +169,118 @@ fn e09_t02_c2_a_release_branch_refuses_a_commit_that_devflow_did_not_write() {
     assert_stopped(&dir, &output, "takes no commit of your own", &head).unwrap();
 }
 
+const TAG: &str = "AI-Anthropic-claude-opus-5-5";
+
+/// Like `tagged`, with the git hooks switched on.
+fn hooked(name: &str, epic: &str) -> io::Result<TempDir> {
+    let dir = project_with(name, ["true"; 4])?;
+    fs::write(dir.path().join("docs/plan/plan.md"), READY)?;
+    fs::create_dir_all(dir.path().join("docs/plan/E02-payment"))?;
+    fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), epic)?;
+    dir.commit_all()?;
+    dir.git(&["tag", "v0.1.0"])?;
+    Ok(dir)
+}
+
+/// `release start 0.2.0` as an agent runs it.
+fn start_as_agent(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    let mut command = dir.devflow_command(&["release", "start", "0.2.0", TAG]);
+    Ok(said(
+        &command.env("CLAUDE_CODE_CHILD_SESSION", "1").output()?,
+    ))
+}
+
+/// Nothing is left of a release that was not cut.
+fn assert_not_cut(dir: &TempDir) -> io::Result<()> {
+    let branch = dir.git_answer(&["branch", "--show-current"])?;
+    assert_eq!(branch, "develop");
+    assert_eq!(dir.git_answer(&["branch", "--list", "release/*"])?, "");
+    assert_eq!(dir.git_answer(&["status", "--short"])?, "");
+    Ok(())
+}
+
+#[test]
+fn e25_t02_c1_an_agent_cuts_a_release_without_a_secret_review() -> io::Result<()> {
+    let dir = hooked("release-start-agent", EPIC)?;
+    let develop = dir.git_answer(&["rev-parse", "develop"])?;
+    let (code, text) = start_as_agent(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let branch = dir.git_answer(&["branch", "--show-current"])?;
+    assert_eq!(branch, "release/0.2.0");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD~1"])?, develop);
+    let message = dir.git_answer(&["log", "-1", "--format=%B"])?;
+    let expected = format!("Release 0.2.0: Write the release notes\n\n{TAG}");
+    assert_eq!(message, expected);
+    let files = dir.git_answer(&["show", "--name-only", "--format="])?;
+    assert_eq!(files, "docs/releases/0.2.0.md");
+    Ok(())
+}
+
+#[test]
+fn e25_t02_c2_a_secret_in_the_notes_stops_the_release_and_leaves_nothing() -> io::Result<()> {
+    let epic = EPIC.replace("A card is paid.", &format!("Paid with {}.", TOKEN.concat()));
+    let dir = hooked("release-start-secret", &epic)?;
+    for by_agent in [true, false] {
+        let (code, text) = if by_agent {
+            start_as_agent(&dir)?
+        } else {
+            release(&dir, &["start", "0.2.0"])?
+        };
+        assert_eq!(code, Some(2), "{by_agent}: {text}");
+        assert!(text.contains("docs/releases/0.2.0.md"), "{text}");
+        assert!(!text.contains("nobody has read"), "{text}");
+        assert_not_cut(&dir)?;
+        assert!(!dir.path().join("docs/releases/0.2.0.md").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t02_c3_another_commit_of_an_agent_still_needs_the_review() -> io::Result<()> {
+    let dir = hooked("release-start-other", EPIC)?;
+    let (code, text) = start_as_agent(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    dir.git(&["checkout", "--quiet", "-b", "docs/idea", "develop"])?;
+    let head = dir.git_answer(&["rev-parse", "HEAD"])?;
+    fs::write(dir.path().join("docs/idea.md"), "An idea\n")?;
+    dir.git(&["add", "docs/idea.md"])?;
+    let mut commit = dir.command("git", dir.path());
+    let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+    let message = format!("docs: Add the idea\n\n{TAG}");
+    commit
+        .args(name)
+        .args(["commit", "--quiet", "-m", &message]);
+    let (code, text) = said(&commit.env("CLAUDE_CODE_CHILD_SESSION", "1").output()?);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("nobody has read these staged changes"),
+        "{text}"
+    );
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD"])?, head);
+    Ok(())
+}
+
+#[test]
+fn e25_t02_c4_notes_that_are_there_already_stop_before_the_branch() -> io::Result<()> {
+    let dir = tagged("release-start-notes", READY)?;
+    let notes = dir.path().join("docs/releases/0.2.0.md");
+    fs::create_dir_all(dir.path().join("docs/releases"))?;
+    fs::write(&notes, "# My notes\n")?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_eq!(code, Some(1), "{text}");
+    for part in [
+        "docs/releases/0.2.0.md is in develop already",
+        "devflow writes this file",
+        "`git mv docs/releases/0.2.0.md <other name>`",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert_not_cut(&dir)?;
+    assert_eq!(fs::read_to_string(&notes)?, "# My notes\n");
+    Ok(())
+}
+
 const CHECKS: [&str; 12] = [
     "format",
     "lint",
