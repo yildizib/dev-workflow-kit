@@ -97,6 +97,7 @@ const RED: &str = "# Release 0.1.0: full QA\n\nFingerprint: abc\n\nResult: not v
 /// A project with the branch `release/0.1.0`, and `develop` one commit further.
 fn with_release_branch(name: &str, proof: Option<&str>) -> io::Result<TempDir> {
     let dir = project(name, PLAN)?;
+    dir.name_the_committer()?;
     dir.git(&["branch", "release/0.1.0"])?;
     fs::write(dir.path().join("later.txt"), "later\n")?;
     dir.commit_all()?;
@@ -934,6 +935,7 @@ fn fill_in(dir: &TempDir, folder: &str, epic: &str) -> io::Result<()> {
 /// never comes into `develop`.
 fn released_by_devflow(name: &str) -> io::Result<TempDir> {
     let dir = project(name, PLAN)?;
+    dir.name_the_committer()?;
     dir.git(&["branch", "main"])?;
     fs::write(dir.path().join("later.txt"), "later\n")?;
     dir.commit_all()?;
@@ -982,6 +984,7 @@ fn e25_t01_c3_a_branch_with_a_commit_of_its_own_is_refused_with_its_own_base() -
     let hotfix = released_by_devflow("fix-own-commit")?;
     let release = with_release_branch("fix-own-commit-release", Some(RED))?;
     let epic = project("epic-own-commit", PLAN)?;
+    epic.name_the_committer()?;
     let release_words = ["card-crash", "--release", "0.1.0"];
     assert_eq!(fix_start(&hotfix, &["card-crash"])?.0, Some(0));
     assert_eq!(fix_start(&release, &release_words)?.0, Some(0));

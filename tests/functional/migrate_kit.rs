@@ -99,6 +99,7 @@ fn e10_t02_c1_the_kit_is_renewed_in_one_commit_on_a_branch_of_its_own() -> io::R
 fn e10_t02_c2_what_belongs_to_the_project_is_kept_and_a_current_kit_makes_no_branch()
 -> io::Result<()> {
     let dir = older("migrate-kit-own")?;
+    dir.name_the_committer()?;
     let config = fs::read_to_string(dir.path().join(".devflow/config.yml"))?;
     let run = migrate(&dir)?;
     assert_eq!(run.code, Some(0), "{}", run.said);

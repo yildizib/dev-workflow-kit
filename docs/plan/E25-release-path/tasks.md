@@ -99,9 +99,9 @@ Out of scope: stopping the run on the host
 Documents: docs/commands.md
 
 ## T10 linux-run
-status: planned | issue: | branch: | pr: | depends: T09
+status: verified | issue: github#399 | branch: feature/E25-T10-linux-run | pr: | depends: T09
 Goal: The checks of the epic pass on Linux too, and a devflow that was killed while it wrote a file does not stop the next one.
-- [ ] E25-T10-C1: In a test project without a name for commits, git refuses a commit on macOS as it does on Linux, so a test that lacks the name fails on both.
-- [ ] E25-T10-C2: When a killed run left a half-written file of devflow behind, the next `epic verify` runs to its end and writes the proof.
+- [x] E25-T10-C1: In a test project without a name for commits, git refuses a commit on macOS as it does on Linux, so a test that lacks the name fails on both.
+- [x] E25-T10-C2: When a killed run left a half-written file of devflow behind, the next `epic verify` runs to its end and writes the proof.
 Out of scope: removing what a killed run left behind
 Documents: none
