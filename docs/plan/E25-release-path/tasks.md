@@ -13,7 +13,7 @@ that no test can prove E25-T01-C3 [manual]: ...
 -->
 
 ## T01 base-of-the-branch
-status: verified | issue: github#381 | branch: feature/E25-T01-base-of-the-branch | pr: | depends: none
+status: completed | issue: github#381 | branch: feature/E25-T01-base-of-the-branch | pr: #382 (5f8297f) | depends: none
 Goal: A fix epic is approved and reviewed against the branch it was cut from.
 - [x] E25-T01-C1: After a release whose merge commit on `main` is not in `develop`, `epic start --approved` on a new hotfix records the approval as the first commit of the branch.
 - [x] E25-T01-C2: On a release fix it does the same, while the release branch holds the commit with the release notes.
