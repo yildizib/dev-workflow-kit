@@ -1255,7 +1255,7 @@ fn ship_on_the_host(
     )?))
 }
 
-fn on_the_host_project(name: &str) -> io::Result<TempDir> {
+pub fn on_the_host_project(name: &str) -> io::Result<TempDir> {
     let dir = shippable(name, &[], PACKAGE)?;
     assert_eq!(release(&dir, &["verify"])?.0, Some(0));
     Ok(dir)

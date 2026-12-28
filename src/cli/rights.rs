@@ -70,7 +70,7 @@ pub fn change(dir: &Path, is_grant: bool, word: &str) -> Answer {
     let mut rights = granted(&repository)?;
     let names: Vec<_> = named.rights().iter().map(ToString::to_string).collect();
     let question = format!("{} {}? Type yes or no: ", capital(verb), names.join(", "));
-    if terminal::ask(&question)? != "yes" {
+    if terminal::decide(&question)? != "yes" {
         return Ok(Err(
             "it was not answered with yes. Nothing was changed.".to_owned()
         ));
