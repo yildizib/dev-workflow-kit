@@ -214,6 +214,36 @@ fn e03_t03_c2_a_worktree_checks_its_own_staged_files() {
 }
 
 #[test]
+fn e25_t04_c1_a_project_and_its_worktree_do_not_share_a_copy() -> std::io::Result<()> {
+    let dir = project("checks-two-copies")?;
+    let other = TempDir::new("checks-two-copies-other")?;
+    let tree = other.path().join("tree");
+    let path = tree.display().to_string();
+    let branch = "feature/E01-T02-b";
+    dir.git(&["worktree", "add", "--quiet", "-b", branch, &path])?;
+    for (folder, id) in [(dir.path(), "E01-T01"), (&*tree, "E01-T02")] {
+        fs::write(folder.join("code/a.txt"), "better")?;
+        let status = dir.command("git", folder).args(["add", "code"]).status()?;
+        assert!(status.success());
+        // What is not staged makes the checks run in a copy.
+        fs::write(folder.join("code/a.txt"), "bad")?;
+        let output = dir
+            .command("git", folder)
+            .env("LOG", dir.log())
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["commit", "--quiet", &format!("--message={id}: Change")])
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+    }
+    let places = fs::read_dir(dir.copies())?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(places.len(), 2, "{places:?}");
+    for place in places {
+        assert!(place.path().join("staged/.git").is_file(), "{place:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn e03_t03_c3_the_commands_get_the_staged_files_and_documents_run_none() {
     let dir = project("checks-files").unwrap();
     dir.write_code("code/a b\u{11f}.txt", "good").unwrap();

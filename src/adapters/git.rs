@@ -1,6 +1,7 @@
 //! Reads and changes a repository through the `git` command.
 
 mod cleanup;
+mod copies;
 mod fingerprint;
 mod merge;
 
@@ -45,6 +46,12 @@ pub enum GitError {
         dir: PathBuf,
         reason: String,
     },
+    Unwritable {
+        path: PathBuf,
+        error: io::Error,
+    },
+    /// Nothing says where the devflow home is, which holds the copies.
+    NoHome,
     /// git does not know who makes a commit.
     NoName,
     Failed {
@@ -62,6 +69,14 @@ impl fmt::Display for GitError {
             Self::Unreadable { file, error } => {
                 write!(f, "{} could not be read: {error}", file.display())
             }
+            Self::Unwritable { path, error } => {
+                write!(f, "{} could not be changed: {error}", path.display())
+            }
+            Self::NoHome => write!(
+                f,
+                "neither DEVFLOW_HOME nor HOME is set, so there is no place for the copy in \
+                 which devflow checks and builds."
+            ),
             Self::NoRepository { dir, reason } => write!(
                 f,
                 "no usable git repository in '{}' (git: {reason}). \
@@ -325,49 +340,6 @@ impl Repository {
         let name = format!("{commit}^{{tree}}");
         let tree = answer(&self.root, &["rev-parse", "--verify", &name])?;
         Ok(String::from_utf8_lossy(&without_line_end(tree)).into_owned())
-    }
-
-    /// Brings a whole content into a working copy of its own, and gives its folder and
-    /// whether it is new. It stays in the git folder, so the next time only the changed files
-    /// are written, and what the commands of the project left there is used again.
-    pub fn copy_of(&self, content: &str) -> Result<(PathBuf, bool), GitError> {
-        self.copy_in("staged", content)
-    }
-
-    /// The same in the folder `devflow/<name>`: each use has a copy of its own.
-    pub fn copy_in(&self, name: &str, content: &str) -> Result<(PathBuf, bool), GitError> {
-        let folder = self.own_folder()?.join("devflow").join(name);
-        let is_new = !folder.join(".git").exists();
-        if is_new {
-            match fs::remove_dir_all(&folder) {
-                Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                    let file = folder;
-                    return Err(GitError::Unreadable { file, error });
-                }
-                _ => {}
-            }
-            let args = [
-                // The hooks of the project have nothing to do with it.
-                "-c",
-                "core.hooksPath=/dev/null",
-                "worktree",
-                "add",
-                "--quiet",
-                "--force",
-                "--detach",
-                "--no-checkout",
-            ];
-            let mut command = command(&self.root, &args);
-            command.arg(&folder).env_remove("GIT_INDEX_FILE");
-            succeed(command, &["worktree", "add"])?;
-        }
-        let args = ["read-tree", "--reset", "-u", content];
-        let mut command = command(&folder, &args);
-        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX"] {
-            command.env_remove(name);
-        }
-        succeed(command, &args)?;
-        Ok((folder, is_new))
     }
 
     /// The commits that are being merged; empty when no merge is going on.
