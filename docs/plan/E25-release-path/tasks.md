@@ -64,7 +64,7 @@ Out of scope: a real run on GitHub, which the release 0.4.0 brings
 Documents: docs/commands.md, docs/forge-adapters.md, docs/plan/debts.md
 
 ## T06 one-task-for-a-release-fix
-status: planned | issue: | branch: | pr: | depends: T05
+status: in_progress | issue: github#391 | branch: feature/E25-T06-one-task-for-a-release-fix | pr: | depends: T05
 Goal: A release fix begins with one task that can be proven, and its messages name steps that exist.
 - [ ] E25-T06-C1: `fix start --release` writes one task that lists every failure of the full QA.
 - [ ] E25-T06-C2: Its message says that the criterion must name the cause and needs a test or `[manual]`, and that the task is split when the failures have more than one cause.

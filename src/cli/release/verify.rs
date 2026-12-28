@@ -73,7 +73,22 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         Ok(version) => version,
         Err(reason) => return Ok(Err(reason)),
     };
-    full_qa(&repository, &version, out)
+    let after = Next {
+        ship: "devflow release ship".to_owned(),
+        failed: format!(
+            "`devflow fix start <topic> --release {version}` opens a fix epic for the failures of \
+             this run. `devflow release verify` runs again after `devflow fix ship`."
+        ),
+    };
+    full_qa(&repository, &version, &after, out)
+}
+
+/// What the full QA names as the next step, which is not the same for a release and a hotfix.
+pub(crate) struct Next {
+    /// The command that ships.
+    pub ship: String,
+    /// What to do after a failure.
+    pub failed: String,
 }
 
 /// The full QA of the checked-out code, and its proof for `version`: on a release branch, and for
@@ -81,6 +96,7 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
 pub(crate) fn full_qa(
     repository: &Repository,
     version: &str,
+    next: &Next,
     out: &mut dyn Write,
 ) -> Result<Result<Exit, String>, DocumentError> {
     let Some(commit) = repository.commit_of("HEAD")? else {
@@ -145,15 +161,16 @@ pub(crate) fn full_qa(
         writeln!(
             out,
             "\nRelease {version} is verified for the code {code:.12}.\n\nNext step: the developer \
-             decides on `devflow release ship`, which sets the tag {tag}."
+             decides on `{}`, which sets the tag {tag}.",
+            next.ship
         )?;
         Ok(Ok(Exit::Passed))
     } else {
         writeln!(
             out,
-            "\nRelease {version} is not verified: {}.\n\nNext step: a fix epic collects the failures \
-             of this run (E13); `devflow release verify` runs again after its pull request is merged.",
-            outcome.problems.join(", ")
+            "\nRelease {version} is not verified: {}.\n\nNext step: {}",
+            outcome.problems.join(", "),
+            next.failed
         )?;
         Ok(Ok(Exit::Refused))
     }

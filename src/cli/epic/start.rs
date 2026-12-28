@@ -187,17 +187,33 @@ pub fn approve(dir: &Path, tag: Option<&str>) -> Answer {
     }
     match repository.commit(&[PLAN, &folder], &message) {
         Ok(()) => Ok(Ok(format!(
-            "The approved plan of {} is the first commit on {}.\n\n{}Next step: `devflow task \
-             start {}-T01` starts the first task.\n",
+            "The approved plan of {} is the first commit on {}.\n\n{}Next step: {}\n",
             epic.id,
             epic::branch(epic),
             said.map(|said| format!("{said}\n\n")).unwrap_or_default(),
-            epic.id
+            first_step(epic)
         ))),
         Err(GitError::Failed { reason, .. }) => Ok(Err(format!(
             "the approval is recorded in {file}, but the commit was stopped:\n\n{reason}\n\n\
              Do what it says, then run the same command again."
         ))),
         Err(error) => Err(DocumentError::Git(error)),
+    }
+}
+
+/// What comes after the approval. A fix epic has no task branches: its work is done on its own
+/// branch.
+fn first_step(epic: &Epic) -> String {
+    match epic.fix {
+        Some(_) => format!(
+            "on this branch, write a test that fails because of the fault and carries the ID of \
+             its criterion, such as {}-T01-C1, in its name. Then correct the fault, commit it, and \
+             prove it with `devflow fix verify`.",
+            epic.id
+        ),
+        None => format!(
+            "`devflow task start {}-T01` starts the first task.",
+            epic.id
+        ),
     }
 }
