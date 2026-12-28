@@ -64,13 +64,13 @@ Out of scope: a real run on GitHub, which the release 0.4.0 brings
 Documents: docs/commands.md, docs/forge-adapters.md, docs/plan/debts.md
 
 ## T06 one-task-for-a-release-fix
-status: in_progress | issue: github#391 | branch: feature/E25-T06-one-task-for-a-release-fix | pr: | depends: T05
+status: verified | issue: github#391 | branch: feature/E25-T06-one-task-for-a-release-fix | pr: | depends: T05
 Goal: A release fix begins with one task that can be proven, and its messages name steps that exist.
-- [ ] E25-T06-C1: `fix start --release` writes one task that lists every failure of the full QA.
-- [ ] E25-T06-C2: Its message says that the criterion must name the cause and needs a test or `[manual]`, and that the task is split when the failures have more than one cause.
-- [ ] E25-T06-C3: After the approval of a fix epic the next step is the red test and `fix verify`, not `task start`.
-- [ ] E25-T06-C4: `fix ship` of a release fix pushes the release branch when the host does not have it yet, instead of naming `release ship`.
-- [ ] E25-T06-C5: `sync status` names an open fix epic, and the full QA of a hotfix names `fix ship` as the next step.
+- [x] E25-T06-C1: `fix start --release` writes one task that lists every failure of the full QA.
+- [x] E25-T06-C2: Its message says that the criterion must name the cause and needs a test or `[manual]`, and that the task is split when the failures have more than one cause.
+- [x] E25-T06-C3: After the approval of a fix epic the next step is the red test and `fix verify`, not `task start`.
+- [x] E25-T06-C4: `fix ship` of a release fix pushes the release branch when the host does not have it yet, instead of naming `release ship`.
+- [x] E25-T06-C5: `sync status` names an open fix epic, and the full QA of a hotfix names `fix ship` as the next step.
 Out of scope: finding the common cause of the failures
 Documents: docs/commands.md
 
