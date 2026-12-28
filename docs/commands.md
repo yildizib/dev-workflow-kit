@@ -179,10 +179,10 @@ Reads the plan on `develop` and says whether the release can start. Without a ve
 ### `devflow release start <version> [AI-<vendor>-<model>]`
 Cuts `release/<version>` from `develop` and checks it out, when `check` is clean. `develop` is free for the next epic; nothing new enters the release.
 - The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. devflow does not write the version into the files of the project: the project owns its version file.
-- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. A release fix that goes into the release later adds its own part at the end: `devflow fix ship` commits it on the fix branch, so the squash brings it in. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end.
+- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. A release fix that goes into the release later adds its own part at the end: `devflow fix ship` commits it on the fix branch, so the squash brings it in. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end. The agent need not read this commit for secrets first, because devflow writes it from what is committed already; the secret scan still runs, and a finding takes the branch and the file back.
 - A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commit). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, and the hook of an agent tool blocks a command that sets it (in front of a command, by `export` or by `env`), so an agent cannot pass for devflow that way; a command that only names it, such as `grep`, is not blocked.
 - Compares the version that the project reports on `develop` with the number first, as `check` does, and cuts no branch on a difference.
-- Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, and a working copy with changes.
+- Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, notes of this version that are in `develop` already (devflow writes that file itself), and a working copy with changes.
 
 ### `devflow release verify`
 The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen copy of the branch.
@@ -366,7 +366,7 @@ Called by git.
 
 `scan` reads the whole staged content, code and documents alike: tokens of known services, private keys, secret files, passwords in addresses, values with telling names, random-looking text of 24 characters or more, card numbers, IBANs and private email addresses. A finding names file, line, column, kind and at most four characters; the secret is never shown. `${VAR}` references and examples such as `changeme` are no findings. It misses plain-word passwords and some random keys.
 
-`review` is how the agent reads its own staged changes before it commits (`secrets review`, then `secrets review <id> clean` or `finding "<file>:<line> <what>"`); the record holds for exactly this staged content. A commit made by hand needs no reading.
+`review` is how the agent reads its own staged changes before it commits (`secrets review`, then `secrets review <id> clean` or `finding "<file>:<line> <what>"`); the record holds for exactly this staged content. A commit made by hand needs no reading, and neither does one that devflow makes itself (the notes of a release).
 
 `allow <file>:<line>:<col> "<reason>"` releases a false alarm (developer); it is written to `.devflow/allowed-secrets` and staged. `allow review "<reason>"` releases a finding of the agent for what is staged now.
 

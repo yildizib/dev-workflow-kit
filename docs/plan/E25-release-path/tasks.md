@@ -23,12 +23,12 @@ Out of scope: what `release finish` merges back
 Documents: docs/commands.md
 
 ## T02 agent-cuts-a-release
-status: planned | issue: | branch: | pr: | depends: T01
+status: verified | issue: github#383 | branch: feature/E25-T02-agent-cuts-a-release | pr: | depends: T01
 Goal: The agent runs `release start`, and notes that are there already do not end in a raw error.
-- [ ] E25-T02-C1: `release start` with the mark of an agent and its tag cuts the branch and commits the notes, without a secret review before it.
-- [ ] E25-T02-C2: A secret in the text of the notes still stops the commit, and the branch and the file are taken back.
-- [ ] E25-T02-C3: A commit of an agent that devflow did not make is still refused without the review.
-- [ ] E25-T02-C4: When `docs/releases/<version>.md` is in `develop` already, `release start` stops before it cuts the branch, says that devflow writes this file and names what to do with it.
+- [x] E25-T02-C1: `release start` with the mark of an agent and its tag cuts the branch and commits the notes, without a secret review before it.
+- [x] E25-T02-C2: A secret in the text of the notes still stops the commit, and the branch and the file are taken back.
+- [x] E25-T02-C3: A commit of an agent that devflow did not make is still refused without the review.
+- [x] E25-T02-C4: When `docs/releases/<version>.md` is in `develop` already, `release start` stops before it cuts the branch, says that devflow writes this file and names what to do with it.
 Out of scope: raising the version (E26)
 Documents: docs/commands.md
 
