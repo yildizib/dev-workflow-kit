@@ -106,7 +106,7 @@ The required review of the whole epic, after the last task. Works on the checked
 
 ### `devflow epic verify`
 
-The medium QA. Runs every configured check, the slow ones too, on a frozen copy of the committed content in `.git/devflow/epic` (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
+The medium QA. Runs every configured check, the slow ones too, on a frozen [copy](#the-copies) of the committed content (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
@@ -185,7 +185,7 @@ Cuts `release/<version>` from `develop` and checks it out, when `check` is clean
 - Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, notes of this version that are in `develop` already (devflow writes that file itself), and a working copy with changes.
 
 ### `devflow release verify`
-The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen copy of the branch.
+The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen [copy](#the-copies) of the branch.
 - First compares the version that the project reports (`version:`) with the number of the release, and stops on a difference.
 - Runs `setup` first, every time. When it fails, no check runs and the QA is red (`setup failed`).
 - Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
@@ -350,7 +350,7 @@ Called by git.
 
 - **Branches:** every commit and merge on `main`, `develop` and `gh-pages` is stopped; on an epic branch only `docs/plan/` and a merge of `develop` pass; a staged file that `.gitignore` names is stopped everywhere.
 - **Messages:** on a task branch `E03-T02: …`, on an epic or fix branch `E03: …`; `docs/`, `pages/`, `kit/`, `release/` branches and merges need no ID. A commit of the AI agent names its model on its own line, such as `AI-Anthropic-claude-opus-5-5`.
-- **Checks:** `format`, `lint`, `unused_imports`, `compile` on the staged files (given as `"$@"`; in a copy in `.git/devflow/staged` when other changes exist). A commit of documents only runs none.
+- **Checks:** `format`, `lint`, `unused_imports`, `compile` on the staged files (given as `"$@"`; in a [copy](#the-copies) when other changes exist). A commit of documents only runs none.
 - **Push:**
 
   | Branch | What a push needs |
@@ -399,6 +399,14 @@ The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, 
 `setup` runs in the frozen copies before their commands: in the copy of a commit when it is new or when a check fails, in the copy of `epic verify` and `fix verify` when its content changed, and every time for the full QA, for packages (here and on the host) and for the merges that `release finish` and `fix finish` try. The command of `version` runs without it, so it should need nothing that `setup` installs.
 
 `version` is one command that prints the version of the project. `release check`, `release start`, `release verify`, `release ship` (and `fix ship` through the full QA) and `fix verify` for a hotfix compare it with the version number that they are asked for, in a clean copy of the commit that is meant, and stop with both numbers when they differ. A command that fails or prints nothing stops them too, and names itself. Without the key nothing is compared and the command says so: `The version of the project was not checked: name the command that prints it in .devflow/config.yml with `version: <command>`.`
+
+### The copies
+
+Checks and packages run in copies of the project, so nothing that is only in the working copy takes part. They lie outside the project, in `~/.devflow/copies/<project>-<number>/`, one for each use (`staged`, `epic`, `release`, ...); `DEVFLOW_HOME` moves them with the installed program. A tool that looks for installed packages in the folders above does not reach those of the working copy: what a check needs is brought by `setup`.
+
+- Every project and every worktree has a folder of its own there. The copies are used again; `git worktree list` shows them.
+- The copies that an older devflow made in the git folder are removed when the next copy is needed. The proofs and packages of the releases stay in the git folder.
+- The copies of a project that was deleted or moved stay behind. `~/.devflow/copies/` can be deleted at any time; a copy that is needed is made again.
 
 ## Criteria and proofs
 

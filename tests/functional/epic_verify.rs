@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 
 use crate::release::set_up;
-use crate::repository::TempDir;
+use crate::repository::{TempDir, install_a_package};
 use crate::task_finish::{finish, verify};
 use crate::task_start::{TASKS, run};
 use crate::task_verify::{CONFIG, change, read, started_with, tests};
@@ -68,7 +68,8 @@ fn e08_t02_c1_every_check_runs_on_a_frozen_copy_and_a_failure_is_named() {
     let dir = finished("epic-verify-copy").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains(".git/devflow/epic"), "{text}");
+    let copies = dir.copies().display().to_string();
+    assert!(text.contains(&copies), "{text}");
     for check in [
         "format",
         "lint",
@@ -430,5 +431,23 @@ fn e25_t03_c2_the_setup_runs_again_only_when_the_copy_changed() -> io::Result<()
         assert_eq!(code, Some(1), "{text}");
         assert!(text.contains("the setup command failed"), "{text}");
     }
+    Ok(())
+}
+
+#[test]
+fn e25_t04_c2_epic_verify_finds_no_package_of_the_working_copy() -> io::Result<()> {
+    let dir = finished("epic-verify-packages")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let config = config.replace("lint: sh check.sh lint", "lint: sh find.sh");
+    change(&dir, ".devflow/config.yml", &config)?;
+    install_a_package(&dir)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("not verified: lint failed"), "{text}");
+    // The setup that installs the package makes the same project green.
+    let config = format!("setup: mkdir -p packages/left-pad\n{config}");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
     Ok(())
 }

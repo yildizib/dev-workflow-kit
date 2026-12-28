@@ -43,12 +43,12 @@ Out of scope: the copy of the commit hook, which keeps its rule
 Documents: docs/commands.md, docs/forge-adapters.md
 
 ## T04 copies-outside-the-project
-status: planned | issue: | branch: | pr: | depends: T03
+status: verified | issue: github#387 | branch: feature/E25-T04-copies-outside-the-project | pr: | depends: T03
 Goal: No tool finds the installed packages of the working copy from a copy of devflow.
-- [ ] E25-T04-C1: Every copy lies outside the folder of the project, in a place of its own for each project and each worktree.
-- [ ] E25-T04-C2: In a project whose check needs an installed package that `setup:` does not install, `release verify` and `epic verify` are red, although the working copy has the package.
-- [ ] E25-T04-C3: The copies of an older devflow in the git folder are removed, and git lists no worktree for them any more.
-- [ ] E25-T04-C4: A decision record names the place, why it was chosen, and what stays behind when a project is deleted.
+- [x] E25-T04-C1: Every copy lies outside the folder of the project, in a place of its own for each project and each worktree.
+- [x] E25-T04-C2: In a project whose check needs an installed package that `setup:` does not install, `release verify` and `epic verify` are red, although the working copy has the package.
+- [x] E25-T04-C3: The copies of an older devflow in the git folder are removed, and git lists no worktree for them any more.
+- [x] E25-T04-C4: A decision record names the place, why it was chosen, and what stays behind when a project is deleted.
 Out of scope: a cleanup of copies of projects that no longer exist
 Documents: docs/architecture/adr/, docs/commands.md
 

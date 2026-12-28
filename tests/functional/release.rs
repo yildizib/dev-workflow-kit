@@ -2,11 +2,12 @@
 
 use std::fs;
 use std::io;
+use std::path::Path;
 use std::process::Output;
 
 use crate::epic_start::project;
 use crate::hook_branches::{git, project_with};
-use crate::repository::TempDir;
+use crate::repository::{TempDir, install_a_package};
 use crate::task_pull_request::{GH, calls, remote};
 
 const READY: &str = "\
@@ -1358,4 +1359,122 @@ fn e23_t06_c3_a_stopped_ship_goes_on_from_the_run_without_a_second_tag_or_releas
     assert_eq!(log.matches("release|create").count(), 1, "{log}");
     assert!(!log.contains("workflow|run"), "{log}");
     Ok(())
+}
+
+#[test]
+fn e25_t04_c2_release_verify_finds_no_package_of_the_working_copy() -> io::Result<()> {
+    let dir = on_release("release-packages", "true", &[("lint", "sh find.sh")])?;
+    install_a_package(&dir)?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        proof(&dir).contains("Result: not verified: lint failed\n"),
+        "{}",
+        proof(&dir)
+    );
+    // The setup that installs the package makes the same project green.
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    let setup = "\nsetup: mkdir -p packages/left-pad\n";
+    fs::write(config, text.replace("\nsetup:\n", setup))?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+/// The folders of the worktrees that git lists, without the working copy itself.
+fn worktrees(dir: &TempDir) -> io::Result<Vec<String>> {
+    let list = dir.git_answer(&["worktree", "list", "--porcelain"])?;
+    let folders = list
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "));
+    Ok(folders.skip(1).map(ToOwned::to_owned).collect())
+}
+
+#[test]
+fn e25_t04_c1_a_copy_lies_outside_the_project_and_is_used_again() -> io::Result<()> {
+    let dir = on_release("release-copy-place", "true", &[])?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let copies = worktrees(&dir)?;
+    assert!(!copies.is_empty());
+    for copy in &copies {
+        assert!(!Path::new(copy).starts_with(dir.path()), "{copy}");
+        assert!(Path::new(copy).starts_with(dir.copies()), "{copy}");
+    }
+    let left = Path::new(&copies[0]).join("left-by-a-check");
+    fs::write(&left, "")?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(worktrees(&dir)?, copies);
+    assert!(left.exists());
+
+    // The project was deleted and cloned to the same path: its new git folder knows no copy.
+    fs::remove_dir_all(dir.path().join(".git/worktrees"))?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(worktrees(&dir)?, copies);
+    assert!(!left.exists());
+    Ok(())
+}
+
+#[test]
+fn e25_t04_c3_the_copies_of_an_older_devflow_are_removed_and_its_records_stay() -> io::Result<()> {
+    let dir = on_release("release-old-copies", "true", &[])?;
+    let records = dir.path().join(".git/devflow");
+    let of_the_developer = dir.copies().join("of-the-developer");
+    for folder in [
+        records.join("release"),
+        records.join("epic"),
+        records.join("package-0.9.0-linux_x64"),
+        of_the_developer.clone(),
+    ] {
+        let folder = folder.display().to_string();
+        dir.git(&["worktree", "add", "--quiet", "--detach", &folder])?;
+    }
+    let kept = [
+        ("release/0.9.0.md", "a proof"),
+        ("release/0.9.0/tool.tar.gz", "a package"),
+        ("epic-verify.result", "passed"),
+    ];
+    fs::create_dir_all(records.join("release/0.9.0"))?;
+    fs::create_dir_all(records.join("release/target"))?;
+    for (file, text) in kept {
+        fs::write(records.join(file), text)?;
+    }
+    for _ in 0..2 {
+        let (code, text) = release(&dir, &["verify"])?;
+        assert_eq!(code, Some(0), "{text}");
+        for (file, text) in kept {
+            assert_eq!(fs::read_to_string(records.join(file))?, text, "{file}");
+        }
+    }
+    let mut names: Vec<_> = fs::read_dir(records.join("release"))?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<io::Result<_>>()?;
+    names.sort();
+    assert_eq!(names, ["0.9.0", "0.9.0.md", "1.0.0.md"]);
+    for gone in ["epic", "package-0.9.0-linux_x64", "release-kept"] {
+        assert!(!records.join(gone).exists(), "{gone}");
+    }
+    let listed = worktrees(&dir)?;
+    let inside = |folder: &String| Path::new(folder).starts_with(dir.path());
+    assert!(!listed.iter().any(inside), "{listed:?}");
+    assert!(listed.contains(&of_the_developer.display().to_string()));
+    Ok(())
+}
+
+#[test]
+fn e25_t04_c4_a_decision_record_names_the_place_of_the_copies() {
+    let record = include_str!("../../docs/architecture/adr/0011-place-of-the-copies.md");
+    for part in [
+        "Status: accepted",
+        "~/.devflow/copies/",
+        "DEVFLOW_HOME",
+        "## Options",
+        "deleted project",
+    ] {
+        assert!(record.contains(part), "{part}");
+    }
 }

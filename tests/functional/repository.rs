@@ -8,6 +8,8 @@ use std::process::{Command, Output, Stdio};
 pub struct TempDir {
     path: PathBuf,
     parent: PathBuf,
+    /// The devflow home, beside the folder and not in it, as for a real project.
+    home: PathBuf,
 }
 
 impl TempDir {
@@ -16,12 +18,18 @@ impl TempDir {
         // git answers with the real path; the temporary folder of macOS is a link.
         let parent = std::env::temp_dir().canonicalize()?;
         let path = parent.join(format!("devflow-{}-{name}", std::process::id()));
+        let home = parent.join(format!("devflow-{}-{name}.home", std::process::id()));
         fs::create_dir(&path)?;
-        Ok(Self { path, parent })
+        Ok(Self { path, parent, home })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The place of the copies in which devflow checks and builds.
+    pub fn copies(&self) -> PathBuf {
+        self.home.join("copies")
     }
 
     pub fn git(&self, args: &[&str]) -> io::Result<()> {
@@ -170,6 +178,7 @@ impl TempDir {
         let mut command = Command::new(program);
         command
             .current_dir(dir)
+            .env("DEVFLOW_HOME", &self.home)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             // Never find a repository above the temporary folder.
@@ -198,5 +207,24 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         // A folder that stays behind must not hide the result of the test.
         let _ = fs::remove_dir_all(&self.path);
+        let _ = fs::remove_dir_all(&self.home);
     }
+}
+
+/// Commits `find.sh`, which looks for a package in the folders above as Node does, and installs
+/// that package in the working copy only.
+pub fn install_a_package(dir: &TempDir) -> io::Result<()> {
+    let find = "dir=$PWD\nuntil [ -d \"$dir/packages/left-pad\" ]; do\n  \
+                [ \"$dir\" = / ] && exit 1\n  dir=$(dirname \"$dir\")\ndone\n";
+    fs::write(dir.path().join("find.sh"), find)?;
+    let mut ignore = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.path().join(".gitignore"))?;
+    ignore.write_all(b"\npackages/\n")?;
+    dir.commit_all()?;
+    fs::create_dir_all(dir.path().join("packages/left-pad"))?;
+    let found = dir.command("sh", dir.path()).arg("find.sh").status()?;
+    assert!(found.success(), "the working copy has the package");
+    Ok(())
 }

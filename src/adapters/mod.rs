@@ -6,6 +6,7 @@ pub mod background;
 pub mod forges;
 pub mod git;
 pub mod github;
+pub mod home;
 pub mod hooks;
 pub mod local;
 pub mod package;

@@ -10,13 +10,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::adapters::forges;
+use crate::adapters::home::devflow_home;
 use crate::adapters::package;
 use crate::adapters::program::VERSION;
 use crate::adapters::release_fetch as fetch;
 use crate::core::update;
-
-/// Where the program is installed, when the developer did not say.
-const HOME_FOLDER: &str = ".devflow";
 
 #[derive(Debug)]
 pub enum UpdateError {
@@ -81,17 +79,9 @@ impl fmt::Display for UpdateError {
     }
 }
 
-fn devflow_home() -> Result<PathBuf, UpdateError> {
-    if let Some(home) = env::var_os("DEVFLOW_HOME") {
-        return Ok(PathBuf::from(home));
-    }
-    let user = env::var_os("HOME").ok_or(UpdateError::NoHome)?;
-    Ok(Path::new(&user).join(HOME_FOLDER))
-}
-
 /// The program that is installed: the one that is running, when it lies in the devflow home.
 fn installed_program() -> Result<PathBuf, UpdateError> {
-    let home = devflow_home()?;
+    let home = devflow_home().ok_or(UpdateError::NoHome)?;
     let program = home.join("bin/devflow");
     let running = env::current_exe().and_then(fs::canonicalize).ok();
     let installed = fs::canonicalize(&program).ok();
