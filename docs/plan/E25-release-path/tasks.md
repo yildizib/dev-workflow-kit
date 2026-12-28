@@ -92,7 +92,7 @@ Out of scope: the findings of the other epics
 Documents: docs/brainstorm/2026-12-28-field-test.md
 
 ## T09 one-builder
-status: verified | issue: pending | branch: feature/E25-T09-one-builder | pr: - | depends: T08
+status: completed | issue: pending | branch: feature/E25-T09-one-builder | pr: #397 (891f537) | depends: T08
 Goal: The packages of a release that were built here are not replaced by a run of the host that still builds.
 - [x] E25-T09-C1: When an earlier run of the host for the tag still builds, `release ship` with `here` uploads nothing and names the run and the two ways on: wait until it ends, or cancel it on the host.
 Out of scope: stopping the run on the host
