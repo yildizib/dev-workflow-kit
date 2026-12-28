@@ -97,3 +97,11 @@ Goal: The packages of a release that were built here are not replaced by a run o
 - [x] E25-T09-C1: When an earlier run of the host for the tag still builds, `release ship` with `here` uploads nothing and names the run and the two ways on: wait until it ends, or cancel it on the host.
 Out of scope: stopping the run on the host
 Documents: docs/commands.md
+
+## T10 linux-run
+status: planned | issue: | branch: | pr: | depends: T09
+Goal: The checks of the epic pass on Linux too, and a devflow that was killed while it wrote a file does not stop the next one.
+- [ ] E25-T10-C1: In a test project without a name for commits, git refuses a commit on macOS as it does on Linux, so a test that lacks the name fails on both.
+- [ ] E25-T10-C2: When a killed run left a half-written file of devflow behind, the next `epic verify` runs to its end and writes the proof.
+Out of scope: removing what a killed run left behind
+Documents: none

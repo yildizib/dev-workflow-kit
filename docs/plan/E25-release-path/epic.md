@@ -29,3 +29,4 @@ Out of scope: raising the version (E26); a real run against GitHub, which comes 
 ## Change log
 
 - 2026-12-29: T09: The epic review found that a run of the host that still builds could replace the packages built here
+- 2026-12-29: T10: The run of the checks on Linux found tests without a name for commits, and a half-written file of a killed run that stops every later epic verify
