@@ -91,7 +91,7 @@ pub fn start(dir: &Path, topic: &str, release: Option<&str>) -> Answer {
 }
 
 /// Opens a release fix: the branch `hotfix/E<ID>-<topic>` from `release/<version>`, and one task
-/// for each failure that the proof of `devflow release verify` names.
+/// with every failure that the proof of `devflow release verify` names.
 fn start_release_fix(dir: &Path, topic: &str, version: &str) -> Answer {
     let repository = Repository::find(dir)?;
     let root = &repository.root;
@@ -164,7 +164,7 @@ fn start_release_fix(dir: &Path, topic: &str, version: &str) -> Answer {
     let result = write_frames(root, &mut written, epic, &text).and_then(|()| {
         let frame = project_files::text(root, &tasks)?.unwrap_or_default();
         written
-            .change(root, &tasks, &(frame + &fix::tasks_for(id, &failed)))
+            .change(root, &tasks, &(frame + &fix::task_for(version, &failed)))
             .map_err(|error| FileError::NotWritten {
                 file: tasks.clone(),
                 error,
@@ -177,9 +177,13 @@ fn start_release_fix(dir: &Path, topic: &str, version: &str) -> Answer {
     }
     Ok(Ok(format!(
         "Fix epic {id} {topic} is open on the branch {branch}, cut from {release_branch}, with \
-         {} task(s), one for each failure of the full QA.\n\nNext step: write the goal in {PLAN} \
-         and the criteria of the epic, check them with `devflow epic check`, show them to the \
-         developer, and record the approval with `devflow epic start --approved`.\n",
+         one task that lists what the full QA reported ({} in all).\n\nNext step: find the cause \
+         and write the criteria of the task into {tasks}. A criterion must name the cause, not \
+         the check that is red, and needs a test that carries its ID, or `[manual]` when no test \
+         can prove it. When the failures have more than one cause, split the task: one for each \
+         cause. Write the goal in {PLAN} and the criteria of the epic too, and check them with \
+         `devflow epic check`. Then show them to the developer, and record the approval with \
+         `devflow epic start --approved`.\n",
         failed.len()
     )))
 }

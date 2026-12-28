@@ -190,7 +190,7 @@ The full QA on the release branch (the branch must be checked out, and everythin
 - Runs `setup` first, every time. When it fails, no check runs and the QA is red (`setup failed`).
 - Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
 - Writes the proof into the git folder (`.git/devflow/release/<version>.md`), because the release branch takes no commit of its own. It holds the fingerprint of the code, each check with its result, the scan, and `Result: verified` or `Result: not verified: <what>`.
-- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (E13), and the QA runs again after that pull request is merged.
+- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (`devflow fix start <topic> --release <version>`), and the QA runs again after that pull request is merged.
 
 ### `devflow release package <version>`
 Builds the compiled files of a release from its tag `v<version>`, which `devflow release ship` sets.
@@ -272,8 +272,10 @@ Opens a hotfix. Takes the next free epic ID from the plan on `develop`, cuts `ho
 
 ### `devflow fix start <topic> --release <version>`
 
-Opens a release fix, for the failures of the full QA. Reads the proof that `devflow release verify` wrote for `<version>`, cuts `hotfix/E<ID>-<topic>` from `release/<version>`, and writes one task for each failure of that proof, with a criterion that says the failure is gone. The epic goes into the release it fixes, at the end of its block, marked with `| fix: release`.
+Opens a release fix, for the failures of the full QA. Reads the proof that `devflow release verify` wrote for `<version>`, cuts `hotfix/E<ID>-<topic>` from `release/<version>`, and writes one task that lists every failure of that proof, because they often have one cause. The epic goes into the release it fixes, at the end of its block, marked with `| fix: release`.
 
+- The task has no criterion yet, and `devflow epic check` refuses it until it has one. A criterion names the cause, not the check that is red, and needs a test that carries its ID, or `[manual]`. When the failures have more than one cause, the task is split: one for each cause.
+- After the approval (`devflow epic start --approved`) the work of a fix epic, also of a hotfix, is done on its own branch: the red test, the correction, a commit, `devflow fix verify`. It has no `task start`.
 - Refuses a release with no release branch, with no proof, or with a proof that is green; and every case that `fix start <topic>` refuses, except the tag and `main`.
 
 ### `devflow fix verify`
@@ -294,7 +296,7 @@ Ships a verified hotfix: `<version>` goes into `main` with its tag and its relea
 
 Then it writes the release notes (`docs/releases/<version>.md`, from the epic) as one commit by devflow, runs the full QA on this code (with the secret scan over the whole history) and writes its proof, and shows the notes and asks `yes`. After `yes` it asks where the packages are built (when `package:` is described), as `release ship` does, and then it takes the same two ways: here, with the packages tried first, built from the tag before the tag is pushed and attached to the release; or on the host, which builds them and whose files it checks. It pushes the branch, opens the pull request into `main` and merges it with a merge commit, and sets the tag on the merge. What is done is not repeated when it runs again, also with the version whose tag is already set.
 
-For a **release fix** (`fix start --release`) it is `devflow fix ship` without a version: the fix goes into its release, and there is no tag, no packages and no full QA here, because `devflow release verify` runs the full QA again on the release branch. Refused unless the proof of `fix verify` is green for this code and the review is complete, and the release branch is on the remote. After the answer `yes` it pushes the fix branch, opens the pull request into `release/<version>` and merges it with one squash commit. Then it moves the release branch here, writes `completed` for the epic into its plan (one commit by devflow, pushed), closes the issue of the epic, deletes the fix branch here and on the remote, and says to run `devflow release verify` again. What is done is not repeated when it runs again.
+For a **release fix** (`fix start --release`) it is `devflow fix ship` without a version: the fix goes into its release, and there is no tag, no packages and no full QA here, because `devflow release verify` runs the full QA again on the release branch. Refused unless the proof of `fix verify` is green for this code and the review is complete. After the answer `yes` it pushes the release branch when the remote does not have it yet (the question says so), and the fix branch, opens the pull request into `release/<version>` and merges it with one squash commit. Then it moves the release branch here, writes `completed` for the epic into its plan (one commit by devflow, pushed), closes the issue of the epic, deletes the fix branch here and on the remote, and says to run `devflow release verify` again. What is done is not repeated when it runs again.
 
 ### `devflow fix finish`
 
@@ -318,7 +320,7 @@ Use a private repository made for it, and delete it afterwards (`gh repo delete 
 
 ### `devflow sync status`
 
-Says whether GitHub is connected: *local only* (no tracker or no remote), *offline* (`gh` missing, not logged in, or no answer; work goes on here and what needs GitHub is recorded as pending), or *connected*. For a project with a tracker it also shows what waits and where the plan and GitHub differ (an issue closed by hand, a pull request merged on GitHub). Differences are only shown, never taken over. It changes nothing.
+Says whether GitHub is connected: *local only* (no tracker or no remote), *offline* (`gh` missing, not logged in, or no answer; work goes on here and what needs GitHub is recorded as pending), or *connected*. For a project with a tracker it also shows what waits and where the plan and GitHub differ (an issue closed by hand, a pull request merged on GitHub). Differences are only shown, never taken over. An open fix epic is named with its branch; `fix ship` carries it, so what waits for it is not listed. It changes nothing.
 
 ### `devflow sync push [AI-<vendor>-<model>]`
 

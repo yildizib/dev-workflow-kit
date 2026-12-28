@@ -109,8 +109,7 @@ fn with_release_branch(name: &str, proof: Option<&str>) -> io::Result<TempDir> {
 }
 
 #[test]
-fn e13_t02_c1_a_release_fix_is_cut_from_the_release_with_a_task_for_each_failure() -> io::Result<()>
-{
+fn e13_t02_c1_a_release_fix_is_cut_from_the_release_with_the_failures_as_work() -> io::Result<()> {
     let dir = with_release_branch("fix-release", Some(RED))?;
     let release = dir.git_answer(&["rev-parse", "release/0.1.0"])?;
     let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
@@ -131,12 +130,7 @@ fn e13_t02_c1_a_release_fix_is_cut_from_the_release_with_a_task_for_each_failure
     );
     assert_eq!(plan.matches("## Release").count(), 1, "{plan}");
     let tasks = fs::read_to_string(dir.path().join("docs/plan/E04-qa/tasks.md"))?;
-    assert!(tasks.contains("## T01 lint-failed"), "{tasks}");
-    assert!(
-        tasks.contains("## T02 the-history-holds-secrets"),
-        "{tasks}"
-    );
-    assert!(tasks.contains("E04-T02-C1"), "{tasks}");
+    assert!(tasks.contains("## T01 "), "{tasks}");
     Ok(())
 }
 
@@ -1025,5 +1019,91 @@ fn e25_t01_c4_the_review_of_a_fix_names_the_changes_since_its_own_base() -> io::
     assert_eq!(code, Some(0), "{said}");
     let expected = format!("`git diff release/{}...HEAD`", version.unwrap_or_default());
     assert!(said.contains(&expected), "{said}");
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c1_a_release_fix_begins_with_one_task_for_every_failure() -> io::Result<()> {
+    let dir = with_release_branch("fix-one-task", Some(RED))?;
+    let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
+    let tasks = read(&dir, "docs/plan/E04-qa/tasks.md")?;
+    assert_eq!(tasks.matches("\n## T").count(), 1, "{tasks}");
+    let task = tasks.split("\n## T01 ").nth(1).unwrap_or_default();
+    for failure in ["lint failed", "the history holds secrets"] {
+        assert!(task.contains(failure), "{tasks}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c2_a_release_fix_says_that_its_criterion_names_the_cause() -> io::Result<()> {
+    let dir = with_release_branch("fix-cause", Some(RED))?;
+    let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
+    for part in [
+        "name the cause",
+        "a test that carries its ID",
+        "`[manual]`",
+        "more than one cause",
+        "split the task",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    // Nobody can approve it before a criterion is written.
+    let (code, said) = run(&dir, &["epic", "check"])?;
+    assert_ne!(code, Some(0), "{said}");
+    assert!(said.contains("T01 has no criterion"), "{said}");
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c3_the_approval_of_a_fix_names_the_red_test_and_fix_verify() -> io::Result<()> {
+    let hotfix = released_by_devflow("fix-next-hotfix")?;
+    let release = with_release_branch("fix-next-release", Some(RED))?;
+    assert_eq!(fix_start(&hotfix, &["card-crash"])?.0, Some(0));
+    let words = ["card-crash", "--release", "0.1.0"];
+    assert_eq!(fix_start(&release, &words)?.0, Some(0));
+    for dir in [&hotfix, &release] {
+        fill_in(dir, FIX_FOLDER, "E04")?;
+        let (code, said) = run(dir, &["epic", "start", "--approved"])?;
+        assert_eq!(code, Some(0), "{said}");
+        assert!(said.contains("a test that fails"), "{said}");
+        assert!(said.contains("`devflow fix verify`"), "{said}");
+        assert!(!said.contains("start E04-T01"), "{said}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c4_the_ship_of_a_release_fix_pushes_a_release_branch_that_the_host_lacks()
+-> io::Result<()> {
+    let dir = release_fix("fix-ship-unpushed")?;
+    prove(&dir)?;
+    let of_host = ["branch", "--list", "release/1.0.0"];
+    dir.git(&["push", "--quiet", "origin", "--delete", "release/1.0.0"])?;
+    // Nothing goes there before the answer.
+    let (code, text) = fix_ship(&dir, "", "no\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("pushes release/1.0.0"), "{text}");
+    assert!(!text.contains("release ship"), "{text}");
+    let there = crate::task_pull_request::remote(&dir, &of_host)?;
+    assert_eq!(there.trim(), "");
+    let (code, text) = fix_ship(&dir, "", "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        crate::task_pull_request::remote(&dir, &["rev-parse", "release/1.0.0"])?,
+        dir.git_answer(&["rev-parse", "release/1.0.0"])?
+    );
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c5_the_full_qa_of_a_hotfix_names_fix_ship() -> io::Result<()> {
+    let dir = shippable_hotfix("fix-qa-next", "")?;
+    let (_, text) = fix_ship(&dir, "1.0.1", "no\n")?;
+    assert!(text.contains("is verified for the code"), "{text}");
+    assert!(text.contains("`devflow fix ship 1.0.1`"), "{text}");
+    assert!(!text.contains("release ship"), "{text}");
     Ok(())
 }

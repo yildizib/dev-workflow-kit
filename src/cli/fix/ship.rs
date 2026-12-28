@@ -9,7 +9,7 @@ use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, proved_and_reviewed, ready};
 use crate::cli::release::{
-    Built, Publication, Standing, ask_where_built, connection, full_qa, publish, standing,
+    Built, Next, Publication, Standing, ask_where_built, connection, full_qa, publish, standing,
 };
 use crate::cli::task::OnEpic;
 use crate::core::forge::{PullRequest, State};
@@ -116,7 +116,14 @@ pub fn ship(
         return Ok(Err("there is no commit yet.".to_owned()));
     };
     writeln!(out, "The full QA of the hotfix:")?;
-    match full_qa(&repository, version, out)? {
+    let next = Next {
+        ship: format!("devflow fix ship {version}"),
+        failed: format!(
+            "correct the failures on this branch, then `devflow fix verify`, `devflow epic review` \
+             and `devflow fix ship {version}` again."
+        ),
+    };
+    match full_qa(&repository, version, &next, out)? {
         Ok(Exit::Passed) => {}
         // The QA could not start, for example because the version is not the one that is shipped.
         Err(reason) => return Ok(Err(reason)),
@@ -232,23 +239,26 @@ fn ship_release_fix(
         Err(reason) => return Ok(Err(reason)),
     };
     let target = release::branch(&version);
-    let Some(before) = repository.remote_commit(&remote, &target)? else {
-        return Ok(Err(format!(
-            "{target} is not on {remote}: `devflow release ship` or a push of the release branch \
-             puts it there."
-        )));
-    };
+    let before = repository.remote_commit(&remote, &target)?;
     let Some(local) = repository.commit_of(&format!("refs/heads/{target}"))? else {
         return Ok(Err(format!("there is no branch {target} here.")));
     };
-    if local != before && !repository.is_before(&local, &before)? {
+    if let Some(before) = &before
+        && local != *before
+        && !repository.is_before(&local, before)?
+    {
         return Ok(Err(format!(
             "{target} here has commits that {remote} does not have. Push it first."
         )));
     }
     let branch = crate::core::epic::branch(&on.epic);
+    // The full QA was red, so no ship of the release has pushed its branch yet.
+    let push = match before {
+        Some(_) => String::new(),
+        None => format!("pushes {target}, which {remote} does not have yet, and "),
+    };
     let question = format!(
-        "Fix {id} {name} goes into the release {version}.\nThis merges {branch} into {target} with \
+        "Fix {id} {name} goes into the release {version}.\nThis {push}merges {branch} into {target} with \
          one squash commit. Type yes or no: ",
         id = on.epic.id,
         name = on.epic.name
@@ -271,6 +281,12 @@ fn ship_release_fix(
     // The notes of the release name the fix, in a commit that the squash brings along.
     let commit = add_to_notes(repository, on, &version, commit)?;
     let mut done: Vec<String> = Vec::new();
+    if before.is_none() {
+        if let Err(error) = repository.push_branch(&remote, &target) {
+            return stop(&done, error.to_string());
+        }
+        done.push(format!("{target} is pushed"));
+    }
     if let Err(error) = repository.push_branch(&remote, &branch) {
         return stop(&done, error.to_string());
     }
