@@ -897,7 +897,6 @@ fn e23_t06_c4_fix_ship_takes_the_same_two_ways_to_the_packages() -> io::Result<(
     let all = format!("{assets} tool-1.0.1-linux_x64.tar.gz tool-1.0.1-linux_x64.tar.gz.sha256");
     let state = dir.path().join(".git/gh-state");
     let release = state.join("release-v1.0.1");
-    fs::write(state.join("run-v1.0.1"), "completed success\n")?;
     let kept = fs::read_to_string(&release).unwrap_or_default();
     fs::write(&release, format!("{kept}{}\n", all.replace(' ', "\n")))?;
     let (code, text) = hotfix_ship(&dir, "yes\nhost\n", "")?;

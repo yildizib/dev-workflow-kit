@@ -340,13 +340,32 @@ pub(crate) fn publish(
     fs::write(&notes_path, notes).map_err(DocumentError::Output)?;
     if let (Some(description), Built::OnTheHost) = (&config.package, built) {
         let expected = expected_files(description, version);
-        return match on_the_host(root, out, *forge, &tag, &notes_path, &expected)? {
+        return match on_the_host(root, out, *forge, &tag, &folder, &expected)? {
             Ok(files) => Ok(Ok((merge, files))),
             Err(reason) => stop(&done, reason),
         };
     }
-    // A release that the host has for the tag is not published a second time.
+    // A release that the host has for the tag is not published a second time. One that lacks a
+    // package, such as after a build on the host that failed, gets all of those built here.
+    let expected = config
+        .package
+        .as_ref()
+        .map(|description| expected_files(description, version))
+        .unwrap_or_default();
     match forge.release_files(root, &tag) {
+        Ok(Some(files)) if !missing(&expected, &files).is_empty() => {
+            if let Err(reason) = forge.add_release_files(root, &tag, &assets) {
+                return stop(
+                    &done,
+                    format!("the packages could not be added to the release of {tag} ({reason})"),
+                );
+            }
+            writeln!(
+                out,
+                "The release of {tag} is on the host already: the packages built here were added."
+            )?;
+            return Ok(Ok((merge, assets.len())));
+        }
         Ok(Some(files)) => {
             writeln!(
                 out,
@@ -377,8 +396,8 @@ pub(crate) fn publish(
     Ok(Ok((merge, assets.len())))
 }
 
-/// The seconds that `devflow` looks for a run that the push of the tag may have started, and the
-/// seconds that it waits for a run to end. `DEVFLOW_RUN_WAIT` sets both, for the tests.
+/// The seconds that `devflow` looks for the run that it started, and the seconds that it waits for
+/// it to end. `DEVFLOW_RUN_WAIT` sets both, for the tests.
 const FIND_RUN: u64 = 30;
 const WAIT_FOR_RUN: u64 = 1800;
 
@@ -402,34 +421,50 @@ fn expected_files(description: &Package, version: &str) -> Vec<String> {
     names
 }
 
-/// The packages are built on the host. The release with the notes is made first, the run of the
-/// tag is found or started and waited for, and the release must then hold every package.
+/// Those of the `expected` files that a release does not hold.
+fn missing<'a>(expected: &'a [String], held: &[String]) -> Vec<&'a str> {
+    expected
+        .iter()
+        .filter(|name| !held.contains(name))
+        .map(String::as_str)
+        .collect()
+}
+
+/// Holds the number of the run that the ship started, in the folder of the release.
+const RUN: &str = "run";
+
+/// The packages are built on the host. The release with the notes is made first, the run is
+/// started and waited for, and the release must then hold every package. A run that an earlier
+/// call started and that still goes on is waited for instead; no other run counts.
 /// Gives the number of files of the release.
 fn on_the_host(
     root: &Path,
     out: &mut dyn Write,
     forge: &dyn Forge,
     tag: &str,
-    notes_path: &Path,
+    folder: &Path,
     expected: &[String],
 ) -> Result<Result<usize, String>, DocumentError> {
     let host = forge.shown_name();
-    let rerun =
-        format!("Run it again on {host} if it can be run again, then run the same command again.");
-    // The notes of devflow come first; the workflow then adds the files to this release.
+    let not_followed =
+        |reason: String| format!("the run of {tag} could not be followed ({reason})");
+    // First, so that a run that ends in the meantime is seen by the files that it brought.
+    let started = project_files::text(folder, RUN)?.and_then(|text| text.trim().parse().ok());
+    let going_on = match started.map(|run| forge.wait_for_run(root, tag, run, 0)) {
+        Some(Ok(RunEnd::Unfinished)) => started,
+        Some(Err(reason)) => return Ok(Err(not_followed(reason))),
+        _ => None,
+    };
     match forge.release_files(root, tag) {
+        Ok(Some(held)) if missing(expected, &held).is_empty() => {
+            writeln!(out, "The release of {tag} holds every package already.")?;
+            return Ok(Ok(held.len()));
+        }
         Ok(Some(_)) => {}
         Ok(None) => {
-            let made = forge.create_release(
-                root,
-                tag,
-                &format!("Release {}", tag.trim_start_matches('v')),
-                notes_path,
-                &[],
-            );
-            if let Err(reason) = made
-                && !matches!(forge.release_files(root, tag), Ok(Some(_)))
-            {
+            let title = format!("Release {}", tag.trim_start_matches('v'));
+            let notes = folder.join("notes.md");
+            if let Err(reason) = forge.create_release(root, tag, &title, &notes, &[]) {
                 return Ok(Err(format!("the release could not be made ({reason})")));
             }
         }
@@ -439,40 +474,46 @@ fn on_the_host(
             )));
         }
     }
-    writeln!(
-        out,
-        "The packages are built on {host}: waiting for the run of {tag}."
-    )?;
-    let mut end = forge.wait_for_run(root, tag, run_seconds(FIND_RUN));
-    match &end {
-        Ok(RunEnd::NoRun) => {
-            if let Err(reason) = forge.start_run(root, tag) {
+    let run = match going_on {
+        Some(run) => run,
+        None => match forge.start_run(root, tag, run_seconds(FIND_RUN)) {
+            Ok(Some(run)) => {
+                project_files::put(folder, RUN, &format!("{run}\n"))?;
+                writeln!(out, "The run {run} of {tag} was started on {host}.")?;
+                run
+            }
+            Ok(None) => {
                 return Ok(Err(format!(
-                    "no run of {tag} started, and it could not be started ({reason})"
+                    "no run of {tag} started on {host}, although it was asked for one"
                 )));
             }
-            writeln!(out, "No run of {tag} was there, so one was started.")?;
-            end = forge.wait_for_run(root, tag, run_seconds(WAIT_FOR_RUN));
-        }
-        Ok(RunEnd::Unfinished) => end = forge.wait_for_run(root, tag, run_seconds(WAIT_FOR_RUN)),
-        _ => {}
-    }
-    match end {
+            Err(reason) => {
+                return Ok(Err(format!(
+                    "the run of {tag} could not be started ({reason})"
+                )));
+            }
+        },
+    };
+    writeln!(
+        out,
+        "The packages are built on {host}: waiting for the run {run}."
+    )?;
+    match forge.wait_for_run(root, tag, run, run_seconds(WAIT_FOR_RUN)) {
         Ok(RunEnd::Passed) => {}
         Ok(RunEnd::Failed(how)) => {
-            return Ok(Err(format!("the run of {tag} failed ({how}). {rerun}")));
+            return Ok(Err(format!(
+                "the run {run} of {tag} failed ({how}). The next `ship` starts a new one."
+            )));
         }
         Ok(RunEnd::Unfinished) => {
             return Ok(Err(format!(
-                "the run of {tag} did not end in time. {rerun}"
+                "the run {run} of {tag} did not end in time. The next `ship` goes on waiting for it."
             )));
         }
-        Ok(RunEnd::NoRun) => return Ok(Err(format!("no run of {tag} started. {rerun}"))),
-        Err(reason) => {
-            return Ok(Err(format!(
-                "the run of {tag} could not be followed ({reason})"
-            )));
+        Ok(RunEnd::NoRun) => {
+            return Ok(Err(not_followed(format!("{host} does not list run {run}"))));
         }
+        Err(reason) => return Ok(Err(not_followed(reason))),
     }
     let held = match forge.release_files(root, tag) {
         Ok(Some(held)) => held,
@@ -487,11 +528,7 @@ fn on_the_host(
             )));
         }
     };
-    let missing: Vec<&str> = expected
-        .iter()
-        .filter(|name| !held.contains(name))
-        .map(String::as_str)
-        .collect();
+    let missing = missing(expected, &held);
     if !missing.is_empty() {
         return Ok(Err(format!(
             "the run passed, but the release of {tag} lacks {}",

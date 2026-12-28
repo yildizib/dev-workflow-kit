@@ -27,7 +27,7 @@ pub enum State {
 /// Every operation of the contract, by name: the tracker, the code host and the connection. An
 /// adapter that fills the contract gives each of them, and a test keeps its functions and this
 /// list together.
-pub const OPERATIONS: [&str; 15] = [
+pub const OPERATIONS: [&str; 16] = [
     "connection",
     "create_issue",
     "close_issue",
@@ -40,6 +40,7 @@ pub const OPERATIONS: [&str; 15] = [
     "pull_state",
     "pull_request_base",
     "create_release",
+    "add_release_files",
     "start_run",
     "wait_for_run",
     "release_files",
@@ -132,14 +133,31 @@ pub trait CodeHost {
         assets: &[PathBuf],
     ) -> Result<(), String>;
 
-    /// Starts by hand the run that builds the release of `tag`, for a tag that started none.
-    fn start_run(&self, _dir: &Path, _tag: &str) -> Result<(), String> {
+    /// Adds files to the release of `tag`; one with the same name is replaced.
+    fn add_release_files(
+        &self,
+        _dir: &Path,
+        _tag: &str,
+        _assets: &[PathBuf],
+    ) -> Result<(), String> {
+        Err("this host cannot add files to a release that it has".to_owned())
+    }
+
+    /// Starts the run that builds the release of `tag` and looks up to `seconds` for it. Gives the
+    /// number of the run that it started, never of an older one; `None` when it did not show up.
+    /// A host that builds nothing does not have to fill the operations of a run.
+    fn start_run(&self, _dir: &Path, _tag: &str, _seconds: u64) -> Result<Option<u64>, String> {
         Err(NO_RUNS.to_owned())
     }
 
-    /// Waits up to `seconds` for the run of `tag` to end. A host that builds nothing does not have
-    /// to fill it.
-    fn wait_for_run(&self, _dir: &Path, _tag: &str, _seconds: u64) -> Result<RunEnd, String> {
+    /// Waits up to `seconds` for the run `run` of `tag` to end.
+    fn wait_for_run(
+        &self,
+        _dir: &Path,
+        _tag: &str,
+        _run: u64,
+        _seconds: u64,
+    ) -> Result<RunEnd, String> {
         Err(NO_RUNS.to_owned())
     }
 
@@ -157,7 +175,7 @@ pub enum RunEnd {
     Failed(String),
     /// It was seen and had not ended when the time was over. Waiting longer can end it.
     Unfinished,
-    /// No run of the tag was found within the time.
+    /// The host does not list the run (any more).
     NoRun,
 }
 
@@ -170,6 +188,9 @@ pub struct HostFile {
     /// From the root of the project.
     pub path: &'static str,
     pub text: &'static str,
+    /// The IDs that git gives to the texts of the released versions of devflow before this one.
+    /// A file that still is one of them was not changed by the project and can be renewed.
+    pub older: &'static [&'static str],
 }
 
 /// What one command of the program of a host does, for the rules of the steps of an agent.
@@ -345,11 +366,15 @@ mod tests {
             self.note(&format!("create_release {tag}"));
             Ok(())
         }
-        fn start_run(&self, _: &Path, tag: &str) -> Result<(), String> {
-            self.note(&format!("start_run {tag}"));
+        fn add_release_files(&self, _: &Path, tag: &str, _: &[PathBuf]) -> Result<(), String> {
+            self.note(&format!("add_release_files {tag}"));
             Ok(())
         }
-        fn wait_for_run(&self, _: &Path, tag: &str, _: u64) -> Result<RunEnd, String> {
+        fn start_run(&self, _: &Path, tag: &str, _: u64) -> Result<Option<u64>, String> {
+            self.note(&format!("start_run {tag}"));
+            Ok(Some(7))
+        }
+        fn wait_for_run(&self, _: &Path, tag: &str, _: u64, _: u64) -> Result<RunEnd, String> {
             self.note(&format!("wait_for_run {tag}"));
             Ok(RunEnd::Passed)
         }
@@ -400,8 +425,9 @@ mod tests {
             host.create_release(dir, "v1.0.0", "t", Path::new("n.md"), &[]),
             Ok(())
         );
-        assert_eq!(host.start_run(dir, "v1.0.0"), Ok(()));
-        assert_eq!(host.wait_for_run(dir, "v1.0.0", 60), Ok(RunEnd::Passed));
+        assert_eq!(host.add_release_files(dir, "v1.0.0", &[]), Ok(()));
+        assert_eq!(host.start_run(dir, "v1.0.0", 60), Ok(Some(7)));
+        assert_eq!(host.wait_for_run(dir, "v1.0.0", 7, 60), Ok(RunEnd::Passed));
         assert_eq!(
             host.release_files(dir, "v1.0.0"),
             Ok(Some(vec!["a.tar.gz".to_owned()]))
@@ -504,8 +530,8 @@ mod tests {
             }
         }
         let dir = Path::new(".");
-        assert_eq!(Bare.start_run(dir, "v1"), Err(NO_RUNS.to_owned()));
-        assert_eq!(Bare.wait_for_run(dir, "v1", 5), Err(NO_RUNS.to_owned()));
+        assert_eq!(Bare.start_run(dir, "v1", 5), Err(NO_RUNS.to_owned()));
+        assert_eq!(Bare.wait_for_run(dir, "v1", 7, 5), Err(NO_RUNS.to_owned()));
         assert_eq!(Bare.release_files(dir, "v1"), Err(NO_RUNS.to_owned()));
     }
 

@@ -53,13 +53,13 @@ Out of scope: a cleanup of copies of projects that no longer exist
 Documents: docs/architecture/adr/, docs/commands.md
 
 ## T05 packages-from-one-place
-status: planned | issue: | branch: | pr: | depends: T04
+status: verified | issue: github#389 | branch: feature/E25-T05-packages-from-one-place | pr: | depends: T04
 Goal: The published packages are built in one place, the one that the developer chose.
-- [ ] E25-T05-C1: The workflow starts by hand or by `release ship` only; a pushed tag does not start it.
-- [ ] E25-T05-C2: With the answer `here`, `release ship` starts no run, and the files of the release are the ones it built.
-- [ ] E25-T05-C3: With the answer `host`, `release ship` starts the run and waits for the run it started, not for an older one of the same tag.
-- [ ] E25-T05-C4: After a failed run the same command starts a new one, and no second tag or release is made.
-- [ ] E25-T05-C5: `migrate kit` renews a workflow file that an older devflow wrote, and leaves one that the developer changed as it is and names it.
+- [x] E25-T05-C1: The workflow starts by hand or by `release ship` only; a pushed tag does not start it.
+- [x] E25-T05-C2: With the answer `here`, `release ship` starts no run, and the files of the release are the ones it built.
+- [x] E25-T05-C3: With the answer `host`, `release ship` starts the run and waits for the run it started, not for an older one of the same tag.
+- [x] E25-T05-C4: After a failed run the same command starts a new one, and no second tag or release is made.
+- [x] E25-T05-C5: `migrate kit` renews a workflow file that an older devflow wrote, and leaves one that the developer changed as it is and names it.
 Out of scope: a real run on GitHub, which the release 0.4.0 brings
 Documents: docs/commands.md, docs/forge-adapters.md, docs/plan/debts.md
 
