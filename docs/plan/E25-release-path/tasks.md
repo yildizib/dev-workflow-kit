@@ -1,0 +1,92 @@
+# E25 release-path: tasks
+
+<!-- One part like this for each task. A task takes about a day at most. A criterion that only a
+functional or screen test of the whole epic can prove is written E25-T01-C2 [epic]: ..., and one
+that no test can prove E25-T01-C3 [manual]: ...
+
+    ## T01 name
+    status: planned | issue: | branch: | pr: | depends: none
+    Goal: what is there when the task is done
+    - [ ] E25-T01-C1: what is true then
+    Out of scope: what is left out
+    Documents: what the task changes in them, or none
+-->
+
+## T01 base-of-the-branch
+status: planned | issue: | branch: | pr: | depends: none
+Goal: A fix epic is approved and reviewed against the branch it was cut from.
+- [ ] E25-T01-C1: After a release whose merge commit on `main` is not in `develop`, `epic start --approved` on a new hotfix records the approval as the first commit of the branch.
+- [ ] E25-T01-C2: On a release fix it does the same, while the release branch holds the commit with the release notes.
+- [ ] E25-T01-C3: A branch with a commit of its own is still refused, and the message names the base of this branch (`main`, `release/<version>` or `develop`) in its `git reset --soft`.
+- [ ] E25-T01-C4: `epic review` on a fix epic names the changes since its own base, not since `develop`.
+Out of scope: what `release finish` merges back
+Documents: docs/commands.md
+
+## T02 agent-cuts-a-release
+status: planned | issue: | branch: | pr: | depends: T01
+Goal: The agent runs `release start`, and notes that are there already do not end in a raw error.
+- [ ] E25-T02-C1: `release start` with the mark of an agent and its tag cuts the branch and commits the notes, without a secret review before it.
+- [ ] E25-T02-C2: A secret in the text of the notes still stops the commit, and the branch and the file are taken back.
+- [ ] E25-T02-C3: A commit of an agent that devflow did not make is still refused without the review.
+- [ ] E25-T02-C4: When `docs/releases/<version>.md` is in `develop` already, `release start` stops before it cuts the branch, says that devflow writes this file and names what to do with it.
+Out of scope: raising the version (E26)
+Documents: docs/commands.md
+
+## T03 setup-in-the-copies
+status: planned | issue: | branch: | pr: | depends: T02
+Goal: Every copy that runs commands of the project has the packages that its own code names.
+- [ ] E25-T03-C1: `release verify` and the full QA of `fix ship` run `setup:` before the checks every time, and a setup that fails makes the QA red.
+- [ ] E25-T03-C2: `epic verify` runs `setup:` again when the content of its copy changed since the last run, and not when it is the same.
+- [ ] E25-T03-C3: The copies in which packages are built, and those in which `release finish` and `fix finish` try the merge, run `setup:` first.
+- [ ] E25-T03-C4: The workflow of the GitHub adapter runs `setup:` before the build, and the file in this repository is equal to it.
+Out of scope: the copy of the commit hook, which keeps its rule
+Documents: docs/commands.md, docs/forge-adapters.md
+
+## T04 copies-outside-the-project
+status: planned | issue: | branch: | pr: | depends: T03
+Goal: No tool finds the installed packages of the working copy from a copy of devflow.
+- [ ] E25-T04-C1: Every copy lies outside the folder of the project, in a place of its own for each project and each worktree.
+- [ ] E25-T04-C2: In a project whose check needs an installed package that `setup:` does not install, `release verify` and `epic verify` are red, although the working copy has the package.
+- [ ] E25-T04-C3: The copies of an older devflow in the git folder are removed, and git lists no worktree for them any more.
+- [ ] E25-T04-C4: A decision record names the place, why it was chosen, and what stays behind when a project is deleted.
+Out of scope: a cleanup of copies of projects that no longer exist
+Documents: docs/architecture/adr/, docs/commands.md
+
+## T05 packages-from-one-place
+status: planned | issue: | branch: | pr: | depends: T04
+Goal: The published packages are built in one place, the one that the developer chose.
+- [ ] E25-T05-C1: The workflow starts by hand or by `release ship` only; a pushed tag does not start it.
+- [ ] E25-T05-C2: With the answer `here`, `release ship` starts no run, and the files of the release are the ones it built.
+- [ ] E25-T05-C3: With the answer `host`, `release ship` starts the run and waits for the run it started, not for an older one of the same tag.
+- [ ] E25-T05-C4: After a failed run the same command starts a new one, and no second tag or release is made.
+- [ ] E25-T05-C5: `migrate kit` renews a workflow file that an older devflow wrote, and leaves one that the developer changed as it is and names it.
+Out of scope: a real run on GitHub, which the release 0.4.0 brings
+Documents: docs/commands.md, docs/forge-adapters.md, docs/plan/debts.md
+
+## T06 one-task-for-a-release-fix
+status: planned | issue: | branch: | pr: | depends: T05
+Goal: A release fix begins with one task that can be proven, and its messages name steps that exist.
+- [ ] E25-T06-C1: `fix start --release` writes one task that lists every failure of the full QA.
+- [ ] E25-T06-C2: Its message says that the criterion must name the cause and needs a test or `[manual]`, and that the task is split when the failures have more than one cause.
+- [ ] E25-T06-C3: After the approval of a fix epic the next step is the red test and `fix verify`, not `task start`.
+- [ ] E25-T06-C4: `fix ship` of a release fix pushes the release branch when the host does not have it yet, instead of naming `release ship`.
+- [ ] E25-T06-C5: `sync status` names an open fix epic, and the full QA of a hotfix names `fix ship` as the next step.
+Out of scope: finding the common cause of the failures
+Documents: docs/commands.md
+
+## T07 typed-ahead-input
+status: planned | issue: | branch: | pr: | depends: T06
+Goal: Only what is typed after a question answers it.
+- [ ] E25-T07-C1: In a terminal, `yes` and `here` that were typed while the full QA ran do not answer the questions of `fix ship`; the command waits for a new answer.
+- [ ] E25-T07-C2: The same holds for every other question in which the developer decides: `release ship`, `epic accept`, `task finish` and `rights`.
+- [ ] E25-T07-C3: The terminal is in its old state after the question, also when the command is stopped with Ctrl-C.
+Out of scope: questions of `init`
+Documents: none
+
+## T08 field-run
+status: planned | issue: | branch: | pr: | depends: T07
+Goal: The path of a release is walked once more in the container of the field test, with the devflow of this epic.
+- [ ] E25-T08-C1 [manual]: In the container a release, a release fix and a hotfix with an open epic beside it go from start to end without a git command by hand; the log is shown to the developer.
+- [ ] E25-T08-C2 [manual]: G15, G17, G18, G19, G20, G21, G23, G24, G30 and G31 are tried again there, and the result of each is written into the field test note.
+Out of scope: the findings of the other epics
+Documents: docs/brainstorm/2026-12-28-field-test.md

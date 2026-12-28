@@ -165,7 +165,7 @@ Must have:
 - every finding of the field test is tried again, and its result is written down (E29)
 
 ### E25 release-path
-status: planned | depends: E23
+status: in_progress | depends: E23
 Goal: A release, a release fix and a hotfix run from start to end with the steps that devflow names.
 Out of scope: raising the version (E26); a real run against GitHub, which comes with the release itself
 Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G15, G17, G18, G19, G20, G21, G23, G24, G30, G31. The approval compares the branch with its own base; a commit written by devflow needs no reading by the agent, while the scanner still runs; `setup:` runs in the copies of the QA, which move out of the project folder; the workflow of the host starts only when `release ship` starts it.
