@@ -1107,3 +1107,74 @@ fn e25_t06_c5_the_full_qa_of_a_hotfix_names_fix_ship() -> io::Result<()> {
     assert!(!text.contains("release ship"), "{text}");
     Ok(())
 }
+
+const TAG: &str = "AI-Anthropic-claude-opus-5-5";
+
+/// The last commit of the shipped hotfix names the model of an agent.
+fn name_the_agent(dir: &TempDir) -> io::Result<()> {
+    let message = format!("E02: Correct the payment\n\n{TAG}");
+    let hooks = "core.hooksPath=/dev/null";
+    let commit = ["commit", "--quiet", "--allow-empty", "--message", &message];
+    git(dir, &[&["-c", hooks][..], &commit].concat())?;
+    dir.git(&["tag", "--force", "v1.0.1"])
+}
+
+/// `fix finish` as an agent runs it, with the git hooks on.
+fn fix_finish_as_agent(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    let mut command = dir.devflow_command(&["fix", "finish"]);
+    command.envs(gh_env(dir));
+    let output = command.env("CLAUDE_CODE_CHILD_SESSION", "1").output()?;
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    let text = String::from_utf8_lossy(&text).into_owned();
+    Ok((output.status.code(), text))
+}
+
+#[test]
+fn an_agent_finishes_a_hotfix_and_its_commits_name_the_model() -> io::Result<()> {
+    for (name, diverged) in [("fix-finish-agent", false), ("fix-finish-agent-plan", true)] {
+        let dir = shipped_hotfix(name, diverged)?;
+        name_the_agent(&dir)?;
+        let (code, text) = fix_finish_as_agent(&dir)?;
+        assert_eq!(code, Some(0), "{diverged}: {text}");
+        for subject in ["Set the epic to completed", "Merge develop into the hotfix"] {
+            let grep = format!("--grep={subject}");
+            let made = dir.git_answer(&["log", "develop", &grep, "--format=%B"])?;
+            let expected = diverged || subject.starts_with("Set");
+            assert_eq!(
+                made.contains(TAG),
+                expected,
+                "{diverged}: {subject}: {made}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hotfix_without_a_model_stops_the_agent_before_a_change() -> io::Result<()> {
+    let dir = shipped_hotfix("fix-finish-untagged", false)?;
+    let head = dir.git_answer(&["rev-parse", "HEAD"])?;
+    let (code, text) = fix_finish_as_agent(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("names its model"), "{text}");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD"])?, head);
+    assert_eq!(dir.git_answer(&["status", "--porcelain"])?, "");
+    // The developer goes on from there.
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_commit_that_fails_leaves_the_plan_as_it_was() -> io::Result<()> {
+    let dir = shipped_hotfix("fix-finish-no-commit", false)?;
+    dir.git(&["config", "commit.gpgsign", "true"])?;
+    dir.git(&["config", "gpg.program", "false"])?;
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(2), "{text}");
+    assert_eq!(dir.git_answer(&["status", "--porcelain"])?, "");
+    dir.git(&["config", "commit.gpgsign", "false"])?;
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}

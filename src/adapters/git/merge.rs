@@ -128,7 +128,10 @@ impl Repository {
             answer(&self.root, &["add", "--", file])?;
         }
         let commit = [&hooks[..], &["commit", "--quiet", "--message", message]].concat();
-        answer(&self.root, &commit)?;
+        if let Err(error) = answer(&self.root, &commit) {
+            let _ = git(&self.root, &["merge", "--abort"]);
+            return Err(error);
+        }
         Ok(Ok(()))
     }
 

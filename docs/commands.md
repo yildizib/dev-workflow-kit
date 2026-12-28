@@ -302,7 +302,7 @@ For a **release fix** (`fix start --release`) it is `devflow fix ship` without a
 
 Takes a shipped hotfix back into `develop`. Run on the hotfix branch, after `devflow fix ship <version>`; refused while the tag of the version is not on a commit that holds the branch.
 
-- Writes `completed` for the epic into the plan of the branch, as one commit by devflow.
+- Writes `completed` for the epic into the plan of the branch, as one commit by devflow. Its commits carry the `AI-` and `Co-Authored-By` lines of the branch; an agent on a branch without an `AI-` line is refused before anything is changed. A commit that fails leaves the plan as it was.
 - When the plan of the branch and the plan of `develop` both changed so that git cannot merge them, it merges `develop` into the branch with the plan of `develop` plus the release of the hotfix; a conflict in any other file is named and nothing is changed.
 - Runs the checks of a task on the result of the merge into `develop`; a red check stops it before anything is pushed.
 - Pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and closes the issue of the epic with that merge.

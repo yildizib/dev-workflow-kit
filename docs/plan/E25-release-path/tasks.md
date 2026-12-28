@@ -84,7 +84,7 @@ Out of scope: questions of `init`
 Documents: none
 
 ## T08 field-run
-status: planned | issue: | branch: | pr: | depends: T07
+status: in_progress | issue: github#395 | branch: feature/E25-T08-field-run | pr: | depends: T07
 Goal: The path of a release is walked once more in the container of the field test, with the devflow of this epic.
 - [ ] E25-T08-C1 [manual]: In the container a release, a release fix and a hotfix with an open epic beside it go from start to end without a git command by hand; the log is shown to the developer.
 - [ ] E25-T08-C2 [manual]: G15, G17, G18, G19, G20, G21, G23, G24, G30 and G31 are tried again there, and the result of each is written into the field test note.
