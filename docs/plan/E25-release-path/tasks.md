@@ -53,7 +53,7 @@ Out of scope: a cleanup of copies of projects that no longer exist
 Documents: docs/architecture/adr/, docs/commands.md
 
 ## T05 packages-from-one-place
-status: planned | issue: | branch: | pr: | depends: T04
+status: in_progress | issue: github#389 | branch: feature/E25-T05-packages-from-one-place | pr: | depends: T04
 Goal: The published packages are built in one place, the one that the developer chose.
 - [ ] E25-T05-C1: The workflow starts by hand or by `release ship` only; a pushed tag does not start it.
 - [ ] E25-T05-C2: With the answer `here`, `release ship` starts no run, and the files of the release are the ones it built.

@@ -1262,9 +1262,8 @@ fn on_the_host_project(name: &str) -> io::Result<TempDir> {
 }
 
 #[test]
-fn e23_t06_c1_the_run_is_found_or_started_and_waited_for_and_a_failed_or_missing_one_stops()
--> io::Result<()> {
-    // No run was started by the push, so the ship starts one and waits for it.
+fn e23_t06_c1_the_run_is_started_and_waited_for_and_a_failed_or_missing_one_stops() -> io::Result<()>
+{
     let dir = on_the_host_project("ship-host-start")?;
     let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
     assert_eq!(code, Some(0), "{text}");
@@ -1275,28 +1274,12 @@ fn e23_t06_c1_the_run_is_found_or_started_and_waited_for_and_a_failed_or_missing
     );
     assert!(remote(&dir, &["tag", "--list"])?.contains("v1.0.0"));
 
-    // A run that is there is found, and nothing is started.
-    let dir = on_the_host_project("ship-host-find")?;
-    let state = dir.path().join(".git/gh-state");
-    fs::create_dir_all(&state)?;
-    fs::write(state.join("run-v1.0.0"), "completed success\n")?;
-    fs::write(
-        state.join("release-v1.0.0"),
-        format!("{}\n", ASSETS.replace(' ', "\n")),
-    )?;
-    let (code, text) = ship_on_the_host(&dir, "up", "success", "")?;
-    assert_eq!(code, Some(0), "{text}");
-    assert!(!calls(&dir).contains("workflow|run"), "{}", calls(&dir));
-
     // A run that failed stops it with the reason.
     let dir = on_the_host_project("ship-host-failed")?;
-    let state = dir.path().join(".git/gh-state");
-    fs::create_dir_all(&state)?;
-    fs::write(state.join("run-v1.0.0"), "completed failure\n")?;
-    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    let (code, text) = ship_on_the_host(&dir, "up", "failure", "")?;
     assert_ne!(code, Some(0), "{text}");
     assert!(
-        text.contains("the run of v1.0.0 failed (the run ended: failure)"),
+        text.contains("the run 101 of v1.0.0 failed (the run ended: failure)"),
         "{text}"
     );
     assert!(!text.contains("is shipped"), "{text}");
@@ -1306,6 +1289,88 @@ fn e23_t06_c1_the_run_is_found_or_started_and_waited_for_and_a_failed_or_missing
     let (code, text) = ship_on_the_host(&dir, "norun", "success", ASSETS)?;
     assert_ne!(code, Some(0), "{text}");
     assert!(text.contains("no run of v1.0.0 started"), "{text}");
+    Ok(())
+}
+
+/// The runs that the stand-in holds for the tag, the newest first.
+fn runs_of(dir: &TempDir) -> std::path::PathBuf {
+    dir.path().join(".git/gh-state/run-v1.0.0")
+}
+
+#[test]
+fn e25_t05_c2_packages_built_here_are_the_ones_of_the_release() -> io::Result<()> {
+    let dir = on_the_host_project("ship-here-only")?;
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert!(!log.contains("workflow|run"), "{log}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    let published = log
+        .lines()
+        .find(|line| line.starts_with("release|create"))
+        .unwrap_or_default();
+    for name in ASSETS.split_whitespace() {
+        let file = made.join(name);
+        assert!(file.is_file(), "{name}");
+        assert!(published.contains(&format!("{}|", file.display())), "{log}");
+    }
+
+    // A build on the host failed after one package. Built here now, all of them come from here.
+    let dir = on_the_host_project("ship-here-after-host")?;
+    let one = "tool-1.0.0-linux_x64.tar.gz";
+    let (code, text) = ship_on_the_host(&dir, "up", "failure", one)?;
+    assert_ne!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert_eq!(log.matches("workflow|run").count(), 1, "{log}");
+    let added = log
+        .lines()
+        .find(|line| line.starts_with("release|upload|v1.0.0|--clobber|"))
+        .unwrap_or_default();
+    for name in ASSETS.split_whitespace() {
+        assert!(added.contains(&format!("/{name}|")), "{log}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t05_c3_an_older_run_of_the_same_tag_does_not_count() -> io::Result<()> {
+    for (name, older, end, expected) in [
+        ("ship-older-failed", "completed failure", "success", true),
+        ("ship-older-passed", "completed success", "failure", false),
+    ] {
+        let dir = on_the_host_project(name)?;
+        fs::create_dir_all(dir.path().join(".git/gh-state"))?;
+        fs::write(runs_of(&dir), format!("50 {older}\n"))?;
+        let assets = if expected { ASSETS } else { "" };
+        let (code, text) = ship_on_the_host(&dir, "up", end, assets)?;
+        assert_eq!(code == Some(0), expected, "{name}: {text}");
+        assert!(text.contains("The run 101 of v1.0.0 was started"), "{text}");
+        assert!(text.contains("waiting for the run 101"), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t05_c4_after_a_failed_run_the_same_command_starts_a_new_one() -> io::Result<()> {
+    let dir = on_the_host_project("ship-host-new-run")?;
+    let (code, text) = ship_on_the_host(&dir, "up", "failure", "")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("starts a new one"), "{text}");
+    let merge = remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"])?;
+    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("waiting for the run 102"), "{text}");
+    assert_eq!(
+        remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"])?,
+        merge
+    );
+    let log = calls(&dir);
+    assert_eq!(log.matches("workflow|run").count(), 2, "{log}");
+    assert_eq!(log.matches("pr|create").count(), 1, "{log}");
+    assert_eq!(log.matches("release|create").count(), 1, "{log}");
+    assert_eq!(remote(&dir, &["tag", "--list"])?.trim(), "v1.0.0");
     Ok(())
 }
 
@@ -1335,19 +1400,23 @@ fn e23_t06_c2_a_release_with_a_package_missing_is_not_shipped() -> io::Result<()
 fn e23_t06_c3_a_stopped_ship_goes_on_from_the_run_without_a_second_tag_or_release() -> io::Result<()>
 {
     let dir = on_the_host_project("ship-host-again")?;
-    let state = dir.path().join(".git/gh-state");
-    fs::create_dir_all(&state)?;
-    fs::write(state.join("run-v1.0.0"), "completed failure\n")?;
-    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    let (code, text) = ship_on_the_host(&dir, "up", "running", "")?;
     assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("did not end in time"), "{text}");
     let merge = remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"])?;
     assert!(text.contains("what is done is not repeated"), "{text}");
 
-    // The run is run again on the host, and ends well with its files.
-    fs::write(state.join("run-v1.0.0"), "completed success\n")?;
-    let release = state.join("release-v1.0.0");
-    let kept = fs::read_to_string(&release)?;
-    fs::write(&release, format!("{kept}{}\n", ASSETS.replace(' ', "\n")))?;
+    // It is waited for as long as it goes on.
+    let (code, text) = ship_on_the_host(&dir, "up", "running", "")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("waiting for the run 101"), "{text}");
+
+    // The run ends well with its files.
+    fs::write(runs_of(&dir), "101 completed success\n")?;
+    fs::write(
+        dir.path().join(".git/gh-state/release-v1.0.0"),
+        format!("{}\n", ASSETS.replace(' ', "\n")),
+    )?;
     let (code, text) = ship_on_the_host(&dir, "up", "success", "")?;
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(
@@ -1357,7 +1426,7 @@ fn e23_t06_c3_a_stopped_ship_goes_on_from_the_run_without_a_second_tag_or_releas
     let log = calls(&dir);
     assert_eq!(log.matches("pr|create").count(), 1, "{log}");
     assert_eq!(log.matches("release|create").count(), 1, "{log}");
-    assert!(!log.contains("workflow|run"), "{log}");
+    assert_eq!(log.matches("workflow|run").count(), 1, "{log}");
     Ok(())
 }
 

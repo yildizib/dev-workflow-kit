@@ -64,10 +64,11 @@ pub fn kit(dir: &Path) -> Result<String, InitError> {
         )));
     }
 
-    let changes = renewed(&repository, &work, &project)?;
+    let (changes, own) = renewed(&repository, &work, &project)?;
     if changes.is_empty() {
         return Ok(format!(
-            "The kit of this project is current (devflow {VERSION}). Nothing was changed.\n"
+            "The kit of this project is current (devflow {VERSION}). Nothing was changed.\n{}",
+            left_as_they_are(&own)
         ));
     }
     git::can_commit(&repository.root)?;
@@ -88,7 +89,7 @@ pub fn kit(dir: &Path) -> Result<String, InitError> {
         Ok(repository.commit(&paths, "Renew the kit")?)
     });
     match result {
-        Ok(()) => report(&repository, remote.as_deref(), &project, &changes),
+        Ok(()) => report(&repository, remote.as_deref(), &project, &changes, &own),
         Err(error) => {
             let mut left = take_back(written, &copy, had_copy);
             if !made.is_empty() && repository.go_back(&before, &made).is_err() {
@@ -100,8 +101,13 @@ pub fn kit(dir: &Path) -> Result<String, InitError> {
 }
 
 /// The files of the kit of the project on `work` that are not as the newest devflow writes them,
-/// with the text that they get. The project's own parts of them are kept.
-fn renewed(repository: &Repository, work: &str, project: &str) -> Result<Vec<Change>, InitError> {
+/// with the text that they get. The project's own parts of them are kept. The second list names the
+/// files of the host that the project changed, which stay as they are.
+fn renewed(
+    repository: &Repository,
+    work: &str,
+    project: &str,
+) -> Result<(Vec<Change>, Vec<&'static str>), InitError> {
     let mut guides: Vec<&'static str> = Vec::new();
     let mut with_hooks = Vec::new();
     for adapter in agents::all() {
@@ -169,22 +175,40 @@ fn renewed(repository: &Repository, work: &str, project: &str) -> Result<Vec<Cha
         })?;
         consider(path, Some(old), text);
     }
-    // The files of the host that the project names; a file that is there is the project's own.
+    // The files of the host that the project names. One that is as an older devflow wrote it is
+    // renewed; any other one is the project's own.
     let config = repository.file_in(work, kit::CONFIG)?;
     let trackers = config
         .and_then(|text| crate::formats::config::read(kit::CONFIG, &text).ok())
         .map(|config| config.trackers)
         .unwrap_or_default();
+    let mut own = Vec::new();
     for file in crate::adapters::forges::of(&trackers).host_files() {
-        if !repository.holds(work, file.path)? {
+        let there = repository.blob_in(work, file.path)?;
+        let is_older = |id: &String| file.older.contains(&id.as_str());
+        if there.as_ref().is_none_or(is_older) {
             changes.push(Change {
                 path: file.path,
                 text: file.text.to_owned(),
-                exists: false,
+                exists: there.is_some(),
             });
+        } else if repository.file_in(work, file.path)?.as_deref() != Some(file.text) {
+            own.push(file.path);
         }
     }
-    Ok(changes)
+    Ok((changes, own))
+}
+
+/// A line for each file of the host that is not what devflow writes.
+fn left_as_they_are(own: &[&str]) -> String {
+    own.iter()
+        .map(|path| {
+            format!(
+                "Left as it is: {path}. The project changed it, so devflow does not renew it; \
+                 compare it with the one that `devflow init` writes.\n"
+            )
+        })
+        .collect()
 }
 
 /// Starts the branch and writes the files on it.
@@ -215,6 +239,7 @@ fn report(
     remote: Option<&str>,
     project: &str,
     changes: &[Change],
+    own: &[&str],
 ) -> Result<String, InitError> {
     let mut out = format!(
         "The kit of {} is renewed, from devflow {project} to {VERSION}.\n\
@@ -224,6 +249,7 @@ fn report(
     for change in changes {
         writeln!(out, "Renewed: {}", change.path)?;
     }
+    out.push_str(&left_as_they_are(own));
     writeln!(
         out,
         "Git hooks: {}\n\nNext steps",

@@ -205,6 +205,7 @@ mod tests {
             ("pull_state", "pull_state"),
             ("pull_request_base", "pull_request_base"),
             ("create_release", "create_release"),
+            ("add_release_files", "add_release_files"),
             ("start_run", "start_run"),
             ("wait_for_run", "wait_for_run"),
             ("release_files", "release_files"),

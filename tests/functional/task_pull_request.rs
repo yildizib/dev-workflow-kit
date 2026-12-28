@@ -59,7 +59,9 @@ case "$1 $2" in
     shift 2; tag=
     while [ $# -gt 0 ]; do case "$1" in -f) tag=${2#tag=}; shift;; esac; shift; done
     [ "$GH_MODE" = norun ] && exit 0
-    echo "completed ${GH_RUN:-success}" > "$S/run-$(key "$tag")"
+    n=$(( $(cat "$S/runs" 2>/dev/null || echo 100) + 1 )); echo $n > "$S/runs"
+    end="completed ${GH_RUN:-success}"; [ "$GH_RUN" = running ] && end="in_progress "
+    f="$S/run-$(key "$tag")"; { echo "$n $end"; cat "$f" 2>/dev/null; } > "$f.new"; mv "$f.new" "$f"
     for a in $GH_ASSETS; do echo "$a" >> "$S/release-$(key "$tag")"; done ;;
   "release view")
     [ -f "$S/release-$(key "$3")" ] || { echo "release not found" >&2; exit 1; }
@@ -69,6 +71,9 @@ case "$1 $2" in
     while [ $# -gt 0 ]; do
       case "$1" in --verify-tag) ;; --title|--notes-file) shift;; *) basename "$1" >> "$S/release-$(key "$tag")";; esac; shift
     done ;;
+  "release upload")
+    tag=$3; shift 3
+    for a in "$@"; do [ "$a" = --clobber ] || basename "$a" >> "$S/release-$(key "$tag")"; done ;;
   "issue create")
     n=$(( $(cat "$S/issues" 2>/dev/null || echo 0) + 1 )); echo $n > "$S/issues"
     echo "https://github.com/me/shop/issues/$n" ;;

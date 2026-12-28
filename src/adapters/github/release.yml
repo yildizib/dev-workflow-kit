@@ -1,13 +1,11 @@
 # Written by devflow. It builds the packages of a release on GitHub, in a clean checkout of the
 # tag, with `setup:` and the build command of each target in `.devflow/config.yml`, and attaches
-# them with their checksums to the release of the tag. A tag starts it, and so does a manual run
-# with the tag as input.
+# them with their checksums to the release of the tag. `devflow release ship` starts it when the
+# packages are to be built here, and so does a manual run with the tag as input. A pushed tag does
+# not: the packages of a release come from one place.
 name: release
 
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       tag:
@@ -29,13 +27,13 @@ jobs:
             runner: ubuntu-latest
     runs-on: ${{ matrix.runner }}
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      TAG: ${{ inputs.tag }}
       TARGET: ${{ matrix.target }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ inputs.tag }}
       - name: Build the package of the target
         run: |
           set -eu
