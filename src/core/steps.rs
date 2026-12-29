@@ -33,6 +33,9 @@ pub struct Context<'a> {
     pub checks: &'a [String],
     /// The entries of `run:`: commands that the developer lets the agent run.
     pub run: &'a [String],
+    /// Why the configuration could not be read. Then it lifts nothing, and the question for an
+    /// unknown program says so.
+    pub unreadable: Option<&'a str>,
 }
 
 /// The branches that nothing is committed or pushed to directly.
@@ -84,6 +87,7 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
             hosts: context.hosts,
             checks: context.checks,
             run,
+            unreadable: context.unreadable,
         };
         let step = classify(segment, &here, is_check);
         answer = worse(answer, decide_step(&step, &here));
@@ -133,7 +137,16 @@ fn decide_step(step: &Step, context: &Context<'_>) -> Decision {
         return Decision::Block(format!("`{name}` is always blocked: {why}."));
     }
     if let Some(why) = &step.unknown {
-        return Decision::Ask(format!("`{name}` is not known ({why}), so it is asked."));
+        // Only a program that a readable configuration might have lifted gets the error.
+        let more = match (why.as_str() == NO_KIND_OF_STEP, context.unreadable) {
+            (true, Some(error)) => {
+                format!("; the configuration lifts nothing, as it cannot be read: {error}")
+            }
+            _ => String::new(),
+        };
+        return Decision::Ask(format!(
+            "`{name}` is not known ({why}{more}), so it is asked."
+        ));
     }
     let missing_proof = step.needs_proof.then(|| (context.proof)());
     if let Some(Proof::Missing(missing)) = missing_proof {
@@ -847,6 +860,7 @@ mod tests {
             hosts: &[],
             checks: &[],
             run: &[],
+            unreadable: None,
         };
         decide(&Shell { command }, &context)
     }
@@ -1392,6 +1406,7 @@ mod tests {
             hosts: &[],
             checks: &[],
             run: &[],
+            unreadable: None,
         };
         let shell = Shell {
             command: "git push --force",
@@ -1458,6 +1473,17 @@ mod tests {
         granted: &[&str],
         proof: Proof,
     ) -> Decision {
+        lifted_unreadable(command, checks, run, granted, proof, None)
+    }
+
+    fn lifted_unreadable(
+        command: &str,
+        checks: &[&str],
+        run: &[&str],
+        granted: &[&str],
+        proof: Proof,
+        unreadable: Option<&str>,
+    ) -> Decision {
         let rights = rights(granted);
         let proven = move || proof.clone();
         let checks: Vec<String> = checks.iter().map(|text| (*text).to_owned()).collect();
@@ -1472,8 +1498,35 @@ mod tests {
             hosts: &hosts,
             checks: &checks,
             run: &run,
+            unreadable,
         };
         decide(&Shell { command }, &context)
+    }
+
+    #[test]
+    fn e27_t06_c2_the_question_for_an_unknown_program_names_the_error_of_the_configuration() {
+        let error = Some(".devflow/config.yml:3: unknown key 'x'; known are: setup");
+        let said = lifted_unreadable("curl x", &[], &[], &["git"], Proof::Complete, error);
+        let Decision::Ask(why) = said else {
+            panic!("{said:?}");
+        };
+        assert!(
+            why.contains(".devflow/config.yml:3: unknown key 'x'"),
+            "{why}"
+        );
+        // Without an error there is nothing to add, and no other question gets the error.
+        let plain = lifted("curl x", &[], &[]);
+        assert!(
+            matches!(&plain, Decision::Ask(why) if !why.contains("config")),
+            "{plain:?}"
+        );
+        for command in ["git frobnicate", "devflow frobnicate"] {
+            let said = lifted_unreadable(command, &[], &[], &["git"], Proof::Complete, error);
+            assert!(
+                matches!(&said, Decision::Ask(why) if !why.contains("config.yml")),
+                "{said:?}"
+            );
+        }
     }
 
     fn passes(command: &str, checks: &[&str], run: &[&str]) -> bool {

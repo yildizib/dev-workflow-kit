@@ -10,7 +10,8 @@ use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::{DocumentError, today};
 use crate::cli::release::{Found, check_version};
-use crate::cli::task::{OnEpic, Outcome, changed_code, run_checks, seal, set_up};
+use crate::cli::show;
+use crate::cli::task::{OnEpic, Outcome, add_setup_row, changed_code, run_checks, seal, set_up};
 use crate::cli::{Exit, epic::check_open};
 use crate::core::kit::{CONFIG, WORK};
 use crate::core::{criteria, release, version};
@@ -216,6 +217,8 @@ pub fn elapsed(seconds: u64) -> String {
 
 /// The content for which `setup:` ran last in the copy, in the git folder of the working copy.
 const SET_UP: &str = "devflow/epic-setup";
+/// What the log and the proof say of a setup that the copy does not need again.
+const NOT_AGAIN: &str = "not run: the copy is as it was";
 
 /// The checks and the proof. Gives the exit and a line for the result file.
 fn work(
@@ -237,16 +240,22 @@ fn work(
         folder.display()
     )?;
     let own = repository.own_folder()?;
-    if is_new || project_files::text(&own, SET_UP)?.as_deref() != Some(&*content) {
+    let setup = if is_new || project_files::text(&own, SET_UP)?.as_deref() != Some(&*content) {
         // A setup that fails or is stopped leaves no content that counts as prepared.
         project_files::put(&own, SET_UP, "")?;
-        if !set_up(&folder, &config, out)? {
-            return Ok(Err(
-                "the setup command failed, so nothing could be checked.".to_owned(),
-            ));
+        if set_up(&folder, &config, out)? {
+            project_files::put(&own, SET_UP, &content)?;
+            "passed"
+        } else {
+            "failed"
         }
-        project_files::put(&own, SET_UP, &content)?;
-    }
+    } else {
+        if config.setup.is_some() {
+            show::start(out, "setup")?;
+            writeln!(out, "{NOT_AGAIN}")?;
+        }
+        NOT_AGAIN
+    };
 
     // A fix epic has no task branches: every task counts, and the checks are those of a task.
     let is_fix = on.epic.fix.is_some();
@@ -263,7 +272,17 @@ fn work(
     let stage = if is_fix { Stage::Task } else { Stage::Epic };
     // The work against `develop`: the command of `coverage` gets these files.
     let changed = changed_code(repository, Some(WORK), commit)?;
-    let mut outcome = run_checks(&folder, &config, needs_tests, stage, &changed, out)?;
+    let mut outcome = if setup == "failed" {
+        // No check would say anything about the code.
+        Outcome {
+            problems: vec!["the setup command failed".to_owned()],
+            is_stopped: true,
+            ..Outcome::default()
+        }
+    } else {
+        run_checks(&folder, &config, needs_tests, stage, &changed, out)?
+    };
+    add_setup_row(&mut outcome, &config, setup);
     let coverage = coverage_of(&config, &changed, &outcome);
 
     writeln!(out)?;
@@ -413,6 +432,10 @@ fn demo(
         proof.fingerprint
     );
     let mut step = 1;
+    if let Some(command) = &config.setup {
+        step += 1;
+        text += &format!("{step}. Set it up: `{command}`\n");
+    }
     for (check, what) in [
         (Check::Build, "Build it"),
         (Check::EndToEnd, "Run the whole suite"),

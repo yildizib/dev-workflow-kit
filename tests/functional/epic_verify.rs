@@ -584,3 +584,85 @@ fn e27_t02_c2_epic_verify_runs_every_check_whatever_when_says() -> io::Result<()
     }
     Ok(())
 }
+
+/// The words of the line of the log that begins with `name`.
+fn words_of(log: &str, name: &str) -> Vec<String> {
+    let line = log
+        .lines()
+        .find(|line| line.split_whitespace().next() == Some(name));
+    line.map(|line| line.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn e27_t06_c3_the_setup_has_its_line_in_the_log_and_its_row_in_the_proof() -> io::Result<()> {
+    let dir = finished("epic-verify-setup-row")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("setup: true\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(words_of(&text, "setup"), ["setup", "passed"], "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| setup | passed |"), "{proof}");
+    assert!(proof.contains("- setup: passed"), "{proof}");
+    // A copy that is set up already says so in the log and in the proof.
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let said = [
+        "setup", "not", "run:", "the", "copy", "is", "as", "it", "was",
+    ];
+    assert_eq!(words_of(&text, "setup"), said, "{text}");
+    let proof = read(&dir, PROOF)?;
+    let row = "| setup | not run: the copy is as it was |";
+    assert!(proof.contains(row), "{proof}");
+    assert!(proof.contains("## Result\n\nverified\n"), "{proof}");
+    // A setup that fails says so.
+    let failing = finished("epic-verify-setup-failed")?;
+    let config = read(&failing, ".devflow/config.yml")?;
+    change(
+        &failing,
+        ".devflow/config.yml",
+        &format!("setup: false\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&failing)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        words_of(&text, "setup").get(1).map(String::as_str),
+        Some("failed"),
+        "{text}"
+    );
+    assert!(!text.contains("lint"), "{text}");
+    let proof = read(&failing, PROOF)?;
+    assert!(proof.contains("| setup | failed |"), "{proof}");
+    assert!(
+        proof.contains("not verified: the setup command failed\n"),
+        "{proof}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e27_t06_c4_the_demo_has_the_setup_as_its_step_before_the_build() -> io::Result<()> {
+    let dir = finished("epic-verify-demo-setup")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("setup: true\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    let lines: Vec<&str> = proof.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("1. `git switch"))
+        .ok_or_else(|| io::Error::other(proof.clone()))?;
+    assert_eq!(lines[at + 1], "2. Set it up: `true`", "{proof}");
+    assert_eq!(lines[at + 2], "3. Build it: `sh check.sh build`", "{proof}");
+    Ok(())
+}

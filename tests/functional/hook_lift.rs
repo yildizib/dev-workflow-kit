@@ -293,6 +293,18 @@ fn e27_t04_c7_a_configuration_that_cannot_be_read_lifts_nothing() {
 }
 
 #[test]
+fn e27_t06_c2_the_question_for_an_unknown_program_names_the_error_of_the_configuration() {
+    let dir = project("lift-t06-c2", "checks:\n  tests: acme test\nnothing: 1\n").unwrap();
+    let (word, why) = try_answer(&dir, &shell(&dir, "acme test")).unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("config.yml:3: unknown key 'nothing'"), "{why}");
+    // A question that the configuration would not have lifted is not about it.
+    let (word, why) = try_answer(&dir, &shell(&dir, "git frobnicate")).unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(!why.contains("config.yml"), "{why}");
+}
+
+#[test]
 fn e27_t04_c7_the_configuration_read_is_the_one_of_the_project_of_the_command() {
     let with = project("lift-c7-with", GOOD).unwrap();
     let without = project("lift-c7-without", "checks:\n  format: true\n").unwrap();

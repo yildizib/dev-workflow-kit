@@ -137,6 +137,17 @@ fn e07_t04_c2_a_change_of_a_check_or_of_what_was_approved_is_asked() {
 }
 
 #[test]
+fn e27_t06_c1_a_write_that_cannot_be_read_is_asked_with_its_line_and_which_text_it_is() {
+    let dir = project("edit-unreadable").unwrap();
+    let old = "dependency_scan: none";
+    let (word, why) = edit(&dir, ".devflow/config.yml", old, &format!("{old}\nx: 1")).unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("the new text cannot be read"), "{why}");
+    assert!(why.contains("config.yml:"), "{why}");
+    assert!(why.contains("unknown key 'x'"), "{why}");
+}
+
+#[test]
 fn e27_t03_c3_a_change_of_the_list_run_is_asked_through_the_hook_and_a_free_one_is_not() {
     let dir = project("edit-run").unwrap();
     let config = ".devflow/config.yml";

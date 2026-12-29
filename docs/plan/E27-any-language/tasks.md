@@ -58,12 +58,12 @@ Out of scope: scripts that devflow brings for a language
 Documents: docs/commands.md, docs/devflow-product-plan.md (sections 8, 13 and the list of decisions), docs/coding-standards.md
 
 ## T06 messages
-status: planned | issue: | branch: | pr: | depends: T04
+status: verified | issue: github#425 | branch: feature/E27-T06-messages | pr: | depends: T04
 Goal: The messages around `config.yml` and `setup:` name what is wrong and what ran.
-- [ ] E27-T06-C1: The question of the hook for a write of `.devflow/config.yml` that cannot be read names the line and the reason (`config.yml:3: unknown key 'x'; ...`), and says whether the old or the new text is the one.
-- [ ] E27-T06-C2: The question for a command that a readable configuration would have lifted names the line of the error when the configuration cannot be read.
-- [ ] E27-T06-C3: In the log and in the proof of `epic verify`, the setup has the line `setup  passed` or `setup  failed`, as every check has; a copy that is set up already says `setup  not run: the copy is as it was`.
-- [ ] E27-T06-C4: The demo of `epic accept` has `setup: <command>` as its step after `git switch`, before the build, and the other steps are numbered after it; without `setup:` it is as before.
+- [x] E27-T06-C1: The question of the hook for a write of `.devflow/config.yml` that cannot be read names the line and the reason (`config.yml:3: unknown key 'x'; ...`), and says whether the old or the new text is the one.
+- [x] E27-T06-C2: The question for a command that a readable configuration would have lifted names the line of the error when the configuration cannot be read.
+- [x] E27-T06-C3: In the log and in the proof of `epic verify`, the setup has the line `setup  passed` or `setup  failed`, as every check has; a copy that is set up already says `setup  not run: the copy is as it was`.
+- [x] E27-T06-C4: The demo of `epic accept` has `setup: <command>` as its step after `git switch`, before the build, and the other steps are numbered after it; without `setup:` it is as before.
 Out of scope: other messages (E29)
 Documents: docs/commands.md
 

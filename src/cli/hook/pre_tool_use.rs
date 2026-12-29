@@ -141,7 +141,7 @@ fn for_command(repository: &Repository, shell: &Shell<'_>, protected: &[Protecte
     let proof = || proof_of(repository);
     let base = base_of_merge(repository, shell.command);
     let hosts = forges::programs();
-    let (checks, run) = lifted_by_the_configuration(repository);
+    let (checks, run, unreadable) = lifted_by_the_configuration(repository);
     let context = Context {
         rights: &rights,
         branch: repository.branch.as_deref(),
@@ -151,16 +151,21 @@ fn for_command(repository: &Repository, shell: &Shell<'_>, protected: &[Protecte
         hosts: &hosts,
         checks: &checks,
         run: &run,
+        unreadable: unreadable.as_deref(),
     };
     steps::decide(shell, &context)
 }
 
-/// The check commands and the entries of `run:` of the project that the command runs in. A
-/// configuration that cannot be read lifts nothing, so the lists are empty.
-fn lifted_by_the_configuration(repository: &Repository) -> (Vec<String>, Vec<String>) {
+/// The check commands and the entries of `run:` of the project that the command runs in, and
+/// the error of a configuration that cannot be read. Such a configuration lifts nothing, so the
+/// lists are empty.
+fn lifted_by_the_configuration(
+    repository: &Repository,
+) -> (Vec<String>, Vec<String>, Option<String>) {
     match project_files::config(&repository.root) {
-        Ok(Some(config)) => (config.commands.into_values().collect(), config.run),
-        _ => (Vec::new(), Vec::new()),
+        Ok(Some(config)) => (config.commands.into_values().collect(), config.run, None),
+        Ok(None) => (Vec::new(), Vec::new(), None),
+        Err(error) => (Vec::new(), Vec::new(), Some(error.to_string())),
     }
 }
 

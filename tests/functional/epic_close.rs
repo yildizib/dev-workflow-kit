@@ -340,3 +340,15 @@ fn e23_t01_c2_a_host_that_does_not_answer_gives_a_merge_here_and_a_pull_request_
     );
     assert!(!calls(&dir).contains("pr|create"), "{}", calls(&dir));
 }
+
+#[test]
+fn e27_t06_c3_a_proof_with_the_setup_row_is_accepted_shown_and_closed() {
+    let dir = finished("close-setup-row", "setup: true\n").unwrap();
+    proven(&dir).unwrap();
+    let proof = read(&dir, "docs/plan/E02-payment/proofs/epic.md").unwrap();
+    assert!(proof.contains("| setup | passed |"), "{proof}");
+    let (code, text) = run(&dir, &["status"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = close(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+}
