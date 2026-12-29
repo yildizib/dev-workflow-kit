@@ -96,7 +96,7 @@ For a hotfix, when the configuration has `raise_version:`, `--approved` then run
 
 ### `devflow epic check`
 
-Names every mistake in the documents of the open epic: missing goal, limits or criteria, wrong names, a task name that gives no branch (no letter and no digit, or too long), doubled IDs, dependencies on missing tasks, circular dependencies, a criterion of a started task that differs from the approved one, an unapproved started task, a cancelled task without a reason.
+Names every mistake in the documents of the open epic: missing goal, limits or criteria, wrong names, an epic criterion of a draft epic that has no ID `- E03-C1: <text>` (or `- E03-C1 [manual]: <text>`), the ID of another epic or of a task, an ID that stands twice, or the mark `[epic]` on it (an approved epic, or one without a status, that has no ID in any line passes as before; with one ID, every line needs one), a task name that gives no branch (no letter and no digit, or too long), doubled IDs, dependencies on missing tasks, circular dependencies, a criterion of a started task that differs from the approved one, an unapproved started task, a cancelled task without a reason.
 
 ### `devflow epic update [--cancel <task ID>] [--approved "<reason>"]`
 

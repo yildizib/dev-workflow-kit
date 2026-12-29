@@ -1785,3 +1785,17 @@ fn e27_t02_c2_the_full_qa_of_a_release_runs_every_check_whatever_when_says() -> 
     }
     Ok(())
 }
+
+#[test]
+fn e28_t01_c5_the_release_notes_show_the_criterion_with_its_id() {
+    let epic = EPIC.replace("- A card is paid.", "- E02-C1: A card is paid.");
+    let dir = project("release-notes-ids", READY).unwrap();
+    fs::create_dir_all(dir.path().join("docs/plan/E02-payment")).unwrap();
+    fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), epic).unwrap();
+    dir.commit_all().unwrap();
+    dir.git(&["tag", "v0.1.0"]).unwrap();
+    let (code, text) = release(&dir, &["start", "0.2.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let notes = fs::read_to_string(dir.path().join("docs/releases/0.2.0.md")).unwrap();
+    assert!(notes.contains("- E02-C1: A card is paid.\n"), "{notes}");
+}

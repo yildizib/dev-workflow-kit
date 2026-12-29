@@ -1,13 +1,13 @@
 # E28 gates: tasks
 
 ## T01 epic-criteria-ids
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#431 | branch: feature/E28-T01-epic-criteria-ids | pr: | depends: none
 Goal: A criterion of an epic has an ID, and `epic check` finds the ones that do not.
-- [ ] E28-T01-C1: A criterion of the epic is a line `- E28-C1: <text>` or `- E28-C1 [manual]: <text>`; the reader gives its ID, its mark and its text.
-- [ ] E28-T01-C2: `epic check` of a draft epic refuses, with the line of each: a criterion without an ID, an ID of another epic, an ID that stands twice, an ID of a task (`E28-T01-C1`) and the mark `[epic]`; the message shows the right form.
-- [ ] E28-T01-C3: An approved epic, or one without a status, that has no ID in any line passes `epic check` as before; when one line has an ID, every line must.
-- [ ] E28-T01-C4: The frame that `epic start` and `fix start` write shows the form in its comment.
-- [ ] E28-T01-C5: The release notes, the issue of the epic and the text of its pull request show the criterion with its ID.
+- [x] E28-T01-C1: A criterion of the epic is a line `- E28-C1: <text>` or `- E28-C1 [manual]: <text>`; the reader gives its ID, its mark and its text.
+- [x] E28-T01-C2: `epic check` of a draft epic refuses, with the line of each: a criterion without an ID, an ID of another epic, an ID that stands twice, an ID of a task (`E28-T01-C1`) and the mark `[epic]`; the message shows the right form.
+- [x] E28-T01-C3: An approved epic, or one without a status, that has no ID in any line passes `epic check` as before; when one line has an ID, every line must.
+- [x] E28-T01-C4: The frame that `epic start` and `fix start` write shows the form in its comment.
+- [x] E28-T01-C5: The release notes, the issue of the epic and the text of its pull request show the criterion with its ID.
 Out of scope: the proof and the acceptance (T02); changing epics that exist
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.5)
 

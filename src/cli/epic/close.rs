@@ -266,8 +266,15 @@ fn on_the_host(
         Some(found) => found.number,
         None => {
             let title = format!("{} {}", epic.id, epic.name);
+            let file = format!("{}/epic.md", project_files::epic_folder(epic));
+            let about = project_files::text(root, &file)?.unwrap_or_default();
+            let criteria = epic_file::criteria(&about);
+            let list = match criteria.is_empty() {
+                true => String::new(),
+                false => format!("\n## Epic criteria\n\n{}\n", criteria.join("\n")),
+            };
             let body = format!(
-                "Goal: {}\n\nThe epic was accepted by the developer.\n",
+                "Goal: {}\n\nThe epic was accepted by the developer.\n{list}",
                 epic.goal
             );
             match forge.create_pull_request(root, WORK, &branch, &title, &body) {

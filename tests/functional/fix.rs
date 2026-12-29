@@ -940,7 +940,10 @@ pub fn fill_in(dir: &TempDir, folder: &str, epic: &str) -> io::Result<()> {
     let text = fs::read_to_string(&about)?;
     fs::write(
         &about,
-        text.replace("## Epic criteria\n", "## Epic criteria\n\n- It is gone.\n"),
+        text.replace(
+            "## Epic criteria\n",
+            &format!("## Epic criteria\n\n- {epic}-C1: It is gone.\n"),
+        ),
     )?;
     let tasks = format!(
         "# {epic}: tasks\n\n## T01 crash\nstatus: planned | issue: | branch: | pr: | depends: none\n\
