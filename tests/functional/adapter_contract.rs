@@ -132,6 +132,8 @@ fn decide(
         proof: &proven,
         protected,
         hosts: &[],
+        checks: &[],
+        run: &[],
     };
     let Some(request) = event.request else {
         return Ok(None);
