@@ -115,10 +115,10 @@ fn e03_t06_c2_a_task_or_fix_branch_needs_its_checks_and_tests() {
         // What is pushed counts, not what lies in the folder.
         fs::write(dir.path().join("code.txt"), "good").unwrap();
         let output = push(&dir, &["origin", branch]).unwrap();
-        assert_refused(&remote, &output, "failed: build, tests, architecture").unwrap();
+        assert_refused(&remote, &output, "failed: build. ").unwrap();
         let shown = String::from_utf8_lossy(&output.stderr);
-        assert!(shown.contains("tests found it"), "{shown}");
-        assert_eq!(ran(&dir).unwrap(), "build tests architecture");
+        assert!(shown.contains("build found it"), "{shown}");
+        assert_eq!(ran(&dir).unwrap(), "build");
         dir.git(&["checkout", "--quiet", "code.txt"]).unwrap();
     }
 
@@ -231,7 +231,7 @@ fn e03_t09_c1_a_branch_is_pushed_while_a_merge_has_a_conflict() {
     let output = git(&dir, &["merge", "--quiet", "feature/E01-T01-good"]).unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let output = push(&dir, &["origin", "feature/E01-T02-bad"]).unwrap();
-    assert_refused(&remote, &output, "failed: build, tests, architecture").unwrap();
+    assert_refused(&remote, &output, "failed: build. ").unwrap();
     assert_accepted(&push(&dir, &["origin", "feature/E01-T01-good"]).unwrap());
     let status = dir.git_answer(&["status", "--porcelain"]).unwrap();
     assert_eq!(status, "UU code.txt");

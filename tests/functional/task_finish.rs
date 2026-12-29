@@ -73,7 +73,8 @@ fn e05_t08_c1_nothing_is_merged_without_a_valid_proof() {
     dir.commit_all().unwrap();
     assert_refused(&dir, "E02-T01-C1 is empty").unwrap();
     change(&dir, "tests.sh", &tests(&GREEN)).unwrap();
-    let config = CONFIG.replace("lint: sh check.sh lint", "lint: sh -c 'exit 1'");
+    // The tests are green, and a check after them is not.
+    let config = CONFIG.replace("sh check.sh architecture", "sh -c 'exit 1'");
     change(&dir, ".devflow/config.yml", &config).unwrap();
     run(&dir, &["task", "verify"]).unwrap();
     dir.commit_all().unwrap();

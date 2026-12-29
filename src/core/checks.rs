@@ -35,6 +35,12 @@ pub fn of_a_task(check: Check) -> bool {
     of_a_commit(check) || matches!(check, Build | Tests | Architecture)
 }
 
+/// Whether the lines that a check writes can prove a criterion.
+pub fn proves(check: Check) -> bool {
+    use Check::{EndToEnd, Functional, Screen, Tests};
+    matches!(check, Tests | Functional | Screen | EndToEnd)
+}
+
 /// Whether a file, seen from the root of the repository, counts for the fingerprint
 /// (decision record 0005). The others are documents, which no check command looks at.
 /// `guides` are the guide files of the tools.

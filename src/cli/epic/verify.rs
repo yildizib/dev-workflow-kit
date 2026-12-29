@@ -276,15 +276,8 @@ fn work(
     for task in &done {
         for criterion in &task.criteria {
             let row = row(root, on, task, criterion, &outcome.tests)?;
-            writeln!(out, "  {}  {}", row.criterion, row.result)?;
-            for test in row.tests.iter().filter(|_| row.result == "red") {
-                writeln!(out, "    failed: {test}")?;
-            }
-            if row.result == "red" || row.result == "empty" {
-                outcome
-                    .problems
-                    .push(format!("{} is {}", row.criterion, row.result));
-            }
+            let id = criteria::id(on.epic.id, task.id, criterion.number);
+            outcome.tell(&row, &id, out)?;
             rows.push(row);
         }
     }

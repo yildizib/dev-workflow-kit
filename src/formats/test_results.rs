@@ -1,9 +1,11 @@
-//! What the tests of a project did: the text output of `cargo test`, or a JUnit XML report.
+//! What the tests of a project did: plain lines, the text output of `cargo test`, or a JUnit XML
+//! report.
 //!
 //! A text that breaks off is refused. What it does not say must never look like a success.
 
 mod cargo;
 mod junit;
+pub mod lines;
 
 use super::terms::Mistake;
 

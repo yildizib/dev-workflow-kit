@@ -202,15 +202,34 @@ fn e13_t03_c1_the_checks_of_a_task_and_every_criterion_run_and_the_proof_is_writ
     assert!(proof.contains("| E02-T02-C1 |"), "{proof}");
 
     // A red test and a criterion without a test are named.
-    let red = tests(&[
-        ("card::e02_t01_c1_refuses", "FAILED"),
-        ("bank::e02_t02_c1_pays", "ok"),
-    ]);
-    change(&dir, "tests.sh", &red)?;
+    let other = ("bank::e02_t02_c1_pays", "ok");
+    let red = tests(&[("card::e02_t01_c1_refuses", "FAILED"), other]);
+    for (script, named) in [
+        (red, "E02-T01-C1 is red"),
+        (tests(&[other]), "E02-T01-C1 is empty"),
+    ] {
+        change(&dir, "tests.sh", &script)?;
+        let (code, text) = run(&dir, &["fix", "verify"])?;
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains(named), "{text}");
+        dir.commit_all()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c5_a_fix_epic_runs_no_functional_screen_or_end_to_end_check() -> io::Result<()> {
+    let dir = fix_epic("fix-verify-light", &tests(&GREEN))?;
+    let config = CONFIG.replace("  screen: none\n", "").replace(
+        "not_applicable:",
+        "  screen: sh check.sh screen\nnot_applicable:",
+    );
+    change(&dir, ".devflow/config.yml", &config)?;
     let (code, text) = run(&dir, &["fix", "verify"])?;
-    assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("E02-T01-C1 is red"), "{text}");
-    assert!(text.contains("is empty"), "{text}");
+    assert_eq!(code, Some(0), "{text}");
+    for check in ["functional", "screen", "end_to_end"] {
+        assert!(!text.contains(check), "{text}");
+    }
     Ok(())
 }
 
