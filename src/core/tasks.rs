@@ -2,7 +2,7 @@
 
 use super::entries::{self, Entry};
 use crate::formats::tasks::{self, Task, TaskId};
-use crate::formats::terms::{EpicId, Mistake, Status};
+use crate::formats::terms::{EpicId, Mistake, Status, branch_word};
 
 /// Everything that is wrong in the text of the `tasks.md` of `epic`, in the order of its lines.
 pub fn mistakes(epic: EpicId, text: &str) -> Vec<Mistake> {
@@ -30,9 +30,13 @@ pub fn mistakes(epic: EpicId, text: &str) -> Vec<Mistake> {
     mistakes
 }
 
-/// The name of the branch of a task, for example `feature/E03-T02-card`.
+/// The name of the branch of a task, for example `feature/E03-T02-card`. A task that was started
+/// keeps the branch in its status line, whatever its name gives today.
 pub fn branch(epic: EpicId, task: &Task) -> String {
-    format!("feature/{epic}-{}-{}", task.id, task.name)
+    if of_branch(&task.branch) == Some((epic, task.id)) {
+        return task.branch.clone();
+    }
+    format!("feature/{epic}-{}-{}", task.id, branch_word(&task.name))
 }
 
 /// The epic and the task that the name of a branch names.

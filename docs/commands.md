@@ -90,7 +90,7 @@ One epic is open at a time. Its branch is `epic/E03-<name>`; its files are in `d
 
 ### `devflow epic check`
 
-Names every mistake in the documents of the open epic: missing goal, limits or criteria, wrong names, doubled IDs, dependencies on missing tasks, circular dependencies, a criterion of a started task that differs from the approved one, an unapproved started task, a cancelled task without a reason.
+Names every mistake in the documents of the open epic: missing goal, limits or criteria, wrong names, a task name that gives no branch (no letter and no digit, or too long), doubled IDs, dependencies on missing tasks, circular dependencies, a criterion of a started task that differs from the approved one, an unapproved started task, a cancelled task without a reason.
 
 ### `devflow epic update [--cancel <task ID>] [--approved "<reason>"]`
 
@@ -139,7 +139,7 @@ Without arguments it shows what the open epic made: merged tasks, open tasks, it
 
 ## Task
 
-A task has the branch `feature/E03-T02-<name>`, made from the epic branch.
+A task has the branch `feature/E03-T02-<name>`, made from the epic branch. The name comes from the heading of the task: `## T02 Card registration` gives `feature/E03-T02-card-registration`. Letters become lower case, letters of every language stay, and everything between that is no letter and no digit becomes one `-`. A task that was started keeps the branch that its status line names.
 
 ### `devflow task start <ID>`, `task block <reason>`, `task unblock`
 

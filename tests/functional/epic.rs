@@ -150,3 +150,24 @@ fn the_epics_of_this_repository_are_in_order() {
     }
     assert!(checked >= 8, "{checked}");
 }
+
+#[test]
+fn e26_t01_c2_a_name_that_gives_no_branch_is_refused() -> io::Result<()> {
+    let long = "card ".repeat(60);
+    for (folder, name, why) in [
+        ("signs", "!!!", "the name has no letter and no digit"),
+        ("long", long.trim(), "the name is too long for a branch"),
+    ] {
+        let tasks = TASKS.replace("## T01 card", &format!("## T01 {name}"));
+        let files = [
+            ("plan.md", PLAN),
+            ("E02-payment/epic.md", EPIC),
+            ("E02-payment/tasks.md", tasks.as_str()),
+        ];
+        let (code, text) = check(&format!("epic-task-name-{folder}"), &files)?;
+        assert_eq!(code, Some(1), "{text}");
+        let line = format!("tasks.md:3: broken task heading '## T01 {name}': {why}");
+        assert!(text.contains(&line), "{text}");
+    }
+    Ok(())
+}
