@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::kit::GUIDE;
-use crate::formats::config::{Check, Config};
+use crate::formats::config::{Check, Config, Stage};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting<'a> {
@@ -23,16 +23,29 @@ pub fn settings(config: &Config) -> impl Iterator<Item = (Check, Setting<'_>)> {
         .map(|check| (check, setting(config, check)))
 }
 
-/// Whether a check is quick enough for every commit.
-pub fn of_a_commit(check: Check) -> bool {
-    use Check::{Compile, Format, Lint, UnusedImports};
-    matches!(check, Format | Lint | UnusedImports | Compile)
+/// The first stage of a check when the configuration does not move it. The quick checks run for
+/// every commit, the ones of a task at its end, and the slow ones for the whole epic.
+fn default_stage(check: Check) -> Stage {
+    use Check::{Architecture, Build, Compile, Format, Lint, Tests, UnusedImports};
+    match check {
+        Format | Lint | UnusedImports | Compile => Stage::Commit,
+        Build | Tests | Architecture => Stage::Task,
+        _ => Stage::Epic,
+    }
 }
 
-/// Whether a check belongs to a task. The slow ones run for the whole epic.
-pub fn of_a_task(check: Check) -> bool {
-    use Check::{Architecture, Build, Tests};
-    of_a_commit(check) || matches!(check, Build | Tests | Architecture)
+/// The first stage in which a check runs.
+pub fn first_stage(config: &Config, check: Check) -> Stage {
+    config
+        .when
+        .get(&check)
+        .copied()
+        .unwrap_or_else(|| default_stage(check))
+}
+
+/// Whether a check runs in a stage: in its first one and in every later one.
+pub fn runs_in(config: &Config, stage: Stage, check: Check) -> bool {
+    first_stage(config, check) <= stage
 }
 
 /// Whether the lines that a check writes can prove a criterion.
@@ -76,6 +89,54 @@ fn setting(config: &Config, check: Check) -> Setting<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::formats::config;
+
+    fn with_when(text: &str) -> Config {
+        config::read("config.yml", text).unwrap()
+    }
+
+    #[test]
+    fn e27_t02_c1_a_check_runs_in_its_first_stage_and_in_every_later_one() {
+        let config = with_when("when:\n  lint: epic\n  functional: task\n  coverage: commit\n");
+        let runs = |stage| {
+            Check::ALL
+                .into_iter()
+                .filter(|check| runs_in(&config, stage, *check))
+                .collect::<Vec<_>>()
+        };
+        assert!(!runs(Stage::Commit).contains(&Check::Lint));
+        assert!(!runs(Stage::Task).contains(&Check::Lint));
+        assert!(runs(Stage::Epic).contains(&Check::Lint));
+        assert!(!runs(Stage::Commit).contains(&Check::Functional));
+        assert!(runs(Stage::Task).contains(&Check::Functional));
+        assert!(runs(Stage::Epic).contains(&Check::Functional));
+        assert!(runs(Stage::Commit).contains(&Check::Coverage));
+    }
+
+    #[test]
+    fn e27_t02_c1_a_check_that_is_not_named_keeps_its_default() {
+        let config = with_when("when:\n  lint: epic\n");
+        let of = |stage| {
+            Check::ALL
+                .into_iter()
+                .filter(|check| runs_in(&config, stage, *check))
+                .map(Check::name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(of(Stage::Commit), ["format", "unused_imports", "compile"]);
+        assert_eq!(
+            of(Stage::Task),
+            [
+                "format",
+                "unused_imports",
+                "compile",
+                "build",
+                "tests",
+                "architecture"
+            ]
+        );
+        assert_eq!(of(Stage::Epic).len(), Check::ALL.len());
+    }
 
     #[test]
     fn e03_t03_c3_only_documents_are_no_code() {

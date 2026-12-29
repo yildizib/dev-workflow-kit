@@ -13,6 +13,7 @@ use crate::cli::task::run_prepared;
 use crate::core::kit::CONFIG;
 use crate::core::release;
 use crate::core::version;
+use crate::formats::config::Stage;
 
 /// Where the proof of a release is kept: in the git folder, which no commit carries, because the
 /// release branch takes no commit of its own.
@@ -124,7 +125,7 @@ pub(crate) fn full_qa(
         folder.display()
     )?;
     // Nothing is narrowed to what changed: every check of the project, and every test.
-    let mut outcome = run_prepared(&folder, &config, |_| true, out)?;
+    let mut outcome = run_prepared(&folder, &config, Stage::Epic, out)?;
     writeln!(out, "\nSecret scan over the whole history of the branch")?;
     let history = repository.history_blobs(&commit)?;
     let found = secrets::committed(repository, &commit, &history)?;

@@ -193,10 +193,12 @@ fn config_file(change: &Change<'_>) -> Decision {
          added, changed or taken away; only the developer decides that.",
         change.path
     ));
+    let moves = "`when` moves the stage in which a check first runs";
     let Some(old) = change.old else {
         return match config::read(change.path, change.new) {
             Ok(new) if new.raise_version.is_some() => ask(raises),
             Ok(new) if !new.run.is_empty() => runs,
+            Ok(new) if !new.when.is_empty() => ask(moves),
             _ => Decision::Allow,
         };
     };
@@ -217,6 +219,9 @@ fn config_file(change: &Change<'_>) -> Decision {
     }
     if before.run != after.run {
         return runs;
+    }
+    if before.when != after.when {
+        return ask(moves);
     }
     if before
         .setup
@@ -486,6 +491,35 @@ Documents: none
                 Decision::Allow,
                 "{old:?}\n{new}"
             );
+        }
+    }
+
+    #[test]
+    fn e27_t02_c4_every_change_of_when_is_asked() {
+        let without = "checks:\n  lint: cargo clippy\n";
+        let with = format!("{without}when:\n  lint: epic\n");
+        let other = with.replace("epic", "task");
+        for (old, new) in [
+            (Some(without), with.as_str()),
+            (Some(&with), other.as_str()),
+            (Some(&with), without),
+            (None, with.as_str()),
+        ] {
+            let decision = decide_edit(".devflow/config.yml", old, new);
+            assert!(
+                matches!(&decision, Decision::Ask(why) if why.contains("when")),
+                "{old:?}\n{new}\n{decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn e27_t02_c4_a_write_that_leaves_when_as_it_is_is_not_asked_for_it() {
+        let with = "checks:\n  lint: cargo clippy\nwhen:\n  lint: epic\n";
+        let moved = "when:\n  lint: epic\n\n# a note\nchecks:\n  lint: cargo clippy\ntemporary:\n  - tmp/\n";
+        for (old, new) in [(Some(with), moved), (Some(with), with), (None, "checks:\n")] {
+            let decision = decide_edit(".devflow/config.yml", old, new);
+            assert_eq!(decision, Decision::Allow, "{new}");
         }
     }
 

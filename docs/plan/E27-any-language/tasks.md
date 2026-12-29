@@ -12,13 +12,13 @@ Out of scope: removing the readers of today (T05)
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 8)
 
 ## T02 check-stages
-status: planned | issue: | branch: | pr: | depends: T01
+status: verified | issue: github#421 | branch: feature/E27-T02-check-stages | pr: | depends: T01
 Goal: The configuration says when a check runs, and no setting weakens the end of an epic or a release.
-- [ ] E27-T02-C1: `when:` moves the first stage of a check to `commit`, `task` or `epic`, and the check runs in every later stage too; a check that is not named keeps its default; an unknown check or stage is refused with its line.
-- [ ] E27-T02-C2: `epic verify` and the full QA of a release run every configured check, whatever `when:` says.
-- [ ] E27-T02-C3: `tests` with a stage later than `task` is refused with its line.
-- [ ] E27-T02-C4: A write of `.devflow/config.yml` that changes `when:` is asked to the developer; one that leaves it as it is is not asked for it.
-- [ ] E27-T02-C5: A functional check that `when:` moves to `task` runs in `task verify`, and its lines prove the criteria of the task.
+- [x] E27-T02-C1: `when:` moves the first stage of a check to `commit`, `task` or `epic`, and the check runs in every later stage too; a check that is not named keeps its default; an unknown check or stage is refused with its line.
+- [x] E27-T02-C2: `epic verify` and the full QA of a release run every configured check, whatever `when:` says.
+- [x] E27-T02-C3: `tests` with a stage later than `task` is refused with its line.
+- [x] E27-T02-C4: A write of `.devflow/config.yml` that changes `when:` is asked to the developer; one that leaves it as it is is not asked for it.
+- [x] E27-T02-C5: A functional check that `when:` moves to `task` runs in `task verify`, and its lines prove the criteria of the task.
 Out of scope: a stage of its own for the release
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 7)
 

@@ -20,6 +20,8 @@ pub struct Config {
     pub commands: BTreeMap<Check, String>,
     /// Checks that do not exist in this project, with the reason.
     pub not_applicable: BTreeMap<Check, String>,
+    /// The first stage in which a check runs, for the checks that the project moves.
+    pub when: BTreeMap<Check, Stage>,
     pub results: Results,
     /// Paths that a cleanup may delete.
     pub temporary: Vec<String>,
@@ -99,6 +101,27 @@ impl Default for Values {
             task_review_required: false,
             longest_epic_days: 14,
             parallel_tasks: 1,
+        }
+    }
+}
+
+/// The stages a check can run in, in order. A check runs in its first stage and in every later one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Stage {
+    Commit,
+    Task,
+    Epic,
+}
+
+impl Stage {
+    pub const ALL: [Self; 3] = [Self::Commit, Self::Task, Self::Epic];
+
+    /// The name in the configuration.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Commit => "commit",
+            Self::Task => "task",
+            Self::Epic => "epic",
         }
     }
 }
@@ -222,6 +245,20 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
                     config.not_applicable.insert(check, entry.value);
                 }
             }
+            "when" => {
+                for entry in entries(section)? {
+                    let check = check(&entry)?;
+                    let stage = stage(&entry)?;
+                    if check == Check::Tests && stage > Stage::Task {
+                        let message =
+                            "'tests' runs at the end of a task at the latest, because it \
+                                       proves the criteria of the task; use commit or task"
+                                .to_owned();
+                        return Err((entry.line, message));
+                    }
+                    config.when.insert(check, stage);
+                }
+            }
             "results" => {
                 for entry in entries(section)? {
                     let target = match entry.key.as_str() {
@@ -245,7 +282,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             key => {
                 let message = format!(
                     "unknown key '{key}'; known are: setup, checks, not_applicable, results, \
-                     temporary, generated, trackers, values, package, version, raise_version, run"
+                     temporary, generated, trackers, values, package, version, raise_version, when, run"
                 );
                 return Err((section.line, message));
             }
@@ -315,6 +352,17 @@ fn check(entry: &Entry) -> Result<Check, Problem> {
         .into_iter()
         .find(|check| check.name() == entry.key)
         .ok_or_else(|| unknown(entry, &Check::ALL.map(Check::name).join(", ")))
+}
+
+fn stage(entry: &Entry) -> Result<Stage, Problem> {
+    Stage::ALL
+        .into_iter()
+        .find(|stage| stage.name() == entry.value)
+        .ok_or_else(|| {
+            let known = Stage::ALL.map(Stage::name).join(", ");
+            let message = format!("unknown stage '{}'; known are: {known}", entry.value);
+            (entry.line, message)
+        })
 }
 
 fn contradiction(entry: &Entry) -> Problem {
@@ -686,6 +734,7 @@ values:
                     parallel_tasks: 2,
                 },
                 package: None,
+                when: BTreeMap::new(),
             }
         );
     }
@@ -814,5 +863,47 @@ values:
         assert_eq!(tracker("checks:\n").unwrap(), []);
         assert!(refused("trackers: gitlab\n").contains("config.yml:1: unknown tracker 'gitlab'"));
         assert!(refused("trackers:\n  a: b\n").contains("takes a name, or a list"));
+    }
+
+    #[test]
+    fn e27_t02_c1_when_names_the_first_stage_of_a_check() {
+        let config = read(
+            "config.yml",
+            "when:\n  lint: epic\n  build: commit\n  tests: task\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.when,
+            [
+                (Check::Lint, Stage::Epic),
+                (Check::Build, Stage::Commit),
+                (Check::Tests, Stage::Task)
+            ]
+            .into()
+        );
+        assert!(read("config.yml", "checks:\n").unwrap().when.is_empty());
+        assert!(read("config.yml", "when:\n").unwrap().when.is_empty());
+    }
+
+    #[test]
+    fn e27_t02_c1_an_unknown_check_or_stage_is_refused_with_its_line() {
+        let check = refused("setup: make\nwhen:\n  lnit: epic\n");
+        assert!(
+            check.starts_with("config.yml:3: unknown key 'lnit'"),
+            "{check}"
+        );
+        let stage = refused("when:\n  lint: soon\n");
+        assert!(stage.starts_with("config.yml:2: "), "{stage}");
+        assert!(stage.contains("commit, task, epic"), "{stage}");
+        let twice = refused("when:\n  lint: task\n  lint: epic\n");
+        assert!(twice.starts_with("config.yml:3: "), "{twice}");
+        assert!(refused("when: epic\n").starts_with("config.yml:1: "));
+    }
+
+    #[test]
+    fn e27_t02_c3_tests_later_than_task_is_refused_with_its_line() {
+        let said = refused("checks:\n  tests: make\nwhen:\n  lint: epic\n  tests: epic\n");
+        assert!(said.starts_with("config.yml:5: "), "{said}");
+        assert!(said.contains("tests"), "{said}");
     }
 }

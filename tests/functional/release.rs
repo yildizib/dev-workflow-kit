@@ -1737,3 +1737,25 @@ fn e25_t04_c4_a_decision_record_names_the_place_of_the_copies() {
         assert!(record.contains(part), "{part}");
     }
 }
+
+#[test]
+fn e27_t02_c2_the_full_qa_of_a_release_runs_every_check_whatever_when_says() -> io::Result<()> {
+    let dir = on_release("release-when", "true", &[])?;
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    fs::write(
+        &config,
+        format!("{text}when:\n  format: epic\n  lint: epic\n  build: epic\n"),
+    )?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = proof(&dir);
+    for check in CHECKS {
+        assert!(
+            proof.contains(&format!("- {check}: passed")),
+            "{check}: {proof}"
+        );
+    }
+    Ok(())
+}

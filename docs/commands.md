@@ -153,7 +153,7 @@ A task has the branch `feature/E03-T02-<name>`, made from the epic branch. The n
 
 ### `devflow task verify`
 
-Runs `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture` for a committed task and writes `proofs/T02.md`: per criterion the tests that carry its ID and their result, and the fingerprint. `[epic]` and `[manual]` criteria stay open. After the first command that fails no other check runs. Only when everything is green are the criteria ticked and the task `verified`.
+Runs `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture` (and the checks that `when:` moves to `task` or `commit`) for a committed task and writes `proofs/T02.md`: per criterion the tests that carry its ID and their result, and the fingerprint. `[epic]` and `[manual]` criteria stay open. After the first command that fails no other check runs. Only when everything is green are the criteria ticked and the task `verified`.
 
 ### `devflow task review [clean | finding open|fixed|debt <what>]`
 
@@ -360,7 +360,7 @@ Called by git.
 
 - **Branches:** every commit and merge on `main`, `develop` and `gh-pages` is stopped; on an epic branch only `docs/plan/` and a merge of `develop` pass; a staged file that `.gitignore` names is stopped everywhere.
 - **Messages:** on a task branch `E03-T02: …`, on an epic or fix branch `E03: …`; `docs/`, `pages/`, `kit/`, `release/` branches and merges need no ID. A commit of the AI agent names its model on its own line, such as `AI-Anthropic-claude-opus-5-5`.
-- **Checks:** `format`, `lint`, `unused_imports`, `compile` on the staged files (given as `"$@"`; in a [copy](#the-copies) when other changes exist). A commit of documents only runs none.
+- **Checks:** `format`, `lint`, `unused_imports`, `compile` (and the checks that `when:` moves to `commit`; one that it moves later does not run) on the staged files (given as `"$@"`; in a [copy](#the-copies) when other changes exist). A commit of documents only runs none.
 - **Push:**
 
   | Branch | What a push needs |
@@ -403,6 +403,8 @@ raise_version: sh scripts/raise-version.sh {version}   # raises it; release star
 run:                          # programs that the agent runs without a question
   - ls
   - make test
+when:
+  lint: epic                  # the first stage of a check: commit, task or epic
 values:
   coverage_threshold: 80
   task_review: required
@@ -417,6 +419,8 @@ The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, 
 `raise_version` is one command that raises the version of the project, with `{version}` in the place of the number, for example `raise_version: npm version {version} --no-git-tag-version` or `raise_version: sh scripts/raise-version.sh {version}`. devflow runs it in the working copy and commits what it changed, so the command only changes files and makes no commit or tag itself: `release start` runs it on the release branch with the number of the release, and `epic start --approved` runs it on the branch of a hotfix with the next patch number. Without `{version}` it is refused. devflow brings no such command: the project knows where its version is. Because devflow runs it by itself, every change of this line by an agent is asked to the developer; a change of a script that it calls is not. Without the key the developer raises the version by hand, before the release or on the hotfix branch.
 
 `run` is a list of commands below the key, one in each line. Each entry is a program and its words, and it matches a command of the agent as a prefix by words: `make test` matches `make test` and `make test -j4`, not `make testing`, and `ls` matches every `ls`. An entry with `;`, `&`, `|`, `$`, a backtick, a bracket, a brace, `<`, `>`, a comment sign, a line break, a variable in front or no words is refused with its line, and never cut down to a good one. The list is read from the working copy of the project. Only the developer changes it: every write of `.devflow/config.yml` that adds, changes or takes away an entry, or that creates the file with one, is asked to the developer, and a write that leaves the list as it is is not. `devflow init` writes the key empty, with a comment. A project without the key has an empty list. An entry lets the agent run the command without a question. The programs that devflow decides by its own rules (`git`, `devflow` and the program of a host) stay with those rules, so an entry for one of them has no effect, and `devflow setup check` names it.
+
+`when` names the first stage in which a check runs: `commit`, `task` or `epic`. The check runs in every later stage too: one moved to `commit` runs at every commit, at `task verify`, at the push and at `epic verify`; one moved to `epic` runs at none of the stages before it. A check that `when` does not name keeps its place: `format`, `lint`, `unused_imports` and `compile` start at the commit, `build`, `tests` and `architecture` at the task, the others at the epic. `epic verify`, `release verify` and `fix ship` (through the full QA) run every configured check, whatever `when` says. `tests` proves the criteria of a task, so a stage later than `task` is refused. A functional, screen or end-to-end check that `when` moves to `task` runs in `task verify` and `fix verify`, and the lines it writes prove the criteria of the task. An unknown check or stage is refused with its line. Every change of `when` by an agent is asked to the developer, also in a new file; a write that leaves it as it is is not asked for it. The commit of documents only runs no check, whatever `when` says.
 
 ### The copies
 

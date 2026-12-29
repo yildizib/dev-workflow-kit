@@ -234,3 +234,31 @@ fn e07_t04_c3_every_other_edit_is_left_alone() {
     .unwrap();
     assert_eq!(word, "ask");
 }
+
+#[test]
+fn e27_t02_c4_a_change_of_when_is_asked_and_a_write_that_keeps_it_is_not() -> io::Result<()> {
+    let dir = project("edit-when")?;
+    let config = ".devflow/config.yml";
+    let (word, why) = edit(
+        &dir,
+        config,
+        "dependency_scan: none",
+        "dependency_scan: none\nwhen:\n  lint: epic",
+    )?;
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("`when`"), "{why}");
+    let path = dir.path().join(config);
+    let text = fs::read_to_string(&path)?;
+    fs::write(&path, format!("{text}when:\n  lint: epic\n"))?;
+    dir.commit_all()?;
+    let (word, why) = edit(&dir, config, "  lint: epic", "  lint: task")?;
+    assert_eq!(word, "ask", "{why}");
+    let (word, why) = edit(
+        &dir,
+        config,
+        "dependency_scan: none",
+        "dependency_scan: none\ntemporary:\n  - tmp/",
+    )?;
+    assert_eq!(word, "none", "{why}");
+    Ok(())
+}
