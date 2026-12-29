@@ -12,14 +12,14 @@ Out of scope: the proof and the acceptance (T02); changing epics that exist
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.5)
 
 ## T02 epic-criteria-proof
-status: planned | issue: | branch: | pr: | depends: T01
+status: verified | issue: github#433 | branch: feature/E28-T02-epic-criteria-proof | pr: | depends: T01
 Goal: `epic verify` proves each criterion of the epic, and `epic accept` asks the manual ones.
-- [ ] E28-T02-C1: `epic verify` and `fix verify` write a row for each criterion of the epic that has an ID: green, red or empty by the lines of every check that ran, and open for a manual one.
-- [ ] E28-T02-C2: A criterion of the epic that is red or empty makes the proof not verified; the message names its ID and the form of the line that is missing.
-- [ ] E28-T02-C3: When the done tasks have only manual criteria, the lines of the checks are still read for the criteria of the epic.
-- [ ] E28-T02-C4: The demo lists every criterion of the epic with its tests.
-- [ ] E28-T02-C5: `epic accept` asks each open criterion of the epic, writes the answer into the proof and refuses on anything but yes.
-- [ ] E28-T02-C6: An epic without IDs gets no such rows and is verified and accepted as before.
+- [x] E28-T02-C1: `epic verify` and `fix verify` write a row for each criterion of the epic that has an ID: green, red or empty by the lines of every check that ran, and open for a manual one.
+- [x] E28-T02-C2: A criterion of the epic that is red or empty makes the proof not verified; the message names its ID and the form of the line that is missing.
+- [x] E28-T02-C3: When the done tasks have only manual criteria, the lines of the checks are still read for the criteria of the epic.
+- [x] E28-T02-C4: The demo lists every criterion of the epic with its tests.
+- [x] E28-T02-C5: `epic accept` asks each open criterion of the epic, writes the answer into the proof and refuses on anything but yes.
+- [x] E28-T02-C6: An epic without IDs gets no such rows and is verified and accepted as before.
 Out of scope: the check of the form (T01); the lock (T03)
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.8)
 

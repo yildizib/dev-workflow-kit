@@ -368,6 +368,9 @@ fn e28_t01_c5_the_pull_request_of_the_epic_shows_its_criteria_with_their_ids() {
     let epic = read(&dir, file).unwrap();
     let with = epic.replace("- A card is accepted.", "- E02-C1: A card is accepted.");
     change(&dir, file, &with).unwrap();
+    // The criterion of the epic needs a test line since E28-T02.
+    let green = [GREEN[0], GREEN[1], ("a::e02_c1_accepts", "ok")];
+    change(&dir, "tests.sh", &tests(&green)).unwrap();
     proven(&dir).unwrap();
     dir.git(&["push", "--quiet", "origin", "develop"]).unwrap();
     let (code, text) = devflow(&dir, "up", &["epic", "close"]).unwrap();

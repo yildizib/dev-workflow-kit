@@ -96,9 +96,12 @@ fn ship_as_devflow_does(dir: &TempDir) -> io::Result<()> {
     dir.git(&["checkout", "--quiet", "develop"])
 }
 
-/// The tests of the hotfix: one that carries the ID of its criterion and passes.
+/// The tests of the hotfix: one for the criterion of its task and one for that of the epic.
 fn prove_the_hotfix(dir: &TempDir) -> io::Result<()> {
-    let result = tests(&[("fix::e02_t01_c1_the_crash_is_gone", "ok")]);
+    let result = tests(&[
+        ("fix::e02_t01_c1_the_crash_is_gone", "ok"),
+        ("fix::e02_c1_a_card_is_paid_again", "ok"),
+    ]);
     fs::write(dir.path().join("tests.sh"), result)?;
     dir.commit_all()
 }

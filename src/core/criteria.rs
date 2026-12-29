@@ -1,5 +1,6 @@
 //! What the tests say about the criteria of a task.
 
+use crate::formats::epic::Criterion as EpicCriterion;
 use crate::formats::tasks::{Criterion, ProofKind, TaskId};
 use crate::formats::terms::EpicId;
 use crate::formats::test_results::{Outcome, TestResult};
@@ -17,6 +18,19 @@ pub fn label(epic: EpicId, task: TaskId, criterion: &Criterion) -> String {
         ProofKind::Epic => format!("{id} [epic]"),
         ProofKind::Manual => format!("{id} [manual]"),
     }
+}
+
+/// The ID of a criterion of the epic itself, for example `E28-C1`.
+pub fn epic_id(epic: EpicId, number: u32) -> String {
+    format!("{epic}-C{number}")
+}
+
+/// The ID of a criterion of the epic with its mark, as the proof names it: `[manual]` for one
+/// that only the developer answers, `[epic]` for the others.
+pub fn epic_label(epic: EpicId, criterion: &EpicCriterion) -> String {
+    let id = epic_id(epic, criterion.number);
+    let mark = if criterion.manual { "manual" } else { "epic" };
+    format!("{id} [{mark}]")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

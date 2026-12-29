@@ -1382,3 +1382,31 @@ fn e26_t05_c3_a_hotfix_without_the_setting_works_as_before_also_with_a_broken_ve
     assert_eq!(above_main(&dir)?, "E04: Plan the epic");
     Ok(())
 }
+
+#[test]
+fn e28_t02_c1_fix_verify_writes_a_row_for_each_criterion_of_the_epic() -> io::Result<()> {
+    let own = "\
+# E02 payment
+
+Status: accepted (2026-12-21)
+
+Goal: It pays.
+
+Out of scope: refunds
+
+## Epic criteria
+
+- E02-C1: A card is accepted.
+- E02-C2 [manual]: The payment looks right.
+";
+    let script = "passed e02_t01_c1_refuses\npassed e02_t01_c2_shows\npassed e02_t02_c1_pays\npassed e02_c1_a";
+    let dir = fix_epic("fix-verify-own", &crate::task_verify::says(script, 0))?;
+    fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), own)?;
+    dir.commit_all()?;
+    let (code, text) = run(&dir, &["fix", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| E02-C1 [epic] | A card is accepted. | e02_c1_a | green |"));
+    assert!(proof.contains("| E02-C2 [manual] | The payment looks right. |  | open |"));
+    Ok(())
+}
