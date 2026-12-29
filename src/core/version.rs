@@ -20,6 +20,35 @@ pub fn differs(place: &str, command: &str, expected: &str, reported: &str) -> St
     )
 }
 
+/// The line of `release check` when the version is raised later. `reported` is what the project
+/// says now, when it names the command that prints its version.
+pub fn is_raised_later(command: &str, version: &str, reported: Option<&str>) -> String {
+    let now = match reported {
+        Some(reported) => format!("The project reports version {reported} now. "),
+        None => format!("{} ", not_checked()),
+    };
+    format!("{now}`devflow release start {version}` raises it to {version} with `{command}`.")
+}
+
+/// What the command that raises the version did, when nothing speaks against it.
+pub fn was_run(command: &str, version: &str, has_changed: bool) -> String {
+    match has_changed {
+        true => format!(
+            "The version of the project is raised to {version} with `{command}`, in a commit of \
+             its own."
+        ),
+        false => format!("`{command}` was run for {version} and changed nothing."),
+    }
+}
+
+/// Why the version was not raised.
+pub fn not_raised(command: &str, version: &str, why: &str) -> String {
+    format!(
+        "the version was not raised to {version} by `{command}` ({CONFIG} key `raise_version`): \
+         {why}"
+    )
+}
+
 /// Why the command of the version gave none.
 pub fn unreadable(command: &str, said: &str) -> String {
     let said = said.trim();

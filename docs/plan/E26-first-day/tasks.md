@@ -29,7 +29,7 @@ Out of scope: running the workflow
 Documents: docs/commands.md
 
 ## T04 release-raises-the-version
-status: planned | issue: | branch: | pr: | depends: T03
+status: in_progress | issue: github#409 | branch: feature/E26-T04-release-raises-the-version | pr: | depends: T03
 Goal: `release start` raises the version with the command of the project.
 - [ ] E26-T04-C1: `raise_version:` is read from `.devflow/config.yml`; a command without `{version}` is refused with its line.
 - [ ] E26-T04-C2: `release start` runs it on the release branch with the number of the release, commits what it changed in a commit of its own, and then compares the version that the project reports.
