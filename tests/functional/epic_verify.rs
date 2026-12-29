@@ -7,7 +7,7 @@ use crate::release::set_up;
 use crate::repository::{TempDir, install_a_package};
 use crate::task_finish::{finish, verify};
 use crate::task_start::{TASKS, run};
-use crate::task_verify::{CONFIG, change, read, started_with, tests};
+use crate::task_verify::{CONFIG, change, read, says, started_with, tests};
 
 const PROOF: &str = "docs/plan/E02-payment/proofs/epic.md";
 const GREEN: [(&str, &str); 2] = [
@@ -462,5 +462,33 @@ fn e25_t04_c2_epic_verify_finds_no_package_of_the_working_copy() -> io::Result<(
     change(&dir, ".devflow/config.yml", &config)?;
     let (code, text) = epic_verify(&dir)?;
     assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c2_a_functional_test_alone_proves_the_criterion_of_the_epic() -> io::Result<()> {
+    let dir = finished("epic-verify-functional")?;
+    change(&dir, "tests.sh", &says("passed e02_t01_c1_refuses", 0))?;
+    let functional = |line: &str| CONFIG.replace("sh check.sh functional", &format!("echo {line}"));
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &functional("passed e02_t01_c2_shows"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| e02_t01_c2_shows | green |"), "{proof}");
+    // A test that passed in one check and failed in another is red.
+    dir.commit_all()?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &functional("failed e02_t01_c1_refuses"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("E02-T01-C1 is red"), "{text}");
+    assert!(text.contains("E02-T01-C2 [epic] is empty"), "{text}");
     Ok(())
 }

@@ -116,7 +116,7 @@ fn e05_t06_c2_only_a_green_task_is_verified() {
         (tests(&red), "tests failed, E02-T01-C1 is red"),
         (tests(&[("other", "ok")]), ": E02-T01-C1 is empty"),
         (tests(&[("e02_t01_c1", "ignored")]), ": E02-T01-C1 is empty"),
-        (broken, "tests failed, E02-T01-C1 is empty"),
+        (broken, ": tests failed."),
         (
             tests(&GREEN).replace("return 0", "return 3"),
             ": tests failed.",
@@ -216,4 +216,90 @@ fn e05_t06_c3_nothing_is_verified_with_a_loosened_criterion_or_a_blocked_task() 
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("E02-T01 is blocked"), "{text}");
     assert!(!dir.path().join(".git/checks.log").exists());
+}
+
+/// A test command that writes these lines and ends with `code`.
+pub fn says(lines: &str, code: u8) -> String {
+    format!("cat <<'END'\n{lines}\nEND\nreturn {code}\n")
+}
+
+#[test]
+fn e27_t01_c2_a_line_proves_the_criterion_and_a_failed_one_wins() -> io::Result<()> {
+    let dir = started(
+        "verify-lines",
+        &says("building\npassed e02_t01_c1_refuses", 0),
+    )?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| e02_t01_c1_refuses | green |"), "{proof}");
+    dir.commit_all()?;
+    // The command ends well, and still one of its tests failed.
+    let script = says("passed e02_t01_c1_refuses\nfailed e02_t01_c1_empty", 0);
+    change(&dir, "tests.sh", &script)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("failed: e02_t01_c1_empty"), "{text}");
+    assert!(text.contains("not verified: E02-T01-C1 is red."), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c3_a_criterion_without_a_line_is_named_with_the_line_it_needs() -> io::Result<()> {
+    let dir = started("verify-no-line", &says("passed other", 0))?;
+    let form = "`passed e02_t01_c1_<what it shows>`";
+    for (lines, why) in [
+        ("passed other", "no test with this ID has a result"),
+        ("skipped e02_t01_c1_refuses", "its test was skipped"),
+    ] {
+        change(&dir, "tests.sh", &(says(lines, 0) + "# again\n"))?;
+        let (code, text) = run(&dir, &["task", "verify"])?;
+        assert_eq!(code, Some(1), "{text}");
+        for part in [why, form, "not verified: E02-T01-C1 is empty."] {
+            assert!(text.contains(part), "{part}\n{text}");
+        }
+        dir.commit_all()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c4_the_first_error_refuses_and_nothing_runs_after_it() -> io::Result<()> {
+    let dir = started("verify-stops", &says("passed e02_t01_c1_refuses", 3))?;
+    let log = || read(&dir, ".git/checks.log");
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("not verified: tests failed."), "{text}");
+    assert!(log()?.ends_with("build\ntests\n"), "{}", log()?);
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| architecture | not run |"), "{proof}");
+    dir.commit_all()?;
+    // Before the tests: a criterion is not blamed for a test that never ran.
+    fs::remove_file(dir.path().join(".git/checks.log"))?;
+    let config = CONFIG.replace("sh check.sh lint", "sh check.sh lint; exit 1");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(log()?, "format\nlint\n");
+    assert!(text.contains("not verified: lint failed."), "{text}");
+    assert!(!text.contains("no test with this ID"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c5_a_task_runs_no_functional_screen_or_end_to_end_check() -> io::Result<()> {
+    let dir = started("verify-light", &says("passed e02_t01_c1_refuses", 0))?;
+    let config = CONFIG.replace("  screen: none\n", "").replace(
+        "not_applicable:",
+        "  screen: sh check.sh screen\nnot_applicable:",
+    );
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = read(&dir, ".git/checks.log")?;
+    for check in ["functional", "screen", "end_to_end"] {
+        assert!(!log.contains(check), "{log}");
+        assert!(!text.contains(check), "{text}");
+    }
+    Ok(())
 }

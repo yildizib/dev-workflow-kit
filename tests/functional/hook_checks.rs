@@ -83,10 +83,9 @@ fn e03_t03_c1_a_failed_quick_check_stops_the_commit_and_no_test_runs() {
     dir.write_code("code/a.txt", "bad").unwrap();
     let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
     let output = dir.commit(&[]).unwrap();
-    let all = "failed: format, lint, unused_imports, compile";
-    assert_stopped(&dir, &output, all, &head).unwrap();
+    assert_stopped(&dir, &output, "failed: format. ", &head).unwrap();
     let shown = String::from_utf8_lossy(&output.stderr);
-    assert!(shown.contains("lint found it"), "{shown}");
+    assert!(shown.contains("format found it"), "{shown}");
     assert!(!dir.logged().unwrap().contains("tests"));
 
     dir.write_code("code/a.txt", "better").unwrap();

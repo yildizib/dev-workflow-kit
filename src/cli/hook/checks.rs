@@ -185,7 +185,7 @@ impl Run<'_> {
     fn checks(&mut self) -> Result<Vec<String>, HookError> {
         let config = self.config;
         let files = std::mem::take(&mut self.files);
-        let (mut failed, mut without) = (Vec::new(), Vec::new());
+        let (mut failed, mut without) = (None, Vec::new());
         for (check, setting) in checks::settings(config) {
             if !(self.kind.checks)(check) {
                 continue;
@@ -194,7 +194,9 @@ impl Run<'_> {
             match setting {
                 Setting::Command(command) => {
                     if !self.command(name, command, &files)? {
-                        failed.push(name);
+                        // The step is refused already; the checks after it would only take time.
+                        failed = Some(name);
+                        break;
                     }
                 }
                 Setting::NotApplicable(_) => {}
@@ -203,12 +205,8 @@ impl Run<'_> {
         }
         self.files = files;
         let mut reasons = Vec::new();
-        if !failed.is_empty() {
-            reasons.push(format!(
-                "failed: {}. Correct it, {}.",
-                failed.join(", "),
-                self.kind.then
-            ));
+        if let Some(failed) = failed {
+            reasons.push(format!("failed: {failed}. Correct it, {}.", self.kind.then));
         }
         if !without.is_empty() {
             reasons.push(format!(

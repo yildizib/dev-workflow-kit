@@ -389,7 +389,7 @@ fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green
     let dir = on_release(
         "release-verify-red",
         "true",
-        &[("lint", "false"), ("tests", "false")],
+        &[("lint", "false"), ("tests", "true")],
     )
     .unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
@@ -397,7 +397,7 @@ fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green
     assert!(text.contains("is not verified"), "{text}");
     let proof = proof(&dir);
     assert!(proof.contains("- lint: failed"), "{proof}");
-    assert!(proof.contains("- tests: failed"), "{proof}");
+    assert!(proof.contains("- tests: not run"), "{proof}");
     assert!(proof.contains("Result: not verified"), "{proof}");
     assert!(!proof.contains("Result: verified"), "{proof}");
 }

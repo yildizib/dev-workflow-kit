@@ -112,7 +112,7 @@ The required review of the whole epic, after the last task. Works on the checked
 
 ### `devflow epic verify`
 
-The medium QA. Runs every configured check, the slow ones too, on a frozen [copy](#the-copies) of the committed content (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
+The medium QA. Runs every configured check, the slow ones too, on a frozen [copy](#the-copies) of the committed content (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green, also when only the functional, screen or end-to-end tests prove it. After the first command that fails no other check runs. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
@@ -153,7 +153,7 @@ A task has the branch `feature/E03-T02-<name>`, made from the epic branch. The n
 
 ### `devflow task verify`
 
-Runs `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture` for a committed task and writes `proofs/T02.md`: per criterion the tests that carry its ID and their result, and the fingerprint. `[epic]` and `[manual]` criteria stay open. Only when everything is green are the criteria ticked and the task `verified`.
+Runs `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture` for a committed task and writes `proofs/T02.md`: per criterion the tests that carry its ID and their result, and the fingerprint. `[epic]` and `[manual]` criteria stay open. After the first command that fails no other check runs. Only when everything is green are the criteria ticked and the task `verified`.
 
 ### `devflow task review [clean | finding open|fixed|debt <what>]`
 
@@ -197,7 +197,7 @@ The full QA on the release branch (the branch must be checked out, and everythin
 - Runs `setup` first, every time. When it fails, no check runs and the QA is red (`setup failed`).
 - Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
 - Writes the proof into the git folder (`.git/devflow/release/<version>.md`), because the release branch takes no commit of its own. It holds the fingerprint of the code, each check with its result, the scan, and `Result: verified` or `Result: not verified: <what>`.
-- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (`devflow fix start <topic> --release <version>`), and the QA runs again after that pull request is merged.
+- A failed check names itself in the output and in the proof, and the checks after it do not run. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (`devflow fix start <topic> --release <version>`), and the QA runs again after that pull request is merged.
 
 ### `devflow release package <version>`
 Builds the compiled files of a release from its tag `v<version>`, which `devflow release ship` sets.
@@ -289,7 +289,7 @@ Opens a release fix, for the failures of the full QA. Reads the proof that `devf
 
 Checks a fix epic on its branch, in the foreground. For a hotfix it first compares the version that the project reports (`version:`) with the next patch number after the last tag, and stops on a difference; `fix start` does not check it, because the fix epic gets its number when it is approved, with `raise_version:`, or the developer raises it by hand. Runs the checks of a task (not the medium QA of an epic) on a frozen copy, runs the tests of every criterion of every task (a fix epic has no task branches, so no task is ever finished), and writes the proof of the epic with the fingerprint of the code, as `devflow epic verify` does.
 
-- A red check, a red test and a criterion without a test are named.
+- The first check that fails, a red test and a criterion without a test are named; after a check that fails no other one runs.
 - Then `devflow epic review` works on the fix branch for the same code. There is no acceptance step: the developer decides at the ship step.
 - `devflow epic verify` refuses a fix epic, and `devflow fix verify` an ordinary one.
 
@@ -393,7 +393,7 @@ checks:
 not_applicable:
   screen: a command-line tool has no screens
 results:
-  tests: reports/junit.xml    # a JUnit report; without it the output of `cargo test` is read
+  tests: reports/junit.xml    # a JUnit report; not needed when the command writes a line for each test
   coverage: coverage/lcov.info
 temporary:
   - tmp/                      # what `task clean` may delete
@@ -423,6 +423,18 @@ Checks and packages run in copies of the project, so nothing that is only in the
 
 ## Criteria and proofs
 
-A test proves a criterion when its name carries the ID, such as `e03_t02_c1_refuses_an_invalid_card` or `E03-T02-C1: refuses an invalid card`. The criterion is green when all these tests passed, red when one failed, empty when none ran; a skipped test counts as not run. A report that breaks off, or that the command did not write anew, is refused.
+A test proves a criterion when its name carries the ID, such as `e03_t02_c1_refuses_an_invalid_card` or `E03-T02-C1: refuses an invalid card`. The commands of `tests`, `functional`, `screen` and `end_to_end` say what each test did, with one line for each test at the start of a line of their output; every other line is left alone:
+
+```
+passed e03_t02_c1_refuses_an_invalid_card
+failed E03-T02-C2: shows the card
+skipped e03_t02_c3_prints_the_card
+```
+
+A criterion is green when a test with its ID passed and none failed, in all checks that ran; red when one failed; empty when none ran. A skipped test counts as not run. An empty criterion is refused with its ID and the line that is missing.
+
+A command that ends with an error refuses the step, whatever its lines say, and the checks after it are shown as `not run`.
+
+For `tests`, the output of `cargo test` and the JUnit report that `results: tests:` names are still read too. A report that breaks off, or that the command did not write anew, is refused.
 
 Proofs are written only by devflow, are valid for the exact code they ran on, and are sealed in `.git/devflow/proofs`; a hand-edited proof is not trusted.
