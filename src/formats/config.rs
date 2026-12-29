@@ -29,6 +29,9 @@ pub struct Config {
     pub values: Values,
     /// The compiled files that a release ships; `None` when the project ships none.
     pub package: Option<Package>,
+    /// The programs that the agent runs without a question, each as a command that is matched
+    /// by its words; only the developer changes the list.
+    pub run: Vec<String>,
 }
 
 /// Where the command that raises the version takes the number.
@@ -233,6 +236,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             "generated" => config.generated = paths(section)?,
             "trackers" => config.trackers = trackers(section)?,
             "package" => config.package = Some(package(section)?),
+            "run" => config.run = commands(section)?,
             "values" => {
                 for entry in entries(section)? {
                     set_value(&mut config.values, &entry)?;
@@ -241,7 +245,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             key => {
                 let message = format!(
                     "unknown key '{key}'; known are: setup, checks, not_applicable, results, \
-                     temporary, generated, trackers, values, package, version, raise_version"
+                     temporary, generated, trackers, values, package, version, raise_version, run"
                 );
                 return Err((section.line, message));
             }
@@ -335,6 +339,58 @@ fn paths(section: Section) -> Result<Vec<String>, Problem> {
             Err((section.line, message))
         }
     }
+}
+
+/// The commands below `run:`, each one a program and its words, nothing that a shell would read.
+fn commands(section: Section) -> Result<Vec<String>, Problem> {
+    match section.value {
+        Value::Empty => Ok(Vec::new()),
+        Value::List(items) => items
+            .into_iter()
+            .map(|item| command(item.line, item.value))
+            .collect(),
+        _ => {
+            let message = "'run' takes a list of commands below it".to_owned();
+            Err((section.line, message))
+        }
+    }
+}
+
+/// An entry is refused as it stands, never cut down to a good one.
+fn command(line: usize, entry: String) -> Result<String, Problem> {
+    let refuse = |what: &str| {
+        let message = format!(
+            "'{}' in 'run' has {what}; an entry is a program and its words, as plain text",
+            entry.escape_debug()
+        );
+        Err((line, message))
+    };
+    let sign = |c: char| match c {
+        ';' | '&' | '|' | '$' | '<' | '>' => Some(format!("'{c}'")),
+        '`' => Some("a backtick".to_owned()),
+        '(' | ')' | '[' | ']' => Some("a bracket".to_owned()),
+        '{' | '}' => Some("a brace".to_owned()),
+        '#' => Some("a comment sign".to_owned()),
+        '\n' | '\r' => Some("a line break".to_owned()),
+        _ => None,
+    };
+    if let Some(what) = entry.chars().find_map(sign) {
+        return refuse(&what);
+    }
+    let Some(first) = entry.split_whitespace().next() else {
+        return refuse("no words");
+    };
+    if let Some((name, _)) = first.split_once('=') {
+        let is_name = name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if is_name {
+            return refuse("a variable in front");
+        }
+    }
+    Ok(entry)
 }
 
 /// `trackers: github`, or a list of names below the key.
@@ -512,6 +568,89 @@ values:
         }
     }
 
+    #[test]
+    fn e27_t03_c1_run_is_read_as_a_list_of_commands_and_a_project_without_it_has_none() {
+        let text = "run:\n  - git status\n  - cargo test --lib\n  - ls\nchecks:\n";
+        let config = read("config.yml", text).unwrap();
+        assert_eq!(config.run, ["git status", "cargo test --lib", "ls"]);
+        for without in ["checks:\n", "run:\nchecks:\n", "run:\n  # only a comment\n"] {
+            assert_eq!(
+                read("config.yml", without).unwrap().run,
+                Vec::<String>::new()
+            );
+        }
+        for wrong in ["run: git status\n", "run:\n  a: b\n"] {
+            let said = refused(wrong);
+            assert!(said.contains("'run' takes a list of commands"), "{said}");
+        }
+        assert!(refused("run:\n  - ls\nrun:\n  - pwd\n").contains(":3:"));
+    }
+
+    #[test]
+    fn e27_t03_c2_an_entry_that_is_more_than_a_program_and_its_words_is_refused_with_its_line() {
+        let cases = [
+            "git status; ls",
+            "git status & ls",
+            "git status && ls",
+            "git log | head",
+            "echo $HOME",
+            "echo a$(ls)",
+            "echo `ls`",
+            "echo a`ls`",
+            "ls (a)",
+            "ls a)",
+            "ls [a]",
+            "ls a]",
+            "ls {a,b}",
+            "ls a}",
+            "cat < file",
+            "ls a>b",
+            "ls 2>&1",
+            "ls a#b",
+            "ls # all",
+            "CI=1 cargo test",
+            "A_1=x ls",
+            "a=b",
+            "\"git status\"",
+            "'git status'",
+            "[git status]",
+            "{git status}",
+            "- ",
+        ];
+        for entry in cases {
+            let said = refused(&format!("run:\n  - ls\n  - {entry}\n"));
+            assert!(said.contains("config.yml:3:"), "{entry}: {said}");
+        }
+    }
+
+    #[test]
+    fn e27_t03_c2_the_message_names_the_sign_and_a_line_break_or_no_words_is_refused() {
+        for (entry, sign) in [
+            ("git status; ls", "';'"),
+            ("echo $HOME", "'$'"),
+            ("ls [a]", "a bracket"),
+            ("ls {a}", "a brace"),
+            ("CI=1 ls", "a variable in front"),
+        ] {
+            let said = refused(&format!("run:\n  - {entry}\n"));
+            assert!(said.contains(sign), "{entry}: {said}");
+        }
+        let item = |value: &str| Section {
+            line: 1,
+            key: "run".to_owned(),
+            value: Value::List(vec![yaml::Item {
+                line: 2,
+                value: value.to_owned(),
+            }]),
+        };
+        for value in ["a\nb", "a\rb", "", "   "] {
+            let (line, message) = config(vec![item(value)]).unwrap_err();
+            assert_eq!(line, 2, "{value:?}");
+            assert!(message.contains("run"), "{value:?}: {message}");
+        }
+        assert!(config(vec![item("git status")]).is_ok());
+    }
+
     fn refused(text: &str) -> String {
         read("config.yml", text).unwrap_err().to_string()
     }
@@ -525,6 +664,7 @@ values:
                 setup: Some("npm ci".into()),
                 version: None,
                 raise_version: None,
+                run: Vec::new(),
                 commands: [
                     (Check::Lint, "npx eslint . --max-warnings 0".into()),
                     (Check::Build, String::new()),

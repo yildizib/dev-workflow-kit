@@ -47,7 +47,7 @@ Shows the branch, the code fingerprint, the releases with their epics, the tasks
 
 ### `devflow setup check`
 
-Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. When `trackers:` names a host, it also says whether the release workflow of the host is there; `devflow migrate kit` writes a missing one, also when the rest of the kit is current. That line never changes the exit. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
+Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. When `trackers:` names a host, it also says whether the release workflow of the host is there; `devflow migrate kit` writes a missing one, also when the rest of the kit is current. That line never changes the exit. It also names each entry of the list `run:` whose program devflow decides by its own rules, because that entry has no effect; this does not change the exit either. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
 
 ### `devflow setup <agent> [--remove]`
 
@@ -349,7 +349,7 @@ Rights are what the developer lets the agent do without asking. A right belongs 
 
 - **`pre-tool-use`** decides every tool. A step that needs a proof (push, pull request, `task finish`) is **stopped** without it, naming the missing check. What is always blocked is **denied**; what is always the developer's is **asked**; a granted right lets a step **pass**; a missing right makes the agent **ask**. Commands that cannot be taken apart (`$(...)`, backticks, `$VAR`, here documents, pipes into a shell, unknown programs), unknown tools and unreadable events are asked, never allowed. Starting another agent is denied. It also writes the model name to `.git/devflow/agent/<session id>` for the commit tag.
 - **Blocked ways round:** switching git hooks off (`git -c core.hooksPath=…`, `git config core.hooksPath`, `GIT_CONFIG_*`), another writing `git config` (asked), entering a permanent branch and committing or pushing in one command line, `git push` of `HEAD` on a permanent branch, and redirections (`>`, `>>`) into files that a command writes (denied) or whose content decides (asked).
-- **File edits** (`Edit`, `Write`, `MultiEdit`) are judged by file and content. *Denied*: proofs, the status, issue, branch and pull request of a task, locked criteria, `.devflow/` except the configuration, `CLAUDE.md`, the devflow part of `AGENTS.md` and `.gitignore`, git hooks, `.git/devflow/`, `.claude/settings.json`. *Asked*: changing or removing a command of `.devflow/config.yml`, marking a check not applicable, changing a value, the approved coding standards, the project part of `AGENTS.md`. Everything else is left alone.
+- **File edits** (`Edit`, `Write`, `MultiEdit`) are judged by file and content. *Denied*: proofs, the status, issue, branch and pull request of a task, locked criteria, `.devflow/` except the configuration, `CLAUDE.md`, the devflow part of `AGENTS.md` and `.gitignore`, git hooks, `.git/devflow/`, `.claude/settings.json`. *Asked*: changing or removing a command of `.devflow/config.yml`, changing the list `run`, marking a check not applicable, changing a value, the approved coding standards, the project part of `AGENTS.md`. Everything else is left alone.
 - **`session-start`** runs `session start` and hands its text to the agent; **`session-end`** runs `session stop` when the agent did not; **`post-tool-use`** names the next step after a pull request, `task finish` or `sync push`; **`stop`** tells the agent once when the task of the branch has work but no valid proof.
 
 ## Git hooks and secrets
@@ -400,6 +400,9 @@ temporary:
 trackers: github
 version: sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1   # prints the version of the project
 raise_version: sh scripts/raise-version.sh {version}   # raises it; release start runs it
+run:                          # programs that the agent runs without a question
+  - ls
+  - make test
 values:
   coverage_threshold: 80
   task_review: required
@@ -412,6 +415,8 @@ The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, 
 `version` is one command that prints the version of the project. `release check`, `release start`, `release verify`, `release ship` (and `fix ship` through the full QA) and `fix verify` for a hotfix compare it with the version number that they are asked for, in a clean copy of the commit that is meant, and stop with both numbers when they differ. A command that fails or prints nothing stops them too, and names itself. Without the key nothing is compared and the command says so: `The version of the project was not checked: name the command that prints it in .devflow/config.yml with `version: <command>`.`
 
 `raise_version` is one command that raises the version of the project, with `{version}` in the place of the number, for example `raise_version: npm version {version} --no-git-tag-version` or `raise_version: sh scripts/raise-version.sh {version}`. devflow runs it in the working copy and commits what it changed, so the command only changes files and makes no commit or tag itself: `release start` runs it on the release branch with the number of the release, and `epic start --approved` runs it on the branch of a hotfix with the next patch number. Without `{version}` it is refused. devflow brings no such command: the project knows where its version is. Because devflow runs it by itself, every change of this line by an agent is asked to the developer; a change of a script that it calls is not. Without the key the developer raises the version by hand, before the release or on the hotfix branch.
+
+`run` is a list of commands below the key, one in each line. Each entry is a program and its words, and it matches a command of the agent as a prefix by words: `make test` matches `make test` and `make test -j4`, not `make testing`, and `ls` matches every `ls`. An entry with `;`, `&`, `|`, `$`, a backtick, a bracket, a brace, `<`, `>`, a comment sign, a line break, a variable in front or no words is refused with its line, and never cut down to a good one. The list is read from the working copy of the project. Only the developer changes it: every write of `.devflow/config.yml` that adds, changes or takes away an entry, or that creates the file with one, is asked to the developer, and a write that leaves the list as it is is not. `devflow init` writes the key empty, with a comment. A project without the key has an empty list. An entry lets the agent run the command without a question. The programs that devflow decides by its own rules (`git`, `devflow` and the program of a host) stay with those rules, so an entry for one of them has no effect, and `devflow setup check` names it.
 
 ### The copies
 

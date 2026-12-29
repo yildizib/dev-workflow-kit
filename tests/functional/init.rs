@@ -119,6 +119,24 @@ fn e02_t04_c2_the_new_project_has_only_its_check_commands_to_fill_in() {
 }
 
 #[test]
+fn e27_t03_c5_init_writes_the_list_run_with_a_comment_and_the_file_is_read() {
+    let dir = TempDir::new("init-run").unwrap();
+    init(&dir).unwrap();
+    let text = fs::read_to_string(dir.path().join(".devflow/config.yml")).unwrap();
+    let (before, _) = text.split_once("\nrun:\n").unwrap();
+    let comment = before.rsplit("\n\n").next().unwrap().replace("\n# ", " ");
+    assert!(
+        comment.contains("the agent runs without a question"),
+        "{comment}"
+    );
+    assert!(comment.contains("Only the developer changes"), "{comment}");
+    let output = dir.devflow(dir.path(), &["setup", "check"]).unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(!said.contains("config.yml:"), "{said}");
+    assert!(!said.contains("run list"), "{said}");
+}
+
+#[test]
 fn e02_t04_c3_nothing_is_pushed_and_the_first_push_is_named() {
     let dir = TempDir::new("init-remote").unwrap();
     let remote = TempDir::new("init-remote-bare").unwrap();

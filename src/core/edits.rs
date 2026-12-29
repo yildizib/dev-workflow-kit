@@ -188,9 +188,15 @@ fn config_file(change: &Change<'_>) -> Decision {
     // devflow runs this command by itself and commits what it changed, so a first one is asked too.
     let raises =
         "the command `raise_version`, which devflow runs by itself, is set, changed or gone";
+    let runs = Decision::Ask(format!(
+        "{}: an entry of the list `run`, the programs that the agent runs without a question, is \
+         added, changed or taken away; only the developer decides that.",
+        change.path
+    ));
     let Some(old) = change.old else {
         return match config::read(change.path, change.new) {
             Ok(new) if new.raise_version.is_some() => ask(raises),
+            Ok(new) if !new.run.is_empty() => runs,
             _ => Decision::Allow,
         };
     };
@@ -208,6 +214,9 @@ fn config_file(change: &Change<'_>) -> Decision {
     };
     if before.raise_version != after.raise_version {
         return ask(raises);
+    }
+    if before.run != after.run {
+        return runs;
     }
     if before
         .setup
@@ -442,6 +451,42 @@ Documents: none
             ),
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn e27_t03_c3_every_change_of_the_list_run_is_asked_and_no_other_is() {
+        let without = "checks:\n  lint: lint it\n";
+        let with = format!("{without}run:\n  - git status\n  - ls\n");
+        let other = with.replace("ls", "pwd");
+        let fewer = format!("{without}run:\n  - git status\n");
+        let cases = [
+            (Some(without), with.as_str()),
+            (Some(&with), other.as_str()),
+            (Some(&with), fewer.as_str()),
+            (Some(&with), without),
+            (None, with.as_str()),
+            (Some("run:\n"), with.as_str()),
+        ];
+        for (old, new) in cases {
+            let decision = decide_edit(".devflow/config.yml", old, new);
+            assert!(
+                matches!(&decision, Decision::Ask(why) if why.contains("run")),
+                "{old:?}\n{new}\n{decision:?}"
+            );
+        }
+        let reworded = format!("# The list.\n{with}\ntemporary:\n  - tmp/\n");
+        for (old, new) in [
+            (Some(with.as_str()), reworded.as_str()),
+            (Some(without), "checks:\n  lint: lint it\nrun:\n"),
+            (None, without),
+            (None, "run:\n"),
+        ] {
+            assert_eq!(
+                decide_edit(".devflow/config.yml", old, new),
+                Decision::Allow,
+                "{old:?}\n{new}"
+            );
+        }
     }
 
     #[test]

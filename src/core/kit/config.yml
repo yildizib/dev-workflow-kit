@@ -37,6 +37,11 @@ generated:
 # project is local only, and every merge is made on this machine.
 trackers:
 
+# Programs that the agent runs without a question, one command in each line below the key, for
+# example `- ls`. An entry matches by its words as a prefix, and holds no `;`, `&`, `|`, `$`,
+# bracket, brace, `<`, `>` or `#`. Only the developer changes this list.
+run:
+
 values:
   # Percent of the lines, not lower than 80.
   coverage_threshold: 80

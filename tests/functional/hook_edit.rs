@@ -137,6 +137,52 @@ fn e07_t04_c2_a_change_of_a_check_or_of_what_was_approved_is_asked() {
 }
 
 #[test]
+fn e27_t03_c3_a_change_of_the_list_run_is_asked_through_the_hook_and_a_free_one_is_not() {
+    let dir = project("edit-run").unwrap();
+    let config = ".devflow/config.yml";
+    let old = "dependency_scan: none";
+    let (word, why) = edit(&dir, config, old, &format!("{old}\nrun:\n  - ls")).unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("`run`"), "{why}");
+    // The file is created with an entry: asked as well.
+    fs::remove_file(dir.path().join(config)).unwrap();
+    let (word, why) = write(&dir, config, "checks:\n  lint: true\nrun:\n  - ls\n").unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("`run`"), "{why}");
+    // Without an entry, a new file is free.
+    let (word, why) = write(&dir, config, "checks:\n  lint: true\nrun:\n").unwrap();
+    assert_eq!(word, "none", "{why}");
+}
+
+#[test]
+fn e27_t03_c3_a_write_that_leaves_the_list_as_it_is_is_not_asked() {
+    let dir = project("edit-run-same").unwrap();
+    let config = ".devflow/config.yml";
+    let old = "dependency_scan: none";
+    let with = format!("{old}\nrun:\n  - ls\n  - make test");
+    fs::write(
+        dir.path().join(config),
+        fs::read_to_string(dir.path().join(config))
+            .unwrap()
+            .replace(old, &with),
+    )
+    .unwrap();
+    dir.commit_all().unwrap();
+    let (word, why) = edit(&dir, config, "  - ls", "  - ls").unwrap();
+    assert_eq!(word, "none", "{why}");
+    let (word, why) = edit(
+        &dir,
+        config,
+        &with,
+        &format!("{with}\ntemporary:\n  - tmp/"),
+    )
+    .unwrap();
+    assert_eq!(word, "none", "{why}");
+    let (word, why) = edit(&dir, config, "  - make test", "  - make other").unwrap();
+    assert_eq!(word, "ask", "{why}");
+}
+
+#[test]
 fn e07_t04_c3_every_other_edit_is_left_alone() {
     let dir = project("edit-free").unwrap();
     for file in [

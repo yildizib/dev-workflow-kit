@@ -23,7 +23,7 @@ Out of scope: a stage of its own for the release
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 7)
 
 ## T03 list-run
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#417 | branch: feature/E27-T03-list-run | pr: | depends: none
 Goal: The developer can write down which programs the agent runs without a question, and only the developer changes that list.
 - [ ] E27-T03-C1: `run:` is read as a list of commands below the key; a project without it has an empty list and works as before.
 - [ ] E27-T03-C2: An entry with `;`, `&`, `|`, `$`, a backtick, a bracket, a brace, `<`, `>`, a comment sign, a line break, a variable in front, or no words is refused, with its line.

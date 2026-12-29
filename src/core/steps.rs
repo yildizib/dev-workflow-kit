@@ -366,6 +366,15 @@ fn classify(segment: &Segment, context: &Context<'_>) -> Step {
     }
 }
 
+/// The program of an entry of the list `run` when devflow decides that program by its own rules:
+/// `git`, `devflow` or the program of a host. The entry has no effect then.
+pub fn decided_by_devflow<'a>(entry: &'a str, hosts: &[&dyn HostProgram]) -> Option<&'a str> {
+    let program = program(entry.split_whitespace().next()?);
+    let own =
+        ["git", "devflow"].contains(&program) || hosts.iter().any(|host| host.program() == program);
+    own.then_some(program)
+}
+
 fn step(name: &str) -> Step {
     Step {
         name: name.to_owned(),
@@ -1295,5 +1304,35 @@ mod tests {
         assert!(matches!(decide(&shell, &context), Decision::Block(_)));
         let shell = Shell { command: "ls" };
         assert_eq!(decide(&shell, &context), Decision::Allow);
+    }
+
+    struct Tool;
+
+    impl HostProgram for Tool {
+        fn program(&self) -> &'static str {
+            "hosttool"
+        }
+
+        fn effect(&self, _group: &str, _action: Option<&str>) -> Effect {
+            Effect::Reads
+        }
+    }
+
+    #[test]
+    fn e27_t03_c4_an_entry_of_the_list_run_is_found_when_devflow_decides_its_program() {
+        let hosts: [&dyn HostProgram; 1] = [&Tool];
+        for (entry, program) in [
+            ("git status", "git"),
+            ("git", "git"),
+            ("/usr/bin/git log", "git"),
+            ("devflow status", "devflow"),
+            ("hosttool issue list", "hosttool"),
+        ] {
+            assert_eq!(decided_by_devflow(entry, &hosts), Some(program), "{entry}");
+        }
+        for entry in ["ls", "make test", "gitk", "", "  "] {
+            assert_eq!(decided_by_devflow(entry, &hosts), None, "{entry}");
+        }
+        assert_eq!(decided_by_devflow("hosttool x", &[]), None);
     }
 }
