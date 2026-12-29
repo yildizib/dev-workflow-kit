@@ -179,8 +179,8 @@ Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G01, G03, G13, G1
 ### E27 any-language
 status: in_progress | depends: E26
 Goal: A project in any language proves its criteria with every kind of test, and its everyday commands run without a question.
-Out of scope: rules for the tools of a language in the core
-Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G05, G06, G07, G09, G10. New settings: a report for each kind of test under `results:`, and the list `run:`.
+Out of scope: adapters for languages; rules for the tools of a language in the program
+Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G05, G06, G07, G09, G10. New settings: `when:`, which says in which stage a check runs first, and the list `run:`. The commands of the project write one line for each test, `passed`, `failed` or `skipped`, and the command for the coverage decides itself; the program knows no language, no test tool and no report format, Rust included.
 
 ### E28 gates
 status: planned | depends: E27
@@ -218,3 +218,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-23: 0.3.0, E22, E23: The developer approved the three-state connection of E22 (local, offline, connected, with one local merge path in the core), the rules of the host program in E22, and the wait for a run of the host in E23.
 - 2026-12-28: 0.4.0, E25, E26, E27, E28, E29: The developer approved release 0.4.0 with the epics E25 to E29, which fix the 33 findings of the field test of 0.3.0, instead of a hotfix 0.3.1
 - 2026-12-29: E29: Asked by the developer: E29 also replaces the rule that one agent works alone with a number of sub-agents that the developer allows
+- 2026-12-29: E27: Approved by the developer: the program knows no language, no test tool and no report format; results are plain lines, and when: sets the stage of a check
