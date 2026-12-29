@@ -1,13 +1,13 @@
 # E27 any-language: tasks
 
 ## T01 results-of-every-test
-status: in_progress | issue: github#415 | branch: feature/E27-T01-results-of-every-test | pr: | depends: none
+status: verified | issue: github#415 | branch: feature/E27-T01-results-of-every-test | pr: | depends: none
 Goal: A criterion is proven by the lines that the test command itself writes, for every kind of test.
-- [ ] E27-T01-C1: The output of `tests`, `functional`, `screen` and `end_to_end` is read for lines `passed <test>`, `failed <test>` and `skipped <test>`; every other line is left alone.
-- [ ] E27-T01-C2: A criterion is green when a test with its ID passed and none with its ID failed, in all checks that ran; `epic verify` turns an `[epic]` criterion green that only `functional` proves.
-- [ ] E27-T01-C3: A criterion without a line, or with only a skipped test, stays without a proof and the step is refused with the ID and the form of the line that is missing.
-- [ ] E27-T01-C4: A check command that ends with an error refuses the step, whatever its lines say, and the checks after it do not run.
-- [ ] E27-T01-C5: By default `task verify` and `fix verify` run no functional, screen or end-to-end check.
+- [x] E27-T01-C1: The output of `tests`, `functional`, `screen` and `end_to_end` is read for lines `passed <test>`, `failed <test>` and `skipped <test>`; every other line is left alone.
+- [x] E27-T01-C2: A criterion is green when a test with its ID passed and none with its ID failed, in all checks that ran; `epic verify` turns an `[epic]` criterion green that only `functional` proves.
+- [x] E27-T01-C3: A criterion without a line, or with only a skipped test, stays without a proof and the step is refused with the ID and the form of the line that is missing.
+- [x] E27-T01-C4: A check command that ends with an error refuses the step, whatever its lines say, and the checks after it do not run.
+- [x] E27-T01-C5: By default `task verify` and `fix verify` run no functional, screen or end-to-end check.
 Out of scope: removing the readers of today (T05)
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 8)
 
