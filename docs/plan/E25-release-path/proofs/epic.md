@@ -2,7 +2,7 @@
 
 Written by `devflow epic verify` on 2026-12-29. It is never edited by hand.
 
-Fingerprint: d91db13c7b94413b732ea598c41d0404d5784eff
+Fingerprint: 870663f9a34438df01413088d623cc5d32b353a9
 
 ## Criteria
 
@@ -40,6 +40,8 @@ Fingerprint: d91db13c7b94413b732ea598c41d0404d5784eff
 | E25-T08-C1 [manual] | In the container a release, a release fix and a hotfix with an open epic beside it go from start to end without a git command by hand; the log is shown to the developer. |  | yes |
 | E25-T08-C2 [manual] | G15, G17, G18, G19, G20, G21, G23, G24, G30 and G31 are tried again there, and the result of each is written into the field test note. |  | yes |
 | E25-T09-C1 | When an earlier run of the host for the tag still builds, `release ship` with `here` uploads nothing and names the run and the two ways on: wait until it ends, or cancel it on the host. | release::e25_t09_c1_packages_from_here_wait_until_the_run_on_the_host_has_ended | green |
+| E25-T10-C1 | In a test project without a name for commits, git refuses a commit on macOS as it does on Linux, so a test that lacks the name fails on both. | repository::e25_t10_c1_a_test_project_without_a_name_for_commits_cannot_commit | green |
+| E25-T10-C2 | When a killed run left a half-written file of devflow behind, the next `epic verify` runs to its end and writes the proof. | epic_verify::e25_t10_c2_what_a_killed_run_left_half_written_does_not_stop_the_next_one | green |
 
 ## Checks
 
@@ -66,7 +68,7 @@ verified
 
 How to start it, on a clean copy of the epic:
 
-1. `git switch epic/E25-release-path`; the code has the fingerprint d91db13c7b94413b732ea598c41d0404d5784eff.
+1. `git switch epic/E25-release-path`; the code has the fingerprint 870663f9a34438df01413088d623cc5d32b353a9.
 2. Build it: `cargo build --release`
 3. Run the whole suite: `cargo test`
 
@@ -88,6 +90,6 @@ What came out:
 - end_to_end: passed
 - coverage: passed
 - dependency_scan: not applicable: there are no dependencies, and a test keeps it so
-- coverage of the changed code: the tests reach 5605 of 6483 lines of the changed code, and the threshold is 80%
+- coverage of the changed code: the tests reach 5690 of 6571 lines of the changed code, and the threshold is 80%
 
 The review of the epic is complete for this code.
