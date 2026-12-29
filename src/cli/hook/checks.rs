@@ -12,7 +12,7 @@ use crate::adapters::shell;
 use crate::cli::{plan, show};
 use crate::core::checks::{self, Setting};
 use crate::core::kit::CONFIG;
-use crate::formats::config::{self, Check, Config};
+use crate::formats::config::{self, Config, Stage};
 
 /// How much text the names of the files may be. The system limits the arguments of a command.
 const LONGEST_LIST: usize = 100_000;
@@ -37,7 +37,7 @@ pub fn of_a_commit(
     }
     let is_here = repository.is_as_staged()?;
     let kind = Kind {
-        checks: checks::of_a_commit,
+        stage: Stage::Commit,
         then: "stage it with `git add` and commit again",
     };
     run(repository, &content, is_here, &kind, staged, out)
@@ -75,7 +75,7 @@ pub fn of_a_push(
     // In this order: files with a conflict have no staged content, and are not as staged.
     let is_here = repository.is_as_staged()? && repository.staged_content()? == content;
     let kind = Kind {
-        checks: checks::of_a_task,
+        stage: Stage::Task,
         then: "commit it and push again",
     };
     run(repository, &content, is_here, &kind, &[], out)
@@ -99,7 +99,7 @@ pub fn of_documents(
 
 /// What the two hooks do differently.
 struct Kind {
-    checks: fn(Check) -> bool,
+    stage: Stage,
     /// What the developer does after the correction.
     then: &'static str,
 }
@@ -185,16 +185,19 @@ impl Run<'_> {
     fn checks(&mut self) -> Result<Vec<String>, HookError> {
         let config = self.config;
         let files = std::mem::take(&mut self.files);
-        let (mut failed, mut without) = (Vec::new(), Vec::new());
+        let (mut failed, mut without) = (None, Vec::new());
         for (check, setting) in checks::settings(config) {
-            if !(self.kind.checks)(check) {
+            if !checks::runs_in(config, self.kind.stage, check) {
                 continue;
             }
             let name = check.name();
             match setting {
                 Setting::Command(command) => {
-                    if !self.command(name, command, &files)? {
-                        failed.push(name);
+                    let line = checks::command(config, check, command);
+                    if !self.command(name, &line, &files)? {
+                        // The step is refused already; the checks after it would only take time.
+                        failed = Some(name);
+                        break;
                     }
                 }
                 Setting::NotApplicable(_) => {}
@@ -203,12 +206,8 @@ impl Run<'_> {
         }
         self.files = files;
         let mut reasons = Vec::new();
-        if !failed.is_empty() {
-            reasons.push(format!(
-                "failed: {}. Correct it, {}.",
-                failed.join(", "),
-                self.kind.then
-            ));
+        if let Some(failed) = failed {
+            reasons.push(format!("failed: {failed}. Correct it, {}.", self.kind.then));
         }
         if !without.is_empty() {
             reasons.push(format!(

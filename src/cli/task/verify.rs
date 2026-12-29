@@ -1,12 +1,15 @@
 //! `devflow task verify`: runs the checks of a task and writes its proof.
 
+use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::Path;
 
 use super::{Own, seal};
+use crate::adapters::agents;
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
-use crate::adapters::shell::{self, Finished};
+use crate::adapters::shell;
 use crate::cli::documents::{DocumentError, today};
 use crate::cli::epic::check_open;
 use crate::cli::{Exit, show};
@@ -14,12 +17,13 @@ use crate::core::checks::{self, Setting};
 use crate::core::criteria::{self, Result as Evidence};
 use crate::core::cycle;
 use crate::core::kit::CONFIG;
-use crate::formats::config::{Check, Config};
+use crate::core::{coverage, epic};
+use crate::formats::config::{Check, Config, Stage};
 use crate::formats::proof::{self, Proof, Row};
 use crate::formats::review;
 use crate::formats::tasks::{self, Criterion, ProofKind};
 use crate::formats::terms::Status;
-use crate::formats::test_results::{self, TestResult};
+use crate::formats::test_results::{TestResult, lines};
 
 /// How the checks ended.
 #[derive(Default)]
@@ -29,6 +33,30 @@ pub struct Outcome {
     /// What is not as it should be, one text for each.
     pub problems: Vec<String>,
     pub tests: Vec<TestResult>,
+    /// A check failed, so the ones after it did not run.
+    pub is_stopped: bool,
+}
+
+impl Outcome {
+    /// Shows the result of a criterion, and what is wrong with it.
+    pub fn tell(&mut self, row: &Row, id: &str, out: &mut dyn Write) -> std::io::Result<()> {
+        writeln!(out, "  {}  {}", row.criterion, row.result)?;
+        let is_empty = row.result == "empty";
+        if row.result == "red" {
+            for test in &row.tests {
+                writeln!(out, "    failed: {test}")?;
+            }
+        } else if !is_empty || self.is_stopped {
+            // After a check that failed, a test that did not run says nothing about the criterion.
+            return Ok(());
+        }
+        if is_empty {
+            writeln!(out, "    {}", criteria::missing(id, &self.tests))?;
+        }
+        self.problems
+            .push(format!("{} is {}", row.criterion, row.result));
+        Ok(())
+    }
 }
 
 pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, DocumentError> {
@@ -68,21 +96,17 @@ pub fn verify(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     let code = repository.fingerprint(&commit)?;
 
     let needs_tests = own.task.criteria.iter().any(|c| c.proof == ProofKind::Task);
-    let mut outcome = run(root, &config, needs_tests, out)?;
+    // What the task changed; without its epic branch here, everything counts as changed.
+    let base = repository.commit_of(&epic::branch(&own.epic))?;
+    let files = changed_code(&repository, base.as_deref(), &commit)?;
+    let mut outcome = run_checks(root, &config, needs_tests, Stage::Task, &files, out)?;
 
     writeln!(out)?;
     let mut rows = Vec::new();
     for criterion in &own.task.criteria {
         let row = row(&own, criterion, &outcome.tests);
-        writeln!(out, "  {}  {}", row.criterion, row.result)?;
-        for test in row.tests.iter().filter(|_| row.result == "red") {
-            writeln!(out, "    failed: {test}")?;
-        }
-        if row.result == "red" || row.result == "empty" {
-            outcome
-                .problems
-                .push(format!("{} is {}", row.criterion, row.result));
-        }
+        let id = criteria::id(own.epic.id, own.task.id, criterion.number);
+        outcome.tell(&row, &id, out)?;
         rows.push(row);
     }
 
@@ -161,16 +185,6 @@ fn names(repository: &Repository) -> Result<String, DocumentError> {
     Ok(files.join(", "))
 }
 
-/// Runs every check of a task, also after one that failed.
-fn run(
-    root: &Path,
-    config: &Config,
-    needs_tests: bool,
-    out: &mut dyn Write,
-) -> Result<Outcome, DocumentError> {
-    run_checks(root, config, needs_tests, checks::of_a_task, out)
-}
-
 /// Runs the command of `setup:` in a copy, so that the copy has what its own code asks for. Gives
 /// `false` when it failed; a project without the command has nothing to bring.
 pub fn set_up(root: &Path, config: &Config, out: &mut dyn Write) -> Result<bool, DocumentError> {
@@ -185,81 +199,95 @@ pub fn set_up(root: &Path, config: &Config, out: &mut dyn Write) -> Result<bool,
     Ok(show::result(out, command, &finished)?)
 }
 
-/// Runs `setup:` and then the checks that `belongs` names. After a setup that failed no check
-/// would say anything about the code, so none runs and the setup is the one problem.
-pub fn run_prepared(
-    root: &Path,
-    config: &Config,
-    belongs: fn(Check) -> bool,
-    out: &mut dyn Write,
-) -> Result<Outcome, DocumentError> {
-    let is_set_up = set_up(root, config, out)?;
-    let mut outcome = match is_set_up {
-        true => run_checks(root, config, false, belongs, out)?,
-        false => Outcome::default(),
-    };
+/// The first row of the checks of a proof, when there is a `setup:`.
+pub fn add_setup_row(outcome: &mut Outcome, config: &Config, result: &str) {
     if config.setup.is_some() {
-        let result = if is_set_up { "passed" } else { "failed" };
         outcome
             .checks
             .insert(0, ("setup".to_owned(), result.to_owned()));
     }
+}
+
+/// Runs `setup:` and then the checks that run in `stage`. After a setup that failed no check
+/// would say anything about the code, so none runs and the setup is the one problem.
+pub fn run_prepared(
+    root: &Path,
+    config: &Config,
+    stage: Stage,
+    changed: &[String],
+    out: &mut dyn Write,
+) -> Result<Outcome, DocumentError> {
+    let is_set_up = set_up(root, config, out)?;
+    let mut outcome = match is_set_up {
+        true => run_checks(root, config, false, stage, changed, out)?,
+        false => Outcome::default(),
+    };
+    let result = if is_set_up { "passed" } else { "failed" };
+    add_setup_row(&mut outcome, config, result);
     if !is_set_up {
         outcome.problems.push("setup failed".to_owned());
     }
     Ok(outcome)
 }
 
-/// Runs the checks that `belongs` names, also after one that failed.
+/// The files of code of the commit `to` that differ from `from`, for the command of `coverage`;
+/// every one when there is nothing to compare with. A file that is gone has nothing to measure.
+pub fn changed_code(
+    repository: &Repository,
+    from: Option<&str>,
+    to: &str,
+) -> Result<Vec<String>, DocumentError> {
+    let guides = agents::guide_files();
+    let mut files = repository.files_in(to)?;
+    if let Some(from) = from {
+        let changed: BTreeSet<_> = repository.changed(from, to)?.into_iter().collect();
+        files.retain(|file| changed.contains(Path::new(file)));
+    }
+    files.retain(|file| checks::is_code(Path::new(file), &guides));
+    Ok(files)
+}
+
+/// Runs the checks that run in `stage`. After one that failed no other command runs. `changed`
+/// are the files that the work changed, for the command of `coverage`; none when nothing is known.
 pub fn run_checks(
     root: &Path,
     config: &Config,
     needs_tests: bool,
-    belongs: fn(Check) -> bool,
+    stage: Stage,
+    changed: &[String],
     out: &mut dyn Write,
 ) -> Result<Outcome, DocumentError> {
     let mut outcome = Outcome::default();
     for (check, setting) in checks::settings(config) {
-        if !belongs(check) {
+        if !checks::runs_in(config, stage, check) {
             continue;
         }
         let name = check.name();
         show::start(out, name)?;
         let result = match setting {
+            Setting::Command(_) if outcome.is_stopped => {
+                writeln!(out, "not run")?;
+                "not run".to_owned()
+            }
             Setting::Command(command) => {
-                let report = config
-                    .results
-                    .tests
-                    .as_deref()
-                    .filter(|_| check == Check::Tests);
-                let before = match report {
-                    Some(file) => project_files::written(root, file)?,
-                    None => None,
+                let line = checks::command(config, check, command);
+                let files: Vec<OsString> = match check {
+                    Check::Coverage => changed
+                        .iter()
+                        .map(|file| coverage::argument(file).into())
+                        .collect(),
+                    _ => Vec::new(),
                 };
-                let finished = shell::run(root, command, &[]).map_err(|error| {
+                let finished = shell::run(root, &line, &files).map_err(|error| {
                     let command = command.to_owned();
                     DocumentError::NotRun { command, error }
                 })?;
-                let mut passed = show::result(out, command, &finished)?;
-                if check == Check::Tests && needs_tests {
-                    let read = match report {
-                        Some(file) if project_files::written(root, file)? == before => {
-                            Err(format!("the command wrote no new report to {file}"))
-                        }
-                        Some(file) => {
-                            let text = project_files::text(root, file)?.unwrap_or_default();
-                            results(file, &text)
-                        }
-                        None => output(&finished),
-                    };
-                    match read {
-                        Ok(tests) => outcome.tests = tests,
-                        Err(reason) => {
-                            writeln!(out, "    {reason}")?;
-                            passed = false;
-                        }
-                    }
+                let passed = show::result(out, command, &finished)?;
+                if needs_tests && checks::proves(check) {
+                    let said = String::from_utf8_lossy(&finished.output);
+                    outcome.tests.extend(lines::read(&said));
                 }
+                outcome.is_stopped = !passed;
                 if passed { "passed" } else { "failed" }.to_owned()
             }
             Setting::NotApplicable(reason) => {
@@ -277,15 +305,6 @@ pub fn run_checks(
         outcome.checks.push((name.to_owned(), result));
     }
     Ok(outcome)
-}
-
-fn output(finished: &Finished) -> Result<Vec<TestResult>, String> {
-    results("the output", &String::from_utf8_lossy(&finished.output))
-}
-
-fn results(place: &str, text: &str) -> Result<Vec<TestResult>, String> {
-    let read = test_results::read(text);
-    read.map_err(|(line, message)| format!("{place}, line {line}: {message}"))
 }
 
 fn row(own: &Own, criterion: &Criterion, tests: &[TestResult]) -> Row {

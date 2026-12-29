@@ -47,7 +47,7 @@ Shows the branch, the code fingerprint, the releases with their epics, the tasks
 
 ### `devflow setup check`
 
-Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. When `trackers:` names a host, it also says whether the release workflow of the host is there; `devflow migrate kit` writes a missing one, also when the rest of the kit is current. That line never changes the exit. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
+Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. When `trackers:` names a host, it also says whether the release workflow of the host is there; `devflow migrate kit` writes a missing one, also when the rest of the kit is current. That line never changes the exit. It also names each entry of the list `run:` whose program devflow decides by its own rules, because that entry has no effect; this does not change the exit either. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
 
 ### `devflow setup <agent> [--remove]`
 
@@ -112,9 +112,9 @@ The required review of the whole epic, after the last task. Works on the checked
 
 ### `devflow epic verify`
 
-The medium QA. Runs every configured check, the slow ones too, on a frozen [copy](#the-copies) of the committed content (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
+The medium QA. Runs every configured check, the slow ones too, on a frozen [copy](#the-copies) of the committed content (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green, also when only the functional, screen or end-to-end tests prove it. After the first command that fails no other check runs. The setup has its line in the log and its row in the proof as every check has: `passed`, `failed` (then no check runs), or `not run: the copy is as it was` when the copy is set up already. The command of `coverage` gets the threshold and the files the epic changed against `develop` (see [coverage](#the-coverage-command)); its exit code alone decides.
 
-Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
+Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch, set it up with `setup:` when there is one, and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
 **It runs in the background.** The command looks at the epic, starts a copy of devflow apart from the terminal and returns at once; closing the terminal does not end the run. What the run writes is in `.git/devflow/epic-verify.log`. `devflow status` says that the checks go on, and when they are done it says whether the epic is verified. The result names the code the run was for; `status` compares it with the code of now, and a result for older code is said to be that and never called a proof to commit. A second `epic verify` while one runs is refused. A run that was killed, or lost with the computer, writes no proof: `devflow status` says it stopped half way, and the next `epic verify` starts anew. The proof file is written only when the run reaches its end.
 
@@ -153,7 +153,7 @@ A task has the branch `feature/E03-T02-<name>`, made from the epic branch. The n
 
 ### `devflow task verify`
 
-Runs `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture` for a committed task and writes `proofs/T02.md`: per criterion the tests that carry its ID and their result, and the fingerprint. `[epic]` and `[manual]` criteria stay open. Only when everything is green are the criteria ticked and the task `verified`.
+Runs `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture` (and the checks that `when:` moves to `task` or `commit`) for a committed task and writes `proofs/T02.md`: per criterion the tests that carry its ID and their result, and the fingerprint. `[epic]` and `[manual]` criteria stay open. After the first command that fails no other check runs. Only when everything is green are the criteria ticked and the task `verified`.
 
 ### `devflow task review [clean | finding open|fixed|debt <what>]`
 
@@ -197,7 +197,7 @@ The full QA on the release branch (the branch must be checked out, and everythin
 - Runs `setup` first, every time. When it fails, no check runs and the QA is red (`setup failed`).
 - Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
 - Writes the proof into the git folder (`.git/devflow/release/<version>.md`), because the release branch takes no commit of its own. It holds the fingerprint of the code, each check with its result, the scan, and `Result: verified` or `Result: not verified: <what>`.
-- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (`devflow fix start <topic> --release <version>`), and the QA runs again after that pull request is merged.
+- A failed check names itself in the output and in the proof, and the checks after it do not run. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (`devflow fix start <topic> --release <version>`), and the QA runs again after that pull request is merged.
 
 ### `devflow release package <version>`
 Builds the compiled files of a release from its tag `v<version>`, which `devflow release ship` sets.
@@ -289,7 +289,7 @@ Opens a release fix, for the failures of the full QA. Reads the proof that `devf
 
 Checks a fix epic on its branch, in the foreground. For a hotfix it first compares the version that the project reports (`version:`) with the next patch number after the last tag, and stops on a difference; `fix start` does not check it, because the fix epic gets its number when it is approved, with `raise_version:`, or the developer raises it by hand. Runs the checks of a task (not the medium QA of an epic) on a frozen copy, runs the tests of every criterion of every task (a fix epic has no task branches, so no task is ever finished), and writes the proof of the epic with the fingerprint of the code, as `devflow epic verify` does.
 
-- A red check, a red test and a criterion without a test are named.
+- The first check that fails, a red test and a criterion without a test are named; after a check that fails no other one runs.
 - Then `devflow epic review` works on the fix branch for the same code. There is no acceptance step: the developer decides at the ship step.
 - `devflow epic verify` refuses a fix epic, and `devflow fix verify` an ordinary one.
 
@@ -347,9 +347,9 @@ Rights are what the developer lets the agent do without asking. A right belongs 
 
 `devflow hook <event>` is called by Claude Code, not by you. Every answer is in the format of Claude Code and never fails a session.
 
-- **`pre-tool-use`** decides every tool. A step that needs a proof (push, pull request, `task finish`) is **stopped** without it, naming the missing check. What is always blocked is **denied**; what is always the developer's is **asked**; a granted right lets a step **pass**; a missing right makes the agent **ask**. Commands that cannot be taken apart (`$(...)`, backticks, `$VAR`, here documents, pipes into a shell, unknown programs), unknown tools and unreadable events are asked, never allowed. Starting another agent is denied. It also writes the model name to `.git/devflow/agent/<session id>` for the commit tag.
+- **`pre-tool-use`** decides every tool. A step that needs a proof (push, pull request, `task finish`) is **stopped** without it, naming the missing check. What is always blocked is **denied**; what is always the developer's is **asked**; a granted right lets a step **pass**; a missing right makes the agent **ask**. Commands that cannot be taken apart (`$(...)`, backticks, `$VAR`, here documents, pipes into a shell, unknown programs), unknown tools and unreadable events are asked, never allowed. The one question that the configuration lifts is the one for an unknown program: a command that is, word for word, the whole command of a check, or whose words begin with the words of an entry of `run:`, is allowed. Words are whole words: `acme testing` and `acme test:e2e` do not match the entry `acme test`. A chained command is judged part by part, and a chained check command is lifted only as the whole line. A part is never matched when a variable stands in front of it (`X=y acme test`) or is set in another part of the line (`X=y; acme test`), when a wrapper does (`env`, `sudo`, `time`, `nohup`, `sh -c`), when it runs in the background (`&`), when a word has `*`, `?`, `[` or a leading `~`, or when the first word has a folder (`./acme test`); an entry with a quote, a backslash or one of those signs never matches; an entry that is a shell or a wrapper alone (`sh`, `env`) lifts no more than a script file (`sh scripts/a.sh`). Every refusal, every step of the developer, every step that needs a right or a proof, the rules for `git`, `devflow` and the hosts, and the programs that change files (`rm`, `sed -i`, `mv`) stay as they are, also with an entry such as `git`. With a configuration that cannot be read nothing is lifted. Codex and OpenCode cannot ask, so a lifted command runs there and the rest is refused. Starting another agent is denied. It also writes the model name to `.git/devflow/agent/<session id>` for the commit tag.
 - **Blocked ways round:** switching git hooks off (`git -c core.hooksPath=…`, `git config core.hooksPath`, `GIT_CONFIG_*`), another writing `git config` (asked), entering a permanent branch and committing or pushing in one command line, `git push` of `HEAD` on a permanent branch, and redirections (`>`, `>>`) into files that a command writes (denied) or whose content decides (asked).
-- **File edits** (`Edit`, `Write`, `MultiEdit`) are judged by file and content. *Denied*: proofs, the status, issue, branch and pull request of a task, locked criteria, `.devflow/` except the configuration, `CLAUDE.md`, the devflow part of `AGENTS.md` and `.gitignore`, git hooks, `.git/devflow/`, `.claude/settings.json`. *Asked*: changing or removing a command of `.devflow/config.yml`, marking a check not applicable, changing a value, the approved coding standards, the project part of `AGENTS.md`. Everything else is left alone.
+- **File edits** (`Edit`, `Write`, `MultiEdit`) are judged by file and content. *Denied*: proofs, the status, issue, branch and pull request of a task, locked criteria, `.devflow/` except the configuration, `CLAUDE.md`, the devflow part of `AGENTS.md` and `.gitignore`, git hooks, `.git/devflow/`, `.claude/settings.json`. *Asked*: changing or removing a command of `.devflow/config.yml`, changing the list `run`, marking a check not applicable, changing a value, the approved coding standards, the project part of `AGENTS.md`. Everything else is left alone.
 - **`session-start`** runs `session start` and hands its text to the agent; **`session-end`** runs `session stop` when the agent did not; **`post-tool-use`** names the next step after a pull request, `task finish` or `sync push`; **`stop`** tells the agent once when the task of the branch has work but no valid proof.
 
 ## Git hooks and secrets
@@ -360,7 +360,7 @@ Called by git.
 
 - **Branches:** every commit and merge on `main`, `develop` and `gh-pages` is stopped; on an epic branch only `docs/plan/` and a merge of `develop` pass; a staged file that `.gitignore` names is stopped everywhere.
 - **Messages:** on a task branch `E03-T02: …`, on an epic or fix branch `E03: …`; `docs/`, `pages/`, `kit/`, `release/` branches and merges need no ID. A commit of the AI agent names its model on its own line, such as `AI-Anthropic-claude-opus-5-5`.
-- **Checks:** `format`, `lint`, `unused_imports`, `compile` on the staged files (given as `"$@"`; in a [copy](#the-copies) when other changes exist). A commit of documents only runs none.
+- **Checks:** `format`, `lint`, `unused_imports`, `compile` (and the checks that `when:` moves to `commit`; one that it moves later does not run) on the staged files (given as `"$@"`; in a [copy](#the-copies) when other changes exist). A commit of documents only runs none.
 - **Push:**
 
   | Branch | What a push needs |
@@ -389,17 +389,20 @@ Called by git.
 setup: npm ci                 # optional, brings what the project needs into a copy
 checks:
   lint: npx eslint .
-  tests: npm test
+  tests: npm test              # writes a line for each test
+  coverage: sh scripts/coverage.sh {threshold} {changed_files}
 not_applicable:
   screen: a command-line tool has no screens
-results:
-  tests: reports/junit.xml    # a JUnit report; without it the output of `cargo test` is read
-  coverage: coverage/lcov.info
 temporary:
   - tmp/                      # what `task clean` may delete
 trackers: github
 version: sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1   # prints the version of the project
 raise_version: sh scripts/raise-version.sh {version}   # raises it; release start runs it
+run:                          # programs that the agent runs without a question
+  - ls
+  - make test
+when:
+  lint: epic                  # the first stage of a check: commit, task or epic
 values:
   coverage_threshold: 80
   task_review: required
@@ -413,6 +416,10 @@ The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, 
 
 `raise_version` is one command that raises the version of the project, with `{version}` in the place of the number, for example `raise_version: npm version {version} --no-git-tag-version` or `raise_version: sh scripts/raise-version.sh {version}`. devflow runs it in the working copy and commits what it changed, so the command only changes files and makes no commit or tag itself: `release start` runs it on the release branch with the number of the release, and `epic start --approved` runs it on the branch of a hotfix with the next patch number. Without `{version}` it is refused. devflow brings no such command: the project knows where its version is. Because devflow runs it by itself, every change of this line by an agent is asked to the developer; a change of a script that it calls is not. Without the key the developer raises the version by hand, before the release or on the hotfix branch.
 
+`run` is a list of commands below the key, one in each line. Each entry is a program and its words, and it matches a command of the agent as a prefix by words: `make test` matches `make test` and `make test -j4`, not `make testing`, and `ls` matches every `ls`. An entry with `;`, `&`, `|`, `$`, a backtick, a bracket, a brace, `<`, `>`, a comment sign, a line break, a variable in front or no words is refused with its line, and never cut down to a good one. The list is read from the working copy of the project. Only the developer changes it: every write of `.devflow/config.yml` that adds, changes or takes away an entry, or that creates the file with one, is asked to the developer, and a write that leaves the list as it is is not. `devflow init` writes the key empty, with a comment. A project without the key has an empty list. An entry lets the agent run the command without a question. The programs that devflow decides by its own rules (`git`, `devflow` and the program of a host) stay with those rules, so an entry for one of them has no effect, and `devflow setup check` names it. A configuration that cannot be read lifts nothing: the question for an unknown program then adds the file, line and reason of the error, and the question for a write of `.devflow/config.yml` that cannot be read names the line and the reason, and says whether the old text, the new text or both cannot be read. A tool that cannot ask (Codex, OpenCode) still blocks.
+
+`when` names the first stage in which a check runs: `commit`, `task` or `epic`. The check runs in every later stage too: one moved to `commit` runs at every commit, at `task verify`, at the push and at `epic verify`; one moved to `epic` runs at none of the stages before it. A check that `when` does not name keeps its place: `format`, `lint`, `unused_imports` and `compile` start at the commit, `build`, `tests` and `architecture` at the task, the others at the epic. `epic verify`, `release verify` and `fix ship` (through the full QA) run every configured check, whatever `when` says. `tests` proves the criteria of a task, so a stage later than `task` is refused. A functional, screen or end-to-end check that `when` moves to `task` runs in `task verify` and `fix verify`, and the lines it writes prove the criteria of the task. An unknown check or stage is refused with its line. Every change of `when` by an agent is asked to the developer, also in a new file; a write that leaves it as it is is not asked for it. The commit of documents only runs no check, whatever `when` says.
+
 ### The copies
 
 Checks and packages run in copies of the project, so nothing that is only in the working copy takes part. They lie outside the project, in `~/.devflow/copies/<project>-<number>/`, one for each use (`staged`, `epic`, `release`, ...); `DEVFLOW_HOME` moves them with the installed program. A tool that looks for installed packages in the folders above does not reach those of the working copy: what a check needs is brought by `setup`.
@@ -423,6 +430,24 @@ Checks and packages run in copies of the project, so nothing that is only in the
 
 ## Criteria and proofs
 
-A test proves a criterion when its name carries the ID, such as `e03_t02_c1_refuses_an_invalid_card` or `E03-T02-C1: refuses an invalid card`. The criterion is green when all these tests passed, red when one failed, empty when none ran; a skipped test counts as not run. A report that breaks off, or that the command did not write anew, is refused.
+A test proves a criterion when its name carries the ID, such as `e03_t02_c1_refuses_an_invalid_card` or `E03-T02-C1: refuses an invalid card`. The commands of `tests`, `functional`, `screen` and `end_to_end` say what each test did, with one line for each test at the start of a line of their output; every other line is left alone:
+
+```
+passed e03_t02_c1_refuses_an_invalid_card
+failed E03-T02-C2: shows the card
+skipped e03_t02_c3_prints_the_card
+```
+
+A criterion is green when a test with its ID passed and none failed, in all checks that ran; red when one failed; empty when none ran. A skipped test counts as not run. An empty criterion is refused with its ID and the line that is missing.
+
+A command that ends with an error refuses the step, whatever its lines say, and the checks after it are shown as `not run`.
+
+devflow reads no other format: no output of a test tool and no report. A command that prints another format is wrapped by a script that writes the lines. A configuration that still has `results:` is refused with its line.
+
+### The coverage command
+
+The command of `coverage` gets two places. `{threshold}` is the number of `values: coverage_threshold` (80 by default). `{changed_files}` is the list of changed code files, each one a single word whatever its name holds: a space, a quote, `$` or a line break. A name that starts with `-` is led by `./`, so that it is no option. The place stands alone, without quotes around it; anything else is refused with its line. The command decides alone: its exit code is the verdict, and devflow reads no coverage number.
+
+The files are those that are staged (a commit), that the task changed against its epic (`task verify`), that the work changed against `develop` (`epic verify`, `fix verify`), and that changed since the last release (`release verify`; all files when there was no release). A deleted file is not named. `setup check` and the checks of a merge know no files, so the place is empty there; it is empty too when no code changed. The command must pass then. This repository proves it with `scripts/coverage.sh`.
 
 Proofs are written only by devflow, are valid for the exact code they ran on, and are sealed in `.git/devflow/proofs`; a hand-edited proof is not trusted.

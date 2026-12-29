@@ -7,7 +7,7 @@ use crate::release::set_up;
 use crate::repository::{TempDir, install_a_package};
 use crate::task_finish::{finish, verify};
 use crate::task_start::{TASKS, run};
-use crate::task_verify::{CONFIG, change, read, started_with, tests};
+use crate::task_verify::{CONFIG, change, read, says, started_with, tests};
 
 const PROOF: &str = "docs/plan/E02-payment/proofs/epic.md";
 const GREEN: [(&str, &str); 2] = [
@@ -140,29 +140,103 @@ fn e08_t02_c2_an_epic_criterion_must_turn_green() {
     assert!(read(&dir, PROOF).unwrap().contains("| E02-T01-C2 [epic] |"));
 }
 
+/// A coverage command that writes the words it got, each ended by a zero byte, outside the copy.
+fn coverage_that_keeps_its_words(dir: &TempDir, ends: &str) -> io::Result<()> {
+    let config = CONFIG.replace(
+        "coverage: sh check.sh coverage",
+        "coverage: sh cov.sh {threshold} {changed_files}",
+    );
+    change(dir, ".devflow/config.yml", &config)?;
+    let words = dir.path().join(".git/cov.words");
+    let script = format!("printf '%s\\0' \"$@\" > '{}'\n{ends}\n", words.display());
+    change(dir, "cov.sh", &script)
+}
+
+fn words_of_coverage(dir: &TempDir) -> io::Result<Vec<String>> {
+    let words = fs::read_to_string(dir.path().join(".git/cov.words"))?;
+    Ok(words
+        .split_terminator('\0')
+        .map(ToOwned::to_owned)
+        .collect())
+}
+
 #[test]
-fn e08_t02_c2_the_coverage_of_the_changed_code_must_reach_the_threshold() {
-    let dir = finished("epic-verify-coverage").unwrap();
-    let config = CONFIG.replace("coverage: sh check.sh coverage", "coverage: sh cov.sh");
-    let config = format!("{config}results:\n  coverage: lcov.info\n");
+fn e27_t05_c4_the_coverage_command_gets_the_threshold_and_the_changed_files() {
+    let dir = finished("epic-verify-coverage-words").unwrap();
+    coverage_that_keeps_its_words(&dir, "exit 0").unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let words = words_of_coverage(&dir).unwrap();
+    assert_eq!(words[0], "80");
+    for file in ["cov.sh", "check.sh", ".devflow/config.yml"] {
+        assert!(words.contains(&file.to_owned()), "{file}: {words:?}");
+    }
+    // The documents of the epic are no code that the tests reach.
+    assert!(
+        words.iter().all(|word| !word.starts_with("docs/")),
+        "{words:?}"
+    );
+
+    // The threshold is the one of the configuration.
+    let config = read(&dir, ".devflow/config.yml").unwrap() + "values:\n  coverage_threshold: 91\n";
     change(&dir, ".devflow/config.yml", &config).unwrap();
-    let report = |reached: u32| {
-        format!(
-            "printf 'SF:%s/check.sh\\nLF:10\\nLH:{reached}\\nend_of_record\\n' \"$PWD\" > lcov.info\n"
-        )
-    };
-    change(&dir, "cov.sh", &report(5)).unwrap();
+    epic_verify(&dir).unwrap();
+    assert_eq!(words_of_coverage(&dir).unwrap()[0], "91");
+}
+
+#[test]
+fn e27_t05_c4_each_changed_file_is_one_word_whatever_its_name() {
+    let dir = finished("epic-verify-coverage-names").unwrap();
+    let names = [
+        "with space.txt",
+        "it's.txt",
+        "quote\".txt",
+        "$HOME `id` $(id).txt",
+        "semi;colon&pipe|.txt",
+        "new\nline.txt",
+        "-dash.txt",
+        "--version",
+        "star*.txt",
+        "~tilde.txt",
+        "back\\slash.txt",
+    ];
+    for name in names {
+        fs::write(dir.path().join(name), "x").unwrap();
+    }
+    coverage_that_keeps_its_words(&dir, "exit 0").unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let words = words_of_coverage(&dir).unwrap();
+    for name in names {
+        // A name with a dash is led by `./`, so that it is no option.
+        let word = if name.starts_with('-') {
+            format!("./{name}")
+        } else {
+            name.to_owned()
+        };
+        assert_eq!(
+            words.iter().filter(|w| **w == word).count(),
+            1,
+            "{name:?}: {words:?}"
+        );
+    }
+    assert!(!dir.path().join("id").exists());
+}
+
+#[test]
+fn e27_t05_c4_the_exit_code_of_the_coverage_command_alone_decides() {
+    let dir = finished("epic-verify-coverage-exit").unwrap();
+    coverage_that_keeps_its_words(&dir, "echo 'coverage 99%'; exit 1").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(1), "{text}");
-    assert!(
-        text.contains("the tests reach 50.0% of the code the epic changed"),
-        "{text}"
-    );
-    change(&dir, "cov.sh", &report(9)).unwrap();
+    assert!(text.contains("not verified: coverage failed"), "{text}");
+    assert!(read(&dir, PROOF).unwrap().contains("| coverage | failed |"));
+    coverage_that_keeps_its_words(&dir, "echo 'coverage 1%'; exit 0").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(0), "{text}");
     let proof = read(&dir, PROOF).unwrap();
-    assert!(proof.contains("the tests reach 9 of 10 lines"), "{proof}");
+    assert!(proof.contains("| coverage | passed |"), "{proof}");
+    assert!(proof.contains("a threshold of 80% and "), "{proof}");
 }
 
 #[test]
@@ -462,5 +536,133 @@ fn e25_t04_c2_epic_verify_finds_no_package_of_the_working_copy() -> io::Result<(
     change(&dir, ".devflow/config.yml", &config)?;
     let (code, text) = epic_verify(&dir)?;
     assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c2_a_functional_test_alone_proves_the_criterion_of_the_epic() -> io::Result<()> {
+    let dir = finished("epic-verify-functional")?;
+    change(&dir, "tests.sh", &says("passed e02_t01_c1_refuses", 0))?;
+    let functional = |line: &str| CONFIG.replace("sh check.sh functional", &format!("echo {line}"));
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &functional("passed e02_t01_c2_shows"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| e02_t01_c2_shows | green |"), "{proof}");
+    // A test that passed in one check and failed in another is red.
+    dir.commit_all()?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &functional("failed e02_t01_c1_refuses"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("E02-T01-C1 is red"), "{text}");
+    assert!(text.contains("E02-T01-C2 [epic] is empty"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c2_epic_verify_runs_every_check_whatever_when_says() -> io::Result<()> {
+    let dir = finished("epic-verify-when")?;
+    change(
+        &dir,
+        "tests.sh",
+        &says("passed e02_t01_c1_refuses\npassed e02_t01_c2_shows", 0),
+    )?;
+    let config = format!("{CONFIG}when:\n  format: epic\n  lint: epic\n  functional: epic\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    for check in ["format", "lint", "build", "tests", "functional", "coverage"] {
+        assert!(text.contains(&format!("{check} ")), "{check}: {text}");
+    }
+    Ok(())
+}
+
+/// The words of the line of the log that begins with `name`.
+fn words_of(log: &str, name: &str) -> Vec<String> {
+    let line = log
+        .lines()
+        .find(|line| line.split_whitespace().next() == Some(name));
+    line.map(|line| line.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn e27_t06_c3_the_setup_has_its_line_in_the_log_and_its_row_in_the_proof() -> io::Result<()> {
+    let dir = finished("epic-verify-setup-row")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("setup: true\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(words_of(&text, "setup"), ["setup", "passed"], "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| setup | passed |"), "{proof}");
+    assert!(proof.contains("- setup: passed"), "{proof}");
+    // A copy that is set up already says so in the log and in the proof.
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let said = [
+        "setup", "not", "run:", "the", "copy", "is", "as", "it", "was",
+    ];
+    assert_eq!(words_of(&text, "setup"), said, "{text}");
+    let proof = read(&dir, PROOF)?;
+    let row = "| setup | not run: the copy is as it was |";
+    assert!(proof.contains(row), "{proof}");
+    assert!(proof.contains("## Result\n\nverified\n"), "{proof}");
+    // A setup that fails says so.
+    let failing = finished("epic-verify-setup-failed")?;
+    let config = read(&failing, ".devflow/config.yml")?;
+    change(
+        &failing,
+        ".devflow/config.yml",
+        &format!("setup: false\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&failing)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        words_of(&text, "setup").get(1).map(String::as_str),
+        Some("failed"),
+        "{text}"
+    );
+    assert!(!text.contains("lint"), "{text}");
+    let proof = read(&failing, PROOF)?;
+    assert!(proof.contains("| setup | failed |"), "{proof}");
+    assert!(
+        proof.contains("not verified: the setup command failed\n"),
+        "{proof}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e27_t06_c4_the_demo_has_the_setup_as_its_step_before_the_build() -> io::Result<()> {
+    let dir = finished("epic-verify-demo-setup")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("setup: true\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    let lines: Vec<&str> = proof.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("1. `git switch"))
+        .ok_or_else(|| io::Error::other(proof.clone()))?;
+    assert_eq!(lines[at + 1], "2. Set it up: `true`", "{proof}");
+    assert_eq!(lines[at + 2], "3. Build it: `sh check.sh build`", "{proof}");
     Ok(())
 }

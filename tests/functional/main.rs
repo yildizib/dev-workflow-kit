@@ -33,6 +33,7 @@ mod hook_bypass;
 mod hook_checks;
 mod hook_edit;
 mod hook_events;
+mod hook_lift;
 mod hook_message;
 mod hook_push;
 mod hook_push_proof;
@@ -47,6 +48,11 @@ mod init_host;
 mod install;
 mod migrate_all;
 mod migrate_kit;
+// The rule that the core names no language; it runs here too, for the same reason.
+#[path = "../architecture/no_language.rs"]
+mod no_language;
+mod not_rust;
+mod own_checks;
 mod own_hooks;
 mod own_kit;
 mod plan;

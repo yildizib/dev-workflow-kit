@@ -5,17 +5,17 @@ use std::io::Write;
 use std::path::Path;
 
 use super::review::{self, ready};
-use crate::adapters::agents;
 use crate::adapters::background::{EPIC_VERIFY_RUN, Slot, Standing};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::{DocumentError, today};
 use crate::cli::release::{Found, check_version};
-use crate::cli::task::{OnEpic, Outcome, run_checks, seal, set_up};
+use crate::cli::show;
+use crate::cli::task::{OnEpic, Outcome, add_setup_row, changed_code, run_checks, seal, set_up};
 use crate::cli::{Exit, epic::check_open};
 use crate::core::kit::{CONFIG, WORK};
-use crate::core::{checks, coverage, criteria, release, version};
-use crate::formats::config::{Check, Config};
+use crate::core::{criteria, release, version};
+use crate::formats::config::{Check, Config, Stage};
 use crate::formats::plan::Fix;
 use crate::formats::proof::{self, Proof, Row};
 use crate::formats::tasks::{Criterion, ProofKind, Task};
@@ -217,6 +217,8 @@ pub fn elapsed(seconds: u64) -> String {
 
 /// The content for which `setup:` ran last in the copy, in the git folder of the working copy.
 const SET_UP: &str = "devflow/epic-setup";
+/// What the log and the proof say of a setup that the copy does not need again.
+const NOT_AGAIN: &str = "not run: the copy is as it was";
 
 /// The checks and the proof. Gives the exit and a line for the result file.
 fn work(
@@ -238,16 +240,22 @@ fn work(
         folder.display()
     )?;
     let own = repository.own_folder()?;
-    if is_new || project_files::text(&own, SET_UP)?.as_deref() != Some(&*content) {
+    let setup = if is_new || project_files::text(&own, SET_UP)?.as_deref() != Some(&*content) {
         // A setup that fails or is stopped leaves no content that counts as prepared.
         project_files::put(&own, SET_UP, "")?;
-        if !set_up(&folder, &config, out)? {
-            return Ok(Err(
-                "the setup command failed, so nothing could be checked.".to_owned(),
-            ));
+        if set_up(&folder, &config, out)? {
+            project_files::put(&own, SET_UP, &content)?;
+            "passed"
+        } else {
+            "failed"
         }
-        project_files::put(&own, SET_UP, &content)?;
-    }
+    } else {
+        if config.setup.is_some() {
+            show::start(out, "setup")?;
+            writeln!(out, "{NOT_AGAIN}")?;
+        }
+        NOT_AGAIN
+    };
 
     // A fix epic has no task branches: every task counts, and the checks are those of a task.
     let is_fix = on.epic.fix.is_some();
@@ -260,31 +268,30 @@ fn work(
         .iter()
         .flat_map(|task| &task.criteria)
         .any(|criterion| criterion.proof != ProofKind::Manual);
-    let belongs: fn(Check) -> bool = if is_fix { checks::of_a_task } else { |_| true };
-    let mut outcome = run_checks(&folder, &config, needs_tests, belongs, out)?;
-
-    let changed = repository.changed(WORK, commit)?;
-    let changed: Vec<String> = changed
-        .iter()
-        .filter(|file| checks::is_code(file, &agents::guide_files()))
-        .map(|file| file.display().to_string())
-        .collect();
-    let coverage = coverage_of(&folder, &config, &changed, &mut outcome)?;
+    // The end of an epic runs every check, whatever `when:` says.
+    let stage = if is_fix { Stage::Task } else { Stage::Epic };
+    // The work against `develop`: the command of `coverage` gets these files.
+    let changed = changed_code(repository, Some(WORK), commit)?;
+    let mut outcome = if setup == "failed" {
+        // No check would say anything about the code.
+        Outcome {
+            problems: vec!["the setup command failed".to_owned()],
+            is_stopped: true,
+            ..Outcome::default()
+        }
+    } else {
+        run_checks(&folder, &config, needs_tests, stage, &changed, out)?
+    };
+    add_setup_row(&mut outcome, &config, setup);
+    let coverage = coverage_of(&config, &changed, &outcome);
 
     writeln!(out)?;
     let mut rows = Vec::new();
     for task in &done {
         for criterion in &task.criteria {
             let row = row(root, on, task, criterion, &outcome.tests)?;
-            writeln!(out, "  {}  {}", row.criterion, row.result)?;
-            for test in row.tests.iter().filter(|_| row.result == "red") {
-                writeln!(out, "    failed: {test}")?;
-            }
-            if row.result == "red" || row.result == "empty" {
-                outcome
-                    .problems
-                    .push(format!("{} is {}", row.criterion, row.result));
-            }
+            let id = criteria::id(on.epic.id, task.id, criterion.number);
+            outcome.tell(&row, &id, out)?;
             rows.push(row);
         }
     }
@@ -354,41 +361,20 @@ fn work(
     }))
 }
 
-/// The coverage of the changed files, as a line for the demo. A shortfall is a problem.
-fn coverage_of(
-    folder: &Path,
-    config: &Config,
-    changed: &[String],
-    outcome: &mut Outcome,
-) -> Result<Option<String>, DocumentError> {
-    let Some(report) = config.results.coverage.as_deref() else {
-        return Ok(None);
-    };
-    if !outcome
+/// What the command of `coverage` was told, as a line for the demo. Its exit code decided: when
+/// it failed, the check is a problem already.
+fn coverage_of(config: &Config, changed: &[String], outcome: &Outcome) -> Option<String> {
+    let is_passed = outcome
         .checks
         .iter()
-        .any(|(name, result)| name == Check::Coverage.name() && result == "passed")
-    {
-        return Ok(None);
-    }
-    let text = project_files::text(folder, report)?.unwrap_or_default();
-    let threshold = config.values.coverage_threshold;
-    Ok(Some(match coverage::of_files(&text, changed) {
-        None => {
-            "the report names none of the changed files, so there is nothing to reach".to_owned()
-        }
-        Some((reached, counted)) => {
-            if let Some(problem) = coverage::problem(reached, counted, threshold) {
-                outcome.problems.push(problem.clone());
-                problem
-            } else {
-                format!(
-                    "the tests reach {reached} of {counted} lines of the changed code, and the \
-                     threshold is {threshold}%"
-                )
-            }
-        }
-    }))
+        .any(|(name, result)| name == Check::Coverage.name() && result == "passed");
+    is_passed.then(|| {
+        format!(
+            "the command passed with a threshold of {}% and {} changed files",
+            config.values.coverage_threshold,
+            changed.len()
+        )
+    })
 }
 
 fn row(
@@ -446,6 +432,10 @@ fn demo(
         proof.fingerprint
     );
     let mut step = 1;
+    if let Some(command) = &config.setup {
+        step += 1;
+        text += &format!("{step}. Set it up: `{command}`\n");
+    }
     for (check, what) in [
         (Check::Build, "Build it"),
         (Check::EndToEnd, "Run the whole suite"),

@@ -13,7 +13,8 @@ use crate::cli::task::{self, run_prepared};
 use crate::core::forge::State;
 use crate::core::kit::{PLAN, WORK};
 use crate::core::message::{self, is_tag};
-use crate::core::{checks, epic, fix, release};
+use crate::core::{epic, fix, release};
+use crate::formats::config::Stage;
 use crate::formats::plan::{Epic, Fix};
 use crate::formats::status_line::with_value;
 use crate::formats::terms::Status;
@@ -127,7 +128,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
             "The checks of a task run on the result of the merge in {}",
             folder.display()
         )?;
-        let outcome = run_prepared(&folder, &checked, checks::of_a_task, out)?;
+        let outcome = run_prepared(&folder, &checked, Stage::Task, &[], out)?;
         if !outcome.problems.is_empty() {
             return Ok(Err(format!(
                 "the merge of {on} into {WORK} does not pass its checks: {}. Nothing was changed \

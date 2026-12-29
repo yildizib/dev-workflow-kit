@@ -137,6 +137,63 @@ fn e07_t04_c2_a_change_of_a_check_or_of_what_was_approved_is_asked() {
 }
 
 #[test]
+fn e27_t06_c1_a_write_that_cannot_be_read_is_asked_with_its_line_and_which_text_it_is() {
+    let dir = project("edit-unreadable").unwrap();
+    let old = "dependency_scan: none";
+    let (word, why) = edit(&dir, ".devflow/config.yml", old, &format!("{old}\nx: 1")).unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("the new text cannot be read"), "{why}");
+    assert!(why.contains("config.yml:"), "{why}");
+    assert!(why.contains("unknown key 'x'"), "{why}");
+}
+
+#[test]
+fn e27_t03_c3_a_change_of_the_list_run_is_asked_through_the_hook_and_a_free_one_is_not() {
+    let dir = project("edit-run").unwrap();
+    let config = ".devflow/config.yml";
+    let old = "dependency_scan: none";
+    let (word, why) = edit(&dir, config, old, &format!("{old}\nrun:\n  - ls")).unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("`run`"), "{why}");
+    // The file is created with an entry: asked as well.
+    fs::remove_file(dir.path().join(config)).unwrap();
+    let (word, why) = write(&dir, config, "checks:\n  lint: true\nrun:\n  - ls\n").unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("`run`"), "{why}");
+    // Without an entry, a new file is free.
+    let (word, why) = write(&dir, config, "checks:\n  lint: true\nrun:\n").unwrap();
+    assert_eq!(word, "none", "{why}");
+}
+
+#[test]
+fn e27_t03_c3_a_write_that_leaves_the_list_as_it_is_is_not_asked() {
+    let dir = project("edit-run-same").unwrap();
+    let config = ".devflow/config.yml";
+    let old = "dependency_scan: none";
+    let with = format!("{old}\nrun:\n  - ls\n  - make test");
+    fs::write(
+        dir.path().join(config),
+        fs::read_to_string(dir.path().join(config))
+            .unwrap()
+            .replace(old, &with),
+    )
+    .unwrap();
+    dir.commit_all().unwrap();
+    let (word, why) = edit(&dir, config, "  - ls", "  - ls").unwrap();
+    assert_eq!(word, "none", "{why}");
+    let (word, why) = edit(
+        &dir,
+        config,
+        &with,
+        &format!("{with}\ntemporary:\n  - tmp/"),
+    )
+    .unwrap();
+    assert_eq!(word, "none", "{why}");
+    let (word, why) = edit(&dir, config, "  - make test", "  - make other").unwrap();
+    assert_eq!(word, "ask", "{why}");
+}
+
+#[test]
 fn e07_t04_c3_every_other_edit_is_left_alone() {
     let dir = project("edit-free").unwrap();
     for file in [
@@ -187,4 +244,32 @@ fn e07_t04_c3_every_other_edit_is_left_alone() {
     )
     .unwrap();
     assert_eq!(word, "ask");
+}
+
+#[test]
+fn e27_t02_c4_a_change_of_when_is_asked_and_a_write_that_keeps_it_is_not() -> io::Result<()> {
+    let dir = project("edit-when")?;
+    let config = ".devflow/config.yml";
+    let (word, why) = edit(
+        &dir,
+        config,
+        "dependency_scan: none",
+        "dependency_scan: none\nwhen:\n  lint: epic",
+    )?;
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("`when`"), "{why}");
+    let path = dir.path().join(config);
+    let text = fs::read_to_string(&path)?;
+    fs::write(&path, format!("{text}when:\n  lint: epic\n"))?;
+    dir.commit_all()?;
+    let (word, why) = edit(&dir, config, "  lint: epic", "  lint: task")?;
+    assert_eq!(word, "ask", "{why}");
+    let (word, why) = edit(
+        &dir,
+        config,
+        "dependency_scan: none",
+        "dependency_scan: none\ntemporary:\n  - tmp/",
+    )?;
+    assert_eq!(word, "none", "{why}");
+    Ok(())
 }

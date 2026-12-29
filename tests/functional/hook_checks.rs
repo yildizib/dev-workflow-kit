@@ -83,10 +83,9 @@ fn e03_t03_c1_a_failed_quick_check_stops_the_commit_and_no_test_runs() {
     dir.write_code("code/a.txt", "bad").unwrap();
     let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
     let output = dir.commit(&[]).unwrap();
-    let all = "failed: format, lint, unused_imports, compile";
-    assert_stopped(&dir, &output, all, &head).unwrap();
+    assert_stopped(&dir, &output, "failed: format. ", &head).unwrap();
     let shown = String::from_utf8_lossy(&output.stderr);
-    assert!(shown.contains("lint found it"), "{shown}");
+    assert!(shown.contains("format found it"), "{shown}");
     assert!(!dir.logged().unwrap().contains("tests"));
 
     dir.write_code("code/a.txt", "better").unwrap();
@@ -267,4 +266,25 @@ fn e03_t03_c3_the_commands_get_the_staged_files_and_documents_run_none() {
     dir.write_code("index.html", "bad").unwrap();
     let output = git(&dir, &["commit", "--quiet", "--message=News"]).unwrap();
     assert_passed(&output);
+}
+
+#[test]
+fn e27_t02_c1_a_commit_runs_the_checks_that_when_moved_to_it_and_not_the_ones_moved_away() {
+    let dir = project("checks-when").unwrap();
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config).unwrap();
+    let text = text.replace("  tests:\n", "  tests: sh check.sh tests\n");
+    fs::write(
+        &config,
+        format!("{text}when:\n  lint: epic\n  tests: commit\n"),
+    )
+    .unwrap();
+    dir.git(&["add", ".devflow/config.yml"]).unwrap();
+    dir.write_code("code/a.txt", "changed").unwrap();
+    assert_passed(&dir.commit(&[]).unwrap());
+    let logged = dir.logged().unwrap();
+    for name in ["format", "unused", "compile", "tests"] {
+        assert!(logged.contains(name), "{name}: {logged}");
+    }
+    assert!(!logged.contains("lint"), "{logged}");
 }

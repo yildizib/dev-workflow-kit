@@ -183,3 +183,24 @@ fn e08_t03_c1_a_manual_criterion_that_is_still_open_is_asked() {
         "{proof}"
     );
 }
+
+#[test]
+fn e27_t06_c4_the_demo_that_accept_shows_has_the_setup_before_the_build() {
+    let dir = finished("accept-demo-setup", false).unwrap();
+    let config = read(&dir, ".devflow/config.yml").unwrap();
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("setup: true\n{config}"),
+    )
+    .unwrap();
+    let (code, text) = crate::epic_verify::verified(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    run(&dir, &["epic", "review", "clean"]).unwrap();
+    dir.commit_all().unwrap();
+    let (code, text) = accept(&dir, "yes\n").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let setup = text.find("2. Set it up: `true`").unwrap_or(usize::MAX);
+    let build = text.find("3. Build it: `sh check.sh build`").unwrap_or(0);
+    assert!(setup < build, "{text}");
+}

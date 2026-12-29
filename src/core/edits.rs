@@ -6,7 +6,7 @@ use super::adapter::Protected;
 use super::agent::{Decision, Edit};
 use crate::formats::config;
 use crate::formats::tasks::{self, Task};
-use crate::formats::terms::{EpicId, Status};
+use crate::formats::terms::{EpicId, ReadError, Status};
 
 /// One change of one file, as the file is now and as it would be.
 struct Change<'a> {
@@ -177,6 +177,19 @@ fn standards(change: &Change<'_>) -> Decision {
     }
 }
 
+/// The question for a write when the old text, the new text or both cannot be read.
+fn unreadable(old: Option<ReadError>, new: Option<ReadError>) -> Decision {
+    let said = match (old, new) {
+        (Some(old), Some(new)) => {
+            format!("neither the old text ({old}) nor the new text ({new}) can be read")
+        }
+        (Some(old), None) => format!("the old text cannot be read ({old}); the new text can"),
+        (None, Some(new)) => format!("the new text cannot be read ({new}); the old text can"),
+        (None, None) => String::new(),
+    };
+    Decision::Ask(format!("{said}, so the change is asked."))
+}
+
 /// A command that is there may not be changed or taken away; one that is missing may be filled in.
 fn config_file(change: &Change<'_>) -> Decision {
     let ask = |what: &str| {
@@ -188,26 +201,38 @@ fn config_file(change: &Change<'_>) -> Decision {
     // devflow runs this command by itself and commits what it changed, so a first one is asked too.
     let raises =
         "the command `raise_version`, which devflow runs by itself, is set, changed or gone";
+    let runs = Decision::Ask(format!(
+        "{}: an entry of the list `run`, the programs that the agent runs without a question, is \
+         added, changed or taken away; only the developer decides that.",
+        change.path
+    ));
+    let moves = "`when` moves the stage in which a check first runs";
     let Some(old) = change.old else {
         return match config::read(change.path, change.new) {
             Ok(new) if new.raise_version.is_some() => ask(raises),
+            Ok(new) if !new.run.is_empty() => runs,
+            Ok(new) if !new.when.is_empty() => ask(moves),
             _ => Decision::Allow,
         };
     };
     if old == change.new {
         return Decision::Allow;
     }
-    let (Ok(before), Ok(after)) = (
+    let (before, after) = match (
         config::read(change.path, old),
         config::read(change.path, change.new),
-    ) else {
-        return Decision::Ask(format!(
-            "{} could not be read before or after the change, so it is asked.",
-            change.path
-        ));
+    ) {
+        (Ok(before), Ok(after)) => (before, after),
+        (before, after) => return unreadable(before.err(), after.err()),
     };
     if before.raise_version != after.raise_version {
         return ask(raises);
+    }
+    if before.run != after.run {
+        return runs;
+    }
+    if before.when != after.when {
+        return ask(moves);
     }
     if before
         .setup
@@ -442,6 +467,98 @@ Documents: none
             ),
             Decision::Allow
         );
+    }
+
+    #[test]
+    fn e27_t03_c3_every_change_of_the_list_run_is_asked_and_no_other_is() {
+        let without = "checks:\n  lint: lint it\n";
+        let with = format!("{without}run:\n  - git status\n  - ls\n");
+        let other = with.replace("ls", "pwd");
+        let fewer = format!("{without}run:\n  - git status\n");
+        let cases = [
+            (Some(without), with.as_str()),
+            (Some(&with), other.as_str()),
+            (Some(&with), fewer.as_str()),
+            (Some(&with), without),
+            (None, with.as_str()),
+            (Some("run:\n"), with.as_str()),
+        ];
+        for (old, new) in cases {
+            let decision = decide_edit(".devflow/config.yml", old, new);
+            assert!(
+                matches!(&decision, Decision::Ask(why) if why.contains("run")),
+                "{old:?}\n{new}\n{decision:?}"
+            );
+        }
+        let reworded = format!("# The list.\n{with}\ntemporary:\n  - tmp/\n");
+        for (old, new) in [
+            (Some(with.as_str()), reworded.as_str()),
+            (Some(without), "checks:\n  lint: lint it\nrun:\n"),
+            (None, without),
+            (None, "run:\n"),
+        ] {
+            assert_eq!(
+                decide_edit(".devflow/config.yml", old, new),
+                Decision::Allow,
+                "{old:?}\n{new}"
+            );
+        }
+    }
+
+    #[test]
+    fn e27_t02_c4_every_change_of_when_is_asked() {
+        let without = "checks:\n  lint: cargo clippy\n";
+        let with = format!("{without}when:\n  lint: epic\n");
+        let other = with.replace("epic", "task");
+        for (old, new) in [
+            (Some(without), with.as_str()),
+            (Some(&with), other.as_str()),
+            (Some(&with), without),
+            (None, with.as_str()),
+        ] {
+            let decision = decide_edit(".devflow/config.yml", old, new);
+            assert!(
+                matches!(&decision, Decision::Ask(why) if why.contains("when")),
+                "{old:?}\n{new}\n{decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn e27_t06_c1_a_text_that_cannot_be_read_is_asked_with_its_line_and_which_text_it_is() {
+        let good = "checks:\n  lint: cargo clippy\n";
+        let bad = "checks:\n  lint: cargo clippy\nx: 1\n";
+        let ask = |old: &str, new: &str| match decide_edit(".devflow/config.yml", Some(old), new) {
+            Decision::Ask(why) => why,
+            other => panic!("{other:?}"),
+        };
+        let after = ask(good, bad);
+        assert!(
+            after.contains(".devflow/config.yml:3: unknown key"),
+            "{after}"
+        );
+        assert!(after.contains("the new text cannot be read"), "{after}");
+        assert!(!after.contains("the old text cannot"), "{after}");
+        let before = ask(bad, good);
+        assert!(
+            before.contains(".devflow/config.yml:3: unknown key"),
+            "{before}"
+        );
+        assert!(before.contains("the old text cannot be read"), "{before}");
+        assert!(!before.contains("the new text cannot"), "{before}");
+        let both = ask(bad, "checks:\ny: 2\n");
+        assert!(both.starts_with("neither the old text"), "{both}");
+        assert!(both.contains(".devflow/config.yml:2:"), "{both}");
+    }
+
+    #[test]
+    fn e27_t02_c4_a_write_that_leaves_when_as_it_is_is_not_asked_for_it() {
+        let with = "checks:\n  lint: cargo clippy\nwhen:\n  lint: epic\n";
+        let moved = "when:\n  lint: epic\n\n# a note\nchecks:\n  lint: cargo clippy\ntemporary:\n  - tmp/\n";
+        for (old, new) in [(Some(with), moved), (Some(with), with), (None, "checks:\n")] {
+            let decision = decide_edit(".devflow/config.yml", old, new);
+            assert_eq!(decision, Decision::Allow, "{new}");
+        }
     }
 
     #[test]

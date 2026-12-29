@@ -9,10 +9,11 @@ use crate::adapters::project_files;
 use crate::cli::Exit;
 use crate::cli::documents::{DocumentError, today};
 use crate::cli::secrets;
-use crate::cli::task::run_prepared;
+use crate::cli::task::{changed_code, run_prepared};
 use crate::core::kit::CONFIG;
 use crate::core::release;
 use crate::core::version;
+use crate::formats::config::Stage;
 
 /// Where the proof of a release is kept: in the git folder, which no commit carries, because the
 /// release branch takes no commit of its own.
@@ -91,6 +92,18 @@ pub(crate) struct Next {
     pub failed: String,
 }
 
+/// The code files that differ from the last release; every one when there is no release yet.
+fn changed_since_last_release(
+    repository: &Repository,
+    commit: &str,
+) -> Result<Vec<String>, DocumentError> {
+    let Some((major, minor, patch)) = release::last_version(&repository.tags()?) else {
+        return changed_code(repository, None, commit);
+    };
+    let last = release::tag(&format!("{major}.{minor}.{patch}"));
+    changed_code(repository, Some(&last), commit)
+}
+
 /// The full QA of the checked-out code, and its proof for `version`: on a release branch, and for
 /// a hotfix before it ships.
 pub(crate) fn full_qa(
@@ -123,8 +136,10 @@ pub(crate) fn full_qa(
         "The full QA runs on a frozen copy in {}",
         folder.display()
     )?;
-    // Nothing is narrowed to what changed: every check of the project, and every test.
-    let mut outcome = run_prepared(&folder, &config, |_| true, out)?;
+    // Nothing is narrowed to what changed: every check of the project, and every test. Only the
+    // command of `coverage` is told what changed since the last release.
+    let changed = changed_since_last_release(repository, &commit)?;
+    let mut outcome = run_prepared(&folder, &config, Stage::Epic, &changed, out)?;
     writeln!(out, "\nSecret scan over the whole history of the branch")?;
     let history = repository.history_blobs(&commit)?;
     let found = secrets::committed(repository, &commit, &history)?;

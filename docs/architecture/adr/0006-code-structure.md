@@ -12,7 +12,7 @@ One crate, four layers:
 
 | Layer | Contains | May use |
 |---|---|---|
-| `formats` | readers and writers: Markdown plan, configuration, JSON, JUnit XML, LCOV | nothing |
+| `formats` | readers and writers: Markdown plan, configuration, JSON, test result lines | nothing |
 | `core` | plan model, status cycle, gates, rights, the decision allow / ask / block; no files, no processes, no clock | `formats` types |
 | `adapters` | git, `gh`, files, check commands, the agent tools (one adapter each, Claude Code first; decision record 0009) | `core`, `formats` |
 | `cli` | subcommands, output, exit codes | all |

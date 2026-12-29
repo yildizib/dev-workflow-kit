@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn e24_t02_c2_the_block_of_the_adapters_is_the_one_that_the_kit_had() {
         let block = crate::core::kit::gitignore(&super::ignored_files());
-        let section = "# Agent tools: the files of one machine\n.claude/settings.local.json\n.claude/worktrees/\nCLAUDE.local.md\n.codex/log/\n.codex/auth.json\n.opencode/node_modules/\n.opencode/*.lock\n\n# Node.js\n";
+        let section = "# Agent tools: the files of one machine\n.claude/settings.local.json\n.claude/worktrees/\nCLAUDE.local.md\n.codex/log/\n.codex/auth.json\n.opencode/node_modules/\n.opencode/*.lock\n\n# Build output\n";
         assert!(block.contains(section), "{block}");
         assert!(block.starts_with("# devflow:start"), "{block}");
         assert!(block.trim_end().ends_with("# devflow:end"), "{block}");

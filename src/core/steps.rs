@@ -29,6 +29,13 @@ pub struct Context<'a> {
     pub protected: &'a [Protected],
     /// The programs of the hosts that the agent reaches: the rules of their commands.
     pub hosts: &'a [&'a dyn HostProgram],
+    /// The check commands of the configuration, each as the whole line it runs.
+    pub checks: &'a [String],
+    /// The entries of `run:`: commands that the developer lets the agent run.
+    pub run: &'a [String],
+    /// Why the configuration could not be read. Then it lifts nothing, and the question for an
+    /// unknown program says so.
+    pub unreadable: Option<&'a str>,
 }
 
 /// The branches that nothing is committed or pushed to directly.
@@ -61,6 +68,12 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
     if segments.is_empty() {
         return Decision::Allow;
     }
+    let is_check = is_a_check(shell.command, context.checks);
+    // A variable that is set in a part of its own holds for the parts after it.
+    let sets_a_variable = segments
+        .iter()
+        .any(|segment| segment.words.is_empty() && !segment.env.is_empty());
+    let run = if sets_a_variable { &[] } else { context.run };
     let mut answer = Decision::Allow;
     // The branch that is checked out, as the commands of this line go on changing it.
     let mut branch: Option<String> = context.branch.map(str::to_owned);
@@ -72,8 +85,11 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
             proof: context.proof,
             protected: context.protected,
             hosts: context.hosts,
+            checks: context.checks,
+            run,
+            unreadable: context.unreadable,
         };
-        let step = classify(segment, &here);
+        let step = classify(segment, &here, is_check);
         answer = worse(answer, decide_step(&step, &here));
         if let Some(next) = branch_after(&segment.words) {
             branch = next;
@@ -121,7 +137,16 @@ fn decide_step(step: &Step, context: &Context<'_>) -> Decision {
         return Decision::Block(format!("`{name}` is always blocked: {why}."));
     }
     if let Some(why) = &step.unknown {
-        return Decision::Ask(format!("`{name}` is not known ({why}), so it is asked."));
+        // Only a program that a readable configuration might have lifted gets the error.
+        let more = match (why.as_str() == NO_KIND_OF_STEP, context.unreadable) {
+            (true, Some(error)) => {
+                format!("; the configuration lifts nothing, as it cannot be read: {error}")
+            }
+            _ => String::new(),
+        };
+        return Decision::Ask(format!(
+            "`{name}` is not known ({why}{more}), so it is asked."
+        ));
     }
     let missing_proof = step.needs_proof.then(|| (context.proof)());
     if let Some(Proof::Missing(missing)) = missing_proof {
@@ -154,7 +179,8 @@ type Apart = &'static str;
 /// The simple commands of a command line, each as its words. Quotes are taken off, redirections
 /// and assignments in front are dropped.
 fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
-    let mut segments: Vec<Vec<String>> = Vec::new();
+    // Each simple command with whether a single `&` sends it to the background.
+    let mut segments: Vec<(Vec<String>, bool)> = Vec::new();
     let mut targets: Vec<String> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
@@ -209,7 +235,7 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
             c if c.is_whitespace() && c != '\n' => end_word(&mut words, &mut word, &mut has_word),
             '\n' | ';' => {
                 end_word(&mut words, &mut word, &mut has_word);
-                segments.push(std::mem::take(&mut words));
+                segments.push((std::mem::take(&mut words), false));
             }
             '&' | '|' => {
                 // `2>&1` and `&>` are redirections, not the end of a command.
@@ -219,10 +245,11 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
                     continue;
                 }
                 end_word(&mut words, &mut word, &mut has_word);
+                let background = c == '&' && chars.peek() != Some(&'&');
                 if chars.peek() == Some(&c) {
                     chars.next();
                 }
-                segments.push(std::mem::take(&mut words));
+                segments.push((std::mem::take(&mut words), background));
             }
             '<' | '>' => {
                 if c == '<' && chars.peek() == Some(&'<') {
@@ -278,9 +305,12 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
         }
     }
     end_word(&mut words, &mut word, &mut has_word);
-    segments.push(words);
-    segments.retain(|segment| !segment.is_empty());
-    let parsed: Result<Vec<Segment>, Apart> = segments.into_iter().map(strip_wrappers).collect();
+    segments.push((words, false));
+    segments.retain(|(words, _)| !words.is_empty());
+    let parsed: Result<Vec<Segment>, Apart> = segments
+        .into_iter()
+        .map(|(words, background)| strip_wrappers(words, background))
+        .collect();
     Ok((parsed?, targets))
 }
 
@@ -290,14 +320,27 @@ struct Segment {
     /// The names of the variables that stand in front of the program.
     env: Vec<String>,
     words: Vec<String>,
+    /// A program such as `time` stood in front and was taken away.
+    wrapped: bool,
+    /// A single `&` ends the command: it runs in the background.
+    background: bool,
 }
 
 /// Takes away the assignments in front and the programs that only start another one.
-fn strip_wrappers(mut words: Vec<String>) -> Result<Segment, Apart> {
+fn strip_wrappers(mut words: Vec<String>, background: bool) -> Result<Segment, Apart> {
     let mut env = Vec::new();
+    let mut wrapped = false;
     loop {
+        let done = |env, words| {
+            Ok(Segment {
+                env,
+                words,
+                wrapped,
+                background,
+            })
+        };
         let Some(first) = words.first() else {
-            return Ok(Segment { env, words });
+            return done(env, words);
         };
         let assigned = first.split_once('=').map(|(name, _)| name).filter(|name| {
             !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -308,10 +351,11 @@ fn strip_wrappers(mut words: Vec<String>) -> Result<Segment, Apart> {
             continue;
         }
         if ["rtk", "time", "nohup", "command"].contains(&first.as_str()) {
+            wrapped = true;
             words.remove(0);
             continue;
         }
-        return Ok(Segment { env, words });
+        return done(env, words);
     }
 }
 
@@ -338,7 +382,7 @@ fn sets_commit_of_devflow(segment: &Segment) -> bool {
         })
 }
 
-fn classify(segment: &Segment, context: &Context<'_>) -> Step {
+fn classify(segment: &Segment, context: &Context<'_>, is_check: bool) -> Step {
     let words = &segment.words;
     let Some(first) = words.first() else {
         return Step::default();
@@ -358,12 +402,93 @@ fn classify(segment: &Segment, context: &Context<'_>) -> Step {
         },
         "git" => git(&rest, context),
         "devflow" => devflow(&rest),
-        "cargo" => cargo(&rest),
         _ => match context.hosts.iter().find(|host| host.program() == program) {
             Some(host) => host_step(*host, &rest, context),
-            None => other(program, &rest),
+            None => {
+                let mut found = other(program, &rest);
+                // Only the question for an unknown program is lifted; every other question and
+                // every refusal stays.
+                if found.unknown.as_deref() == Some(NO_KIND_OF_STEP)
+                    && (is_check || is_run(segment, context.run))
+                {
+                    found.unknown = None;
+                }
+                found
+            }
         },
     }
+}
+
+/// Whether the whole command line is, word for word, the command of a check.
+fn is_a_check(command: &str, checks: &[String]) -> bool {
+    let command = command.trim();
+    !command.is_empty() && checks.iter().any(|check| check.trim() == command)
+}
+
+/// Programs that start another command from their words, or read a script from their input.
+const RUNNERS: [&str; 18] = [
+    "env", "sudo", "doas", "su", "xargs", "eval", "exec", "nice", "ionice", "timeout", "setsid",
+    "stdbuf", "watch", "script", "chroot", "busybox", "strace", "parallel",
+];
+
+const SHELLS: [&str; 8] = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh"];
+
+/// Whether the command begins with the words of an entry of `run:`, by whole words. When unsure it
+/// says no: a command with a variable or a wrapper in front, one in the background, and an entry
+/// that holds a sign of the shell are never matched.
+fn is_run(segment: &Segment, entries: &[String]) -> bool {
+    if !segment.env.is_empty() || segment.wrapped || segment.background {
+        return false;
+    }
+    let Some(first) = segment.words.first() else {
+        return false;
+    };
+    let name = program(first);
+    if RUNNERS.contains(&name) {
+        return false;
+    }
+    // A shell lifted by its name alone would run any text; it may run a script file only.
+    if SHELLS.contains(&name)
+        && segment
+            .words
+            .get(1)
+            .is_none_or(|word| word.starts_with('-'))
+    {
+        return false;
+    }
+    // A pattern in the arguments could become any file name, also one that reads as an option.
+    if segment.words.iter().any(|word| has_pattern(word)) {
+        return false;
+    }
+    entries.iter().any(|entry| {
+        let words: Vec<&str> = entry.split_whitespace().collect();
+        !words.is_empty()
+            && words.iter().all(|word| is_plain(word))
+            && words.len() <= segment.words.len()
+            && words.iter().zip(&segment.words).all(|(a, b)| a == b)
+    })
+}
+
+fn has_pattern(word: &str) -> bool {
+    word.starts_with('~') || word.contains(['*', '?', '['])
+}
+
+/// A word that the shell reads as it stands: no quote, backslash, pattern, `~` or `{`.
+fn is_plain(word: &str) -> bool {
+    !word.starts_with('~')
+        && !word.contains(['\\', '\'', '"', '*', '?', '[', ']', '{', '}', '$', '`'])
+}
+
+/// Why `other` knows nothing about a program.
+const NO_KIND_OF_STEP: &str = "no kind of step is known for this program";
+
+/// The program of an entry of the list `run` when devflow decides that program by its own rules:
+/// `git`, `devflow` or the program of a host. The entry has no effect then.
+pub fn decided_by_devflow<'a>(entry: &'a str, hosts: &[&dyn HostProgram]) -> Option<&'a str> {
+    let program = program(entry.split_whitespace().next()?);
+    let own =
+        ["git", "devflow"].contains(&program) || hosts.iter().any(|host| host.program() == program);
+    own.then_some(program)
 }
 
 fn step(name: &str) -> Step {
@@ -656,21 +781,11 @@ fn devflow(rest: &[&str]) -> Step {
     found
 }
 
-fn cargo(rest: &[&str]) -> Step {
-    let (sub, _) = subcommand(rest);
-    let name = sub.map_or("cargo".to_owned(), |sub| format!("cargo {sub}"));
-    let mut found = step(&name);
-    if matches!(sub, Some("publish" | "yank" | "owner" | "login" | "logout")) {
-        found.developer = Some("it publishes or changes the registry");
-    }
-    found
-}
-
-/// Programs that read, or that build and test here. Anything else is not known.
-const HARMLESS: [&str; 34] = [
+/// Programs that only read or show something. Anything else is not known.
+const HARMLESS: [&str; 32] = [
     "ls", "cat", "head", "tail", "wc", "grep", "rg", "sort", "uniq", "diff", "echo", "printf",
-    "pwd", "cd", "true", "false", "test", "[", "sleep", "date", "which", "rustc", "rustfmt",
-    "mkdir", "touch", "cut", "tr", "jq", "basename", "dirname", "realpath", "stat", "file", "tree",
+    "pwd", "cd", "true", "false", "test", "[", "sleep", "date", "which", "mkdir", "touch", "cut",
+    "tr", "jq", "basename", "dirname", "realpath", "stat", "file", "tree",
 ];
 
 fn other(program: &str, rest: &[&str]) -> Step {
@@ -692,7 +807,7 @@ fn other(program: &str, rest: &[&str]) -> Step {
             unknown(&name, "it changes files or a tracker")
         }
         _ if HARMLESS.contains(&program) => step(&name),
-        _ => unknown(&name, "no kind of step is known for this program"),
+        _ => unknown(&name, NO_KIND_OF_STEP),
     }
 }
 
@@ -743,6 +858,9 @@ mod tests {
             proof: &proven,
             protected: &FILES_OF_A_TOOL,
             hosts: &[],
+            checks: &[],
+            run: &[],
+            unreadable: None,
         };
         decide(&Shell { command }, &context)
     }
@@ -854,7 +972,6 @@ mod tests {
             "git log --oneline",
             "devflow status",
             "devflow sync status",
-            "cargo test",
             "ls -la",
         ] {
             assert_eq!(
@@ -947,7 +1064,6 @@ mod tests {
             "devflow plan change --approved reason",
             "devflow init",
             "devflow epic accept",
-            "cargo publish",
         ] {
             let decision = decide_with(command, &all(), feature, Proof::Complete);
             assert!(
@@ -1214,7 +1330,7 @@ mod tests {
             "echo x > \"docs/plan/E01-a/proofs/epic.md\"",
             "echo x > /home/me/shop/.devflow/bin/devflow",
             "echo x > src/../.devflow/version",
-            "cargo test 2> .git/devflow/rights",
+            "acme test 2> .git/devflow/rights",
         ] {
             let decision = decide_with(command, &all(), feature, Proof::Complete);
             assert!(
@@ -1238,8 +1354,8 @@ mod tests {
         // The rest of the shell is not in the way: a file elsewhere, a stream, a read.
         for command in [
             "echo x > notes.txt",
-            "cargo test > /tmp/out.txt 2>&1",
-            "cargo test 2>/dev/null",
+            "ls > /tmp/out.txt 2>&1",
+            "ls 2>/dev/null",
             "echo x > src/docs/plan/E01-a/proofs/T01.md",
             "echo x > sub/TOOL.md",
             "echo x > ../outside/.devflow/version",
@@ -1288,6 +1404,9 @@ mod tests {
             proof: &proven,
             protected: &FILES_OF_A_TOOL,
             hosts: &[],
+            checks: &[],
+            run: &[],
+            unreadable: None,
         };
         let shell = Shell {
             command: "git push --force",
@@ -1295,5 +1414,624 @@ mod tests {
         assert!(matches!(decide(&shell, &context), Decision::Block(_)));
         let shell = Shell { command: "ls" };
         assert_eq!(decide(&shell, &context), Decision::Allow);
+    }
+
+    struct Tool;
+
+    impl HostProgram for Tool {
+        fn program(&self) -> &'static str {
+            "hosttool"
+        }
+
+        fn effect(&self, _group: &str, _action: Option<&str>) -> Effect {
+            Effect::Reads
+        }
+    }
+
+    #[test]
+    fn e27_t03_c4_an_entry_of_the_list_run_is_found_when_devflow_decides_its_program() {
+        let hosts: [&dyn HostProgram; 1] = [&Tool];
+        for (entry, program) in [
+            ("git status", "git"),
+            ("git", "git"),
+            ("/usr/bin/git log", "git"),
+            ("devflow status", "devflow"),
+            ("hosttool issue list", "hosttool"),
+        ] {
+            assert_eq!(decided_by_devflow(entry, &hosts), Some(program), "{entry}");
+        }
+        for entry in ["ls", "make test", "gitk", "", "  "] {
+            assert_eq!(decided_by_devflow(entry, &hosts), None, "{entry}");
+        }
+        assert_eq!(decided_by_devflow("hosttool x", &[]), None);
+    }
+
+    struct Strange;
+
+    impl HostProgram for Strange {
+        fn program(&self) -> &'static str {
+            "hostx"
+        }
+
+        fn effect(&self, group: &str, _action: Option<&str>) -> Effect {
+            match group {
+                "own" => Effect::Developer("it is the developer's"),
+                _ => Effect::Unknown,
+            }
+        }
+    }
+
+    /// The answer for `command` with these check commands and entries of `run:`, no right given.
+    fn lifted(command: &str, checks: &[&str], run: &[&str]) -> Decision {
+        lifted_with(command, checks, run, &["git"], Proof::Complete)
+    }
+
+    fn lifted_with(
+        command: &str,
+        checks: &[&str],
+        run: &[&str],
+        granted: &[&str],
+        proof: Proof,
+    ) -> Decision {
+        lifted_unreadable(command, checks, run, granted, proof, None)
+    }
+
+    fn lifted_unreadable(
+        command: &str,
+        checks: &[&str],
+        run: &[&str],
+        granted: &[&str],
+        proof: Proof,
+        unreadable: Option<&str>,
+    ) -> Decision {
+        let rights = rights(granted);
+        let proven = move || proof.clone();
+        let checks: Vec<String> = checks.iter().map(|text| (*text).to_owned()).collect();
+        let run: Vec<String> = run.iter().map(|text| (*text).to_owned()).collect();
+        let hosts: [&dyn HostProgram; 1] = [&Strange];
+        let context = Context {
+            rights: &rights,
+            branch: Some("feature/E07-T02-x"),
+            pull_request_base: None,
+            proof: &proven,
+            protected: &FILES_OF_A_TOOL,
+            hosts: &hosts,
+            checks: &checks,
+            run: &run,
+            unreadable,
+        };
+        decide(&Shell { command }, &context)
+    }
+
+    #[test]
+    fn e27_t06_c2_the_question_for_an_unknown_program_names_the_error_of_the_configuration() {
+        let error = Some(".devflow/config.yml:3: unknown key 'x'; known are: setup");
+        let said = lifted_unreadable("curl x", &[], &[], &["git"], Proof::Complete, error);
+        let Decision::Ask(why) = said else {
+            panic!("{said:?}");
+        };
+        assert!(
+            why.contains(".devflow/config.yml:3: unknown key 'x'"),
+            "{why}"
+        );
+        // Without an error there is nothing to add, and no other question gets the error.
+        let plain = lifted("curl x", &[], &[]);
+        assert!(
+            matches!(&plain, Decision::Ask(why) if !why.contains("config")),
+            "{plain:?}"
+        );
+        for command in ["git frobnicate", "devflow frobnicate"] {
+            let said = lifted_unreadable(command, &[], &[], &["git"], Proof::Complete, error);
+            assert!(
+                matches!(&said, Decision::Ask(why) if !why.contains("config.yml")),
+                "{said:?}"
+            );
+        }
+    }
+
+    fn passes(command: &str, checks: &[&str], run: &[&str]) -> bool {
+        lifted(command, checks, run) == Decision::Allow
+    }
+
+    #[test]
+    fn e27_t04_c1_a_command_that_is_a_check_of_the_configuration_is_not_asked() {
+        let checks = ["acme check"];
+        assert!(is_ask(&lifted("acme check", &[], &[])));
+        assert!(passes("acme check", &checks, &[]));
+        assert!(passes("  acme check  ", &checks, &[]));
+        // Not word for word: more, less, other words or other letters.
+        for other in [
+            "acme check --all",
+            "acme",
+            "acme checks",
+            "acme  check",
+            "Acme check",
+            "./acme check",
+            "xacme check",
+        ] {
+            assert!(is_ask(&lifted(other, &checks, &[])), "{other}");
+        }
+    }
+
+    #[test]
+    fn e27_t04_c1_a_chained_check_is_not_asked_only_as_a_whole_line() {
+        let checks = ["acme prepare && acme check"];
+        assert!(passes("acme prepare && acme check", &checks, &[]));
+        for part in [
+            "acme prepare",
+            "acme check",
+            "acme check && acme prepare",
+            "acme prepare; acme check",
+            "acme prepare && acme check && acme check",
+            "acme prepare && acme check; curl x",
+            "acme prepare &&acme check",
+        ] {
+            assert!(is_ask(&lifted(part, &checks, &[])), "{part}");
+        }
+        // A line that is a check lifts the unknown programs of its parts, and nothing else.
+        let checks = ["acme prepare && git push --force"];
+        let said = lifted("acme prepare && git push --force", &checks, &[]);
+        assert!(is_deny(&said), "{said:?}");
+    }
+
+    #[test]
+    fn e27_t04_c1_a_check_with_a_variable_in_front_is_lifted_only_as_the_whole_line() {
+        let checks = ["CI=1 acme check"];
+        assert!(passes("CI=1 acme check", &checks, &[]));
+        assert!(is_ask(&lifted("acme check", &checks, &[])));
+        assert!(is_ask(&lifted("CI=2 acme check", &checks, &[])));
+    }
+
+    #[test]
+    fn e27_t04_c2_the_words_of_an_entry_are_matched_as_whole_words() {
+        let run = ["acme test"];
+        for yes in [
+            "acme test",
+            "acme test --fast",
+            "acme test a b c",
+            "acme   test",
+            "acme \"test\"",
+            "acme te\"st\"",
+            "acme 'test'",
+            "acme te\\st",
+            "acme test > out.txt",
+            "acme test 2>&1",
+            "acme test < input.txt",
+            "acme test && acme test",
+        ] {
+            assert!(passes(yes, &[], &run), "{yes}");
+        }
+        for no in [
+            "acme testing",
+            "acme test:e2e",
+            "acme tes",
+            "acme",
+            "acmetest",
+            "acme-test",
+            "acme 'test x'",
+            "acme \"test;x\"",
+            "acme test*",
+            "acme test *",
+            "acme test src/*.x",
+            "acme test a?",
+            "acme test [a]",
+            "acme test ~",
+            "acme test ~/x",
+            "acme test '*'",
+            "acme t*",
+            "acme ?est",
+            "xacme test",
+            "./acme test",
+            "/usr/bin/acme test",
+            "../acme test",
+            "acme other test",
+            "ACME test",
+        ] {
+            assert!(is_ask(&lifted(no, &[], &run)), "{no}");
+        }
+    }
+
+    #[test]
+    fn e27_t04_c2_an_entry_with_a_sign_of_the_shell_inside_never_matches() {
+        for entry in [
+            "acme *",
+            "acme t*",
+            "acme 'a b'",
+            "acme \"a\"",
+            "acme a\\b",
+            "acme ~",
+            "acme ?",
+        ] {
+            let words: Vec<&str> = entry.split(' ').collect();
+            let mut commands = vec![entry.to_owned(), words.join("  ")];
+            commands.push("acme x".to_owned());
+            commands.push("acme a b".to_owned());
+            commands.push("acme ab".to_owned());
+            commands.push("acme a\\b".to_owned());
+            for command in commands {
+                let run = [entry];
+                assert!(is_ask(&lifted(&command, &[], &run)), "{entry} / {command}");
+            }
+        }
+    }
+
+    #[test]
+    fn e27_t04_c5_a_variable_set_in_a_part_before_lifts_nothing() {
+        let run = ["acme test"];
+        for command in [
+            "PATH=/tmp/x; acme test",
+            "PATH=/tmp/x && acme test",
+            "PATH=/tmp/x\nacme test",
+            "A=1; ls; acme test",
+            "export PATH=/tmp/x; acme test",
+            "acme test; PATH=/tmp/x; acme test",
+        ] {
+            assert!(is_ask(&lifted(command, &[], &run)), "{command}");
+        }
+    }
+
+    #[test]
+    fn e27_t04_c2_a_bang_is_a_plain_word() {
+        assert!(passes("acme !", &[], &["acme !"]));
+        assert!(is_ask(&lifted("acme", &[], &["acme !"])));
+    }
+
+    #[test]
+    fn e27_t04_c2_the_first_entry_that_fits_lifts_and_the_others_do_not_matter() {
+        let run = ["other thing", "acme test", "acme"];
+        assert!(passes("acme test", &[], &run));
+        assert!(passes("acme anything", &[], &run));
+        assert!(is_ask(&lifted("acme2 anything", &[], &run)));
+    }
+
+    #[test]
+    fn e27_t04_c3_every_part_of_a_chain_is_judged_on_its_own() {
+        let run = ["acme test"];
+        assert!(is_ask(&lifted("acme test && curl x", &[], &run)));
+        let said = lifted("acme test; git push --force", &[], &run);
+        assert!(is_deny(&said), "{said:?}");
+        assert!(is_ask(&lifted("acme test | sh", &[], &run)));
+        assert!(is_ask(&lifted("curl x | acme test", &[], &run)));
+        assert!(is_ask(&lifted("curl x; acme test", &[], &run)));
+        assert!(is_ask(&lifted("acme test || curl x", &[], &run)));
+        assert!(is_ask(&lifted("acme test\ncurl x", &[], &run)));
+        assert!(is_ask(&lifted("acme test & curl x", &[], &run)));
+        assert!(is_ask(&lifted("acme test |& curl x", &[], &run)));
+        assert!(is_ask(&lifted("acme test | tee out.txt", &[], &run)));
+        assert!(is_ask(&lifted("acme test && acme testing", &[], &run)));
+        assert!(passes("acme test && acme test --x", &[], &run));
+        assert!(passes("acme test\nacme test", &[], &run));
+        assert!(passes("acme test | grep ok", &[], &run));
+        assert!(passes("cd sub && acme test", &[], &run));
+        // A part that is a check is lifted only as the whole line.
+        assert!(is_ask(&lifted(
+            "acme check && curl x",
+            &["acme check"],
+            &[]
+        )));
+        assert!(is_ask(&lifted(
+            "acme check && curl x",
+            &["acme check"],
+            &["acme test"]
+        )));
+    }
+
+    #[test]
+    fn e27_t04_c4_a_command_that_cannot_be_taken_apart_is_asked_with_an_entry() {
+        let run = ["acme test"];
+        for command in [
+            "acme test $(curl x)",
+            "acme test `curl x`",
+            "acme test $HOME",
+            "acme test \"$HOME\"",
+            "acme test ${HOME}",
+            "acme test \"`x`\"",
+            "(acme test)",
+            "{ acme test; }",
+            "acme test; (curl x)",
+            "acme test <<EOF\nx\nEOF",
+            "acme test <<< text",
+            "acme test <(curl x)",
+            "acme test >(curl x)",
+            "acme test > $(x)",
+            "acme test > \"$F\"",
+            "acme test 'open",
+            "acme test \"open",
+            "acme test \\",
+            "acme test # comment",
+            "acme test; # comment",
+            "$X test",
+            "acme $X",
+            "acme test \"a$b\"",
+        ] {
+            assert!(is_ask(&lifted(command, &[], &run)), "{command}");
+        }
+        let checks = ["acme check $(x)", "acme check `x`", "acme check $X"];
+        for check in checks {
+            assert!(is_ask(&lifted(check, &checks, &[])), "{check}");
+        }
+        assert!(is_ask(&lifted("acme test", &[], &[]))); // the control
+    }
+
+    #[test]
+    fn e27_t04_c4_a_redirection_into_a_protected_file_is_asked_as_before() {
+        let run = ["acme test"];
+        for command in [
+            "acme test > .tool/settings.json",
+            "acme test >> .tool/settings.local.json",
+            "acme test > TOOL.md",
+            "acme test 2> .tool/settings.json",
+            "acme test &> .tool/settings.json",
+            "acme test && acme test > ./.tool/settings.json",
+            "acme test | acme test > .tool/settings.json",
+            "acme test > 'TOOL.md'",
+        ] {
+            let before = lifted(command, &[], &[]);
+            let now = lifted(command, &[], &run);
+            assert_eq!(now, before, "{command}");
+            assert!(!matches!(now, Decision::Allow), "{command}: {now:?}");
+        }
+        let checks = ["acme check > TOOL.md"];
+        let said = lifted("acme check > TOOL.md", &checks, &[]);
+        assert_eq!(said, lifted("acme check > TOOL.md", &[], &[]));
+        assert!(!matches!(said, Decision::Allow));
+        assert!(passes("acme test > out.txt", &[], &run));
+    }
+
+    #[test]
+    fn e27_t04_c5_a_variable_in_front_makes_the_part_not_match() {
+        let run = ["acme test"];
+        for command in [
+            "NODE_OPTIONS=x acme test",
+            "PATH=x acme test",
+            "A=1 B=2 acme test",
+            "A= acme test",
+            "_A=1 acme test",
+            "LD_PRELOAD=/tmp/x.so acme test",
+            "A=1 acme test && acme test",
+            "acme test && A=1 acme test",
+            "A=\"b c\" acme test",
+        ] {
+            assert!(is_ask(&lifted(command, &[], &run)), "{command}");
+        }
+        // After the program a variable is an argument.
+        assert!(passes("acme test A=1", &[], &run));
+        // A variable in front of a whole check line is no part of a line.
+        assert!(is_ask(&lifted("A=1 acme check", &["acme check"], &[])));
+    }
+
+    #[test]
+    fn e27_t04_c5_a_wrapper_or_a_background_makes_the_part_not_match() {
+        let run = ["acme test"];
+        for command in [
+            "time acme test",
+            "nohup acme test",
+            "command acme test",
+            "rtk acme test",
+            "env acme test",
+            "env A=1 acme test",
+            "sudo acme test",
+            "xargs acme test",
+            "nice acme test",
+            "timeout 5 acme test",
+            "exec acme test",
+            "eval acme test",
+            "sh -c 'acme test'",
+            "bash -c \"acme test\"",
+            "acme test &",
+            "acme test&",
+            "acme test & acme test",
+        ] {
+            assert!(is_ask(&lifted(command, &[], &run)), "{command}");
+        }
+    }
+
+    #[test]
+    fn e27_t04_c5_an_entry_of_a_wrapper_or_a_shell_lifts_no_more_than_a_script() {
+        for entry in ["env", "sudo", "xargs", "eval", "exec", "env A=1 b"] {
+            let run = [entry];
+            assert!(is_ask(&lifted(entry, &[], &run)), "{entry}");
+            assert!(is_ask(&lifted(&format!("{entry} curl x"), &[], &run)));
+        }
+        let run = ["sh"];
+        assert!(passes("sh scripts/a.sh", &[], &run));
+        assert!(passes("/bin/sh scripts/a.sh", &[], &["/bin/sh"]));
+        for command in [
+            "sh",
+            "sh -c 'curl x'",
+            "sh -s",
+            "sh -ec 'x'",
+            "echo x | sh",
+            "sh < script.txt",
+            "bash -c x",
+        ] {
+            let run = ["sh", "bash", "/bin/sh"];
+            assert!(is_ask(&lifted(command, &[], &run)), "{command}");
+        }
+        let run = ["sh scripts/a.sh"];
+        assert!(passes("sh scripts/a.sh", &[], &run));
+        assert!(is_ask(&lifted("sh scripts/b.sh", &[], &run)));
+        assert!(is_ask(&lifted("sh -c scripts/a.sh", &[], &run)));
+    }
+
+    #[test]
+    fn e27_t04_c6_a_refusal_stays_with_an_entry_for_git() {
+        let run = ["git", "git push", "git push --force", "git commit"];
+        for command in [
+            "git push --force origin work",
+            "git push -f",
+            "git push origin main",
+            "git commit --no-verify -m x",
+            "git -c core.hooksPath=/dev/null commit -m x",
+            "GIT_DIR=x git status",
+            "DEVFLOW_COMMIT=1 git commit -m x",
+            "acme test; DEVFLOW_COMMIT=1 acme test",
+        ] {
+            let with = lifted(command, &[], &run);
+            let without = lifted(command, &[], &[]);
+            assert_eq!(with, without, "{command}");
+        }
+        assert!(is_deny(&lifted("git push --force origin work", &[], &run)));
+    }
+
+    #[test]
+    fn e27_t04_c6_a_step_of_the_developer_stays_with_an_entry() {
+        let run = ["devflow", "devflow release ship", "devflow epic accept"];
+        for command in [
+            "devflow release ship",
+            "devflow epic accept",
+            "devflow epic close",
+            "devflow fix ship",
+            "devflow unknownthing",
+            "devflow rights grant git",
+            "hostx own list",
+            "hostx other list",
+        ] {
+            let with = lifted(command, &[], &run);
+            let without = lifted(command, &[], &[]);
+            assert_eq!(with, without, "{command}");
+            assert!(!matches!(with, Decision::Allow), "{command}");
+        }
+        let run = ["hostx", "hostx own"];
+        for command in ["hostx own list", "hostx other list"] {
+            assert!(is_ask(&lifted(command, &[], &run)), "{command}");
+        }
+    }
+
+    #[test]
+    fn e27_t04_c6_a_step_that_needs_a_right_or_a_proof_still_does() {
+        let command = "git push origin feature/E07-T02-x";
+        let run = ["git push"];
+        let missing = || Proof::Missing("the proof of E07-T02 is for other code".to_owned());
+        // No right: asked, as without the entry.
+        assert!(is_ask(&lifted_with(
+            command,
+            &[],
+            &run,
+            &[],
+            Proof::Complete
+        )));
+        // A right but no proof: stopped.
+        let said = lifted_with(command, &[], &run, &["git"], missing());
+        assert!(is_deny(&said), "{said:?}");
+        let checks = [command];
+        let said = lifted_with(command, &checks, &[], &["git"], missing());
+        assert!(is_deny(&said), "{said:?}");
+        assert!(is_ask(&lifted_with(
+            command,
+            &checks,
+            &[],
+            &[],
+            Proof::Complete
+        )));
+        assert_eq!(
+            lifted_with(command, &checks, &run, &["git"], Proof::Complete),
+            Decision::Allow
+        );
+    }
+
+    #[test]
+    fn e27_t04_c6_a_program_with_a_question_of_its_own_is_asked_with_an_entry() {
+        let run = ["rm", "sed", "find", "awk", "tee", "mv", "cp", "bd"];
+        for command in [
+            "rm -rf target",
+            "sed -i s/a/b/ file",
+            "find . -delete",
+            "awk 'BEGIN{system(\"x\")}'",
+            "tee out.txt",
+            "mv a b",
+            "cp a b",
+            "bd close x",
+        ] {
+            let with = lifted(command, &[], &run);
+            assert_eq!(with, lifted(command, &[], &[]), "{command}");
+            assert!(is_ask(&with), "{command}");
+        }
+        let checks = ["rm -rf target"];
+        assert!(is_ask(&lifted("rm -rf target", &checks, &[])));
+    }
+
+    #[test]
+    fn e27_t04_c6_an_entry_does_not_lift_a_known_program_into_a_refusal() {
+        // `git push --force` and a release are decided by devflow, not by the list.
+        let checks = ["git push --force", "devflow release ship"];
+        for check in checks {
+            let with = lifted(check, &checks, &[]);
+            assert_eq!(with, lifted(check, &[], &[]), "{check}");
+            assert!(!matches!(with, Decision::Allow), "{check}");
+        }
+    }
+
+    #[test]
+    fn e27_t05_c2_a_program_of_a_language_is_asked_as_any_unknown_program() {
+        // What devflow refused or asked as a step of the developer stays asked, not allowed.
+        for command in [
+            "cargo publish",
+            "cargo yank",
+            "cargo test",
+            "cargo build",
+            "rustc x.rs",
+        ] {
+            let decision = lifted(command, &[], &[]);
+            assert!(
+                matches!(&decision, Decision::Ask(text) if text.contains("not known")),
+                "{command}: {decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn e27_t05_c2_the_same_rule_lifts_the_commands_of_every_language() {
+        for command in [
+            "cargo test",
+            "npm test",
+            "go test ./...",
+            "python -m pytest",
+        ] {
+            assert!(is_ask(&lifted(command, &[], &[])), "{command}");
+            assert_eq!(
+                lifted(command, &[command], &[]),
+                Decision::Allow,
+                "{command}"
+            );
+            assert_eq!(
+                lifted(command, &[], &[command]),
+                Decision::Allow,
+                "{command}"
+            );
+        }
+        // The rest of the line is judged on its own, whatever the language.
+        assert!(is_ask(&lifted(
+            "cargo test && npm test",
+            &["cargo test"],
+            &["cargo test"]
+        )));
+    }
+
+    #[test]
+    fn e27_t05_c2_a_check_or_an_entry_lifts_only_the_question() {
+        let run = ["cargo publish"];
+        assert_eq!(lifted("cargo publish", &[], &run), Decision::Allow);
+        assert!(is_ask(&lifted("cargo yank", &[], &run)));
+        assert!(is_deny(&lifted(
+            "cargo test; git push --force",
+            &["cargo test"],
+            &["cargo test"]
+        )));
+    }
+
+    #[test]
+    fn e27_t04_c7_without_a_list_and_without_checks_nothing_is_lifted() {
+        for command in [
+            "acme test",
+            "acme check",
+            "acme test && acme check",
+            "sh scripts/a.sh",
+        ] {
+            assert!(is_ask(&lifted(command, &[], &[])), "{command}");
+        }
+        // An empty entry or a blank check lifts nothing, not even an empty command line.
+        assert!(is_ask(&lifted("acme test", &[""], &[""])));
+        assert!(is_ask(&lifted("acme test", &["  "], &["  "])));
     }
 }

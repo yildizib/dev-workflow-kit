@@ -389,7 +389,7 @@ fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green
     let dir = on_release(
         "release-verify-red",
         "true",
-        &[("lint", "false"), ("tests", "false")],
+        &[("lint", "false"), ("tests", "true")],
     )
     .unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
@@ -397,7 +397,7 @@ fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green
     assert!(text.contains("is not verified"), "{text}");
     let proof = proof(&dir);
     assert!(proof.contains("- lint: failed"), "{proof}");
-    assert!(proof.contains("- tests: failed"), "{proof}");
+    assert!(proof.contains("- tests: not run"), "{proof}");
     assert!(proof.contains("Result: not verified"), "{proof}");
     assert!(!proof.contains("Result: verified"), "{proof}");
 }
@@ -479,6 +479,32 @@ fn e25_t03_c1_release_verify_runs_the_setup_every_time() -> io::Result<()> {
         proof.contains("Result: not verified: setup failed\n"),
         "{proof}"
     );
+    Ok(())
+}
+
+#[test]
+fn e27_t05_c4_release_verify_gives_the_coverage_command_what_changed_since_the_last_release()
+-> io::Result<()> {
+    let keep = "printf '%s\\n' {changed_files} > \"$(git rev-parse --git-common-dir)/words\"";
+    let dir = on_release("release-coverage", "true", &[("coverage", keep)])?;
+    let words = || fs::read_to_string(dir.path().join(".git/words"));
+    fs::write(dir.path().join("old.txt"), "x")?;
+    dir.commit_all()?;
+    // Without a release before it, every file of the code is named.
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let all = words()?;
+    for file in ["old.txt", ".devflow/config.yml"] {
+        assert!(all.lines().any(|line| line == file), "{file}: {all}");
+    }
+    dir.git(&["tag", "v0.1.0"])?;
+    fs::write(dir.path().join("new.txt"), "x")?;
+    // A file that is gone is not named.
+    fs::remove_file(dir.path().join("old.txt"))?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(words()?, "new.txt\n");
     Ok(())
 }
 
@@ -1736,4 +1762,26 @@ fn e25_t04_c4_a_decision_record_names_the_place_of_the_copies() {
     ] {
         assert!(record.contains(part), "{part}");
     }
+}
+
+#[test]
+fn e27_t02_c2_the_full_qa_of_a_release_runs_every_check_whatever_when_says() -> io::Result<()> {
+    let dir = on_release("release-when", "true", &[])?;
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    fs::write(
+        &config,
+        format!("{text}when:\n  format: epic\n  lint: epic\n  build: epic\n"),
+    )?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = proof(&dir);
+    for check in CHECKS {
+        assert!(
+            proof.contains(&format!("- {check}: passed")),
+            "{check}: {proof}"
+        );
+    }
+    Ok(())
 }

@@ -34,6 +34,9 @@ fn decide_for(command: &str, granted: &[&str], base: Option<&str>) -> Decision {
         proof: &complete,
         protected: &[],
         hosts: &hosts,
+        checks: &[],
+        run: &[],
+        unreadable: None,
     };
     decide(&Shell { command }, &context)
 }

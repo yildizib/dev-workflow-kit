@@ -222,4 +222,21 @@ mod tests {
         };
         assert_eq!(found, expected);
     }
+
+    #[test]
+    fn e27_t03_c5_the_new_configuration_has_the_list_run_empty_with_its_comment() {
+        let text = include_str!("kit/config.yml");
+        let (before, after) = text.split_once("\nrun:\n").unwrap();
+        let comment: Vec<&str> = before
+            .lines()
+            .rev()
+            .take_while(|line| line.starts_with('#'))
+            .collect();
+        let comment = comment.join(" ");
+        assert!(comment.contains("without a question"), "{comment}");
+        assert!(comment.contains("Only the developer changes"), "{comment}");
+        let found = config::read(CONFIG, text).unwrap();
+        assert_eq!(found.run, Vec::<String>::new());
+        assert!(after.starts_with("\nvalues:"), "{after}");
+    }
 }

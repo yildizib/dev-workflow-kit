@@ -82,7 +82,7 @@ fn e07_t08_c3_a_redirection_does_not_write_what_an_edit_may_not() {
     }
     for command in [
         "echo x > notes.txt",
-        "cargo test > /tmp/out.txt 2>&1",
+        "ls > /tmp/out.txt 2>&1",
         "git status 2>/dev/null",
     ] {
         assert_eq!(say(&dir, command).unwrap().0, "allow", "{command}");

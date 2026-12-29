@@ -12,6 +12,7 @@ Status: accepted (2026-12-21). Based on the decision records 0001, 0003, 0004, 0
 | No `unwrap`, `expect`, `panic!` outside tests | clippy lints in `Cargo.toml` |
 | No dependencies | a test that reads `Cargo.toml` |
 | Direction of the layers | a test that reads the `use` lines (0006) |
+| No name of a language tool, test tool or report format in `src/` | a test that reads the files (`no_language.rs`) |
 
 The rest of this file is checked in the reviews.
 
@@ -32,7 +33,7 @@ The rest of this file is checked in the reviews.
 
 ## Processes and files
 
-- Child processes get an argument list. Only the check commands of the configuration run through `sh -c`; changed file names reach them as arguments, never pasted into the command line.
+- Child processes get an argument list. Only the check commands of the configuration run through `sh -c`; changed file names reach them as arguments, never pasted into the command line, with `./` before a name that starts with `-`. `{changed_files}` of the coverage command stands for these arguments.
 - A file is written to a temporary file beside it and then renamed.
 - Paths may contain spaces and non-ASCII characters; git output is read with `-z`.
 
