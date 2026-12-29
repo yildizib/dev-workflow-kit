@@ -177,7 +177,7 @@ Out of scope: other hosts than GitHub
 Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G01, G03, G13, G14. New setting `raise_version:`, which changes what E21 left out of scope: the project gives the command, devflow runs it.
 
 ### E27 any-language
-status: in_progress | depends: E26
+status: completed | depends: E26
 Goal: A project in any language proves its criteria with every kind of test, and its everyday commands run without a question.
 Out of scope: adapters for languages; rules for the tools of a language in the program
 Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G05, G06, G07, G09, G10. New settings: `when:`, which says in which stage a check runs first, and the list `run:`. The commands of the project write one line for each test, `passed`, `failed` or `skipped`, and the command for the coverage decides itself; the program knows no language, no test tool and no report format, Rust included.
