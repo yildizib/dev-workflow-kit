@@ -1,11 +1,11 @@
 # E26 first-day: tasks
 
 ## T01 branch-from-the-name
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#403 | branch: feature/E26-T01-branch-from-the-name | pr: | depends: none
 Goal: The name of a task may be written as people write it.
-- [ ] E26-T01-C1: `## T02 Card registration` starts on the branch `feature/E03-T02-card-registration`: lower case, and one `-` for everything between that is no letter and no digit.
-- [ ] E26-T01-C2: `epic check` refuses a name that has no letter and no digit, with its line, so `task start` never fails on the name of a branch.
-- [ ] E26-T01-C3: A task that is open already keeps the branch that its status line names, and every command finds it there.
+- [x] E26-T01-C1: `## T02 Card registration` starts on the branch `feature/E03-T02-card-registration`: lower case, and one `-` for everything between that is no letter and no digit.
+- [x] E26-T01-C2: `epic check` refuses a name that has no letter and no digit, with its line, so `task start` never fails on the name of a branch.
+- [x] E26-T01-C3: A task that is open already keeps the branch that its status line names, and every command finds it there.
 Out of scope: the names of epics
 Documents: docs/commands.md
 

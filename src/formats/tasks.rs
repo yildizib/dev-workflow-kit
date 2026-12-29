@@ -7,7 +7,7 @@ use std::fmt;
 use std::iter::Peekable;
 use std::str::FromStr;
 
-use super::terms::{EpicId, Mistake, ReadError, Status, number};
+use super::terms::{EpicId, Mistake, ReadError, Status, branch_word, number};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
@@ -352,6 +352,10 @@ fn is_task_heading(line: &str) -> bool {
         .is_some_and(|rest| !rest.starts_with('#'))
 }
 
+/// The bytes that the name of a task can have in the name of its branch. Git keeps a branch as
+/// a file, whose name can have 255.
+const LONGEST_NAME: usize = 200;
+
 fn task_heading(line: &str) -> Result<(TaskId, String), String> {
     let broken = |why: &str| format!("broken task heading '{line}': {why}; expected '## T02 name'");
     let (id, name) = line
@@ -360,7 +364,11 @@ fn task_heading(line: &str) -> Result<(TaskId, String), String> {
         .filter(|(_, name)| !name.trim().is_empty())
         .ok_or_else(|| broken("the ID or the name is missing"))?;
     let id = id.parse().map_err(|why: String| broken(&why))?;
-    Ok((id, name.trim().to_owned()))
+    match branch_word(name).len() {
+        0 => Err(broken("the name has no letter and no digit")),
+        1..=LONGEST_NAME => Ok((id, name.trim().to_owned())),
+        _ => Err(broken("the name is too long for a branch")),
+    }
 }
 
 /// Reads `status: planned | issue: | branch: | pr: | depends: T01, T02`.

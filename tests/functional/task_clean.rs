@@ -201,3 +201,22 @@ fn e05_t09_c3_next_and_status_name_the_same_step() {
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("No epic is open"), "{text}");
 }
+
+#[test]
+fn e26_t01_c3_the_cleanup_finds_the_branch_of_the_status_line() -> io::Result<()> {
+    let (dir, remote) = finished("clean-old-branch", "")?;
+    let old = "feature/E02-T01-Old_name";
+    let own = "feature/E02-T01-card";
+    dir.git(&["branch", "--move", own, old])?;
+    dir.git(&["push", "--quiet", "origin", old])?;
+    dir.git(&["push", "--quiet", "origin", "--delete", own])?;
+    let file = dir.path().join(FILE);
+    let text = fs::read_to_string(&file)?.replace(own, old);
+    fs::write(&file, text)?;
+    dir.commit_all()?;
+    let (code, said) = clean(&dir)?;
+    assert_eq!(code, Some(0), "{said}");
+    let left = branches(&dir, &remote)?;
+    assert!(!left.contains(old), "{left}");
+    Ok(())
+}
