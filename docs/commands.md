@@ -47,7 +47,7 @@ Shows the branch, the code fingerprint, the releases with their epics, the tasks
 
 ### `devflow setup check`
 
-Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
+Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. When `trackers:` names a host, it also says whether the release workflow of the host is there; `devflow migrate kit` writes a missing one, also when the rest of the kit is current. That line never changes the exit. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
 
 ### `devflow setup <agent> [--remove]`
 
