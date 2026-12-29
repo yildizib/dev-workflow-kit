@@ -145,3 +145,19 @@ The same container and the same product, with the devflow of the branch of E25-T
 - A second build of devflow with the same version does not renew the copy of a project; this concerns only the work on devflow.
 
 The limits of the first test hold here too: the host was a stand-in, and one person played the developer and the agent.
+
+## Third walk: a Node project with E27 (2026-12-29)
+
+The project `subtrack` of the first walk (TypeScript, npm, Node 24) got the devflow of E27 (T01 to T07) in the same container without a network. Its open epic was then walked to its end. The checks run through npm; a test reporter of 15 lines writes the line of each test, and a script of 22 lines passes the threshold and the changed files to the coverage of Node.
+
+| ID | Result | What was seen |
+|---|---|---|
+| G05 | fixed | `tests` ran the unit tests only. The two `[epic]` criteria stayed open at `task verify`, and the lines of `functional` proved them at `epic verify`: red with the name of the test at first, green after the correction. |
+| G06 | fixed | A wrong key in `config.yml` was asked with its line, its name and the known keys. |
+| G07 | fixed | The commands of the checks and those of `run:` (`npm run`, `npx prettier`) ran without a question. `npm install`, `node x.mjs` and the `curl` of a chain were still asked. |
+| G09 | fixed | The first line of the output of `epic verify` is `setup            passed`. |
+| G10 | fixed | The demo names the command of `setup:` before the build. |
+
+`epic verify` stopped at the red `functional` and wrote `end_to_end` and `coverage` as `not run`. The red test was a fault of the test itself; it was corrected in a task of its own.
+
+**New observation, not corrected yet.** A project that still has `results:` cannot go on with its open epic: `task start` refuses the old configuration, and refuses the corrected one too, because it is not committed. The way out was a `docs/` branch with the new configuration and scripts, and then `develop` merged into the epic. The message names what to take out, but not this way. E28 closes `docs/` branches for code (G29), so the way has to stay open there or another one has to be named.

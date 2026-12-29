@@ -68,7 +68,7 @@ Out of scope: other messages (E29)
 Documents: docs/commands.md
 
 ## T07 not-rust
-status: planned | issue: | branch: | pr: | depends: T01, T02, T03, T04, T05, T06
+status: verified | issue: github#427 | branch: feature/E27-T07-not-rust | pr: | depends: T01, T02, T03, T04, T05, T06
 Goal: A project in another language goes through the flow with its own tools, and the findings are tried again.
 - [ ] E27-T07-C1 [epic]: A project made only of shell scripts (check commands, `setup:`, `run:`, a line for each test) goes through `epic start --approved`, a task with a red test, `task verify`, `epic verify` with an `[epic]` criterion proven by the lines of `functional`, and `epic accept`, and the commands of its checks run through the hook without a question.
 - [ ] E27-T07-C2 [manual]: In the container of the field test, G05, G06, G07, G09 and G10 are tried again with a Node project, and the result of each is written into the field test note; the log is shown to the developer.
