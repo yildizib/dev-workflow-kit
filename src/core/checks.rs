@@ -44,6 +44,18 @@ pub fn is_code(file: &Path, guides: &[&str]) -> bool {
         && !guides.iter().any(|name| file == Path::new(name))
 }
 
+/// Whether a file, seen from the root of the repository, is code of the project itself. Not so
+/// are the documents, the pages that every repository has, and the files whose name or folder
+/// starts with a dot, which are settings of devflow, of the agent tools and of the host.
+pub fn is_code_of_project(file: &Path, guides: &[&str]) -> bool {
+    let first = file.iter().next().unwrap_or_default().to_string_lossy();
+    let is_page = file.components().count() == 1
+        && ["README", "LICENSE", "CHANGELOG"]
+            .iter()
+            .any(|page| first.split('.').next() == Some(page));
+    is_code(file, guides) && !first.starts_with('.') && !is_page
+}
+
 fn setting(config: &Config, check: Check) -> Setting<'_> {
     if let Some(reason) = config.not_applicable.get(&check) {
         return Setting::NotApplicable(reason);
@@ -71,6 +83,25 @@ mod tests {
             (".devflow/config.yml", true),
         ] {
             assert_eq!(is_code(Path::new(file), &["TOOL.md"]), expected, "{file}");
+        }
+    }
+
+    #[test]
+    fn e26_t02_c4_settings_and_pages_are_no_code_of_the_project() {
+        for (file, expected) in [
+            ("docs/plan/plan.md", false),
+            ("AGENTS.md", false),
+            (".devflow/config.yml", false),
+            (".github/workflows/release.yml", false),
+            (".gitignore", false),
+            ("README.md", false),
+            ("LICENSE", false),
+            ("README/a.js", true),
+            ("package.json", true),
+            ("src/.hidden/a.js", true),
+            ("index.js", true),
+        ] {
+            assert_eq!(is_code_of_project(Path::new(file), &[]), expected, "{file}");
         }
     }
 
