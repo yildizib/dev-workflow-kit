@@ -278,3 +278,31 @@ fn e25_t05_c5_the_workflow_of_an_older_devflow_is_renewed_and_a_changed_one_is_n
     assert_eq!(fs::read_to_string(dir.path().join(WORKFLOW))?, changed);
     Ok(())
 }
+
+#[test]
+fn e26_t03_c2_the_workflow_is_written_also_when_the_kit_is_current() -> io::Result<()> {
+    let dir = project("migrate-kit-only-host")?;
+    dir.git(&["checkout", "--quiet", "develop"])?;
+    // Nothing of the kit is older here.
+    let run = migrate(&dir)?;
+    assert!(
+        run.said.contains("kit of this project is current"),
+        "{}",
+        run.said
+    );
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    let text = text.replace("\ntrackers:\n", "\ntrackers: github\n");
+    fs::write(&config, text)?;
+    dir.commit_all()?;
+    let run = migrate(&dir)?;
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    assert_eq!(branch(&dir)?, "kit/devflow-update");
+    let changed = dir.git_answer(&["diff", "--name-only", "develop", "HEAD"])?;
+    assert_eq!(changed.trim(), ".github/workflows/release.yml");
+    // What was missing is there now.
+    let output = dir.devflow(dir.path(), &["setup", "check"])?;
+    let said = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(said.contains("  host files       passed\n"), "{said}");
+    Ok(())
+}
