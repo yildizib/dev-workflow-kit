@@ -1,7 +1,7 @@
 # E27 any-language: tasks
 
 ## T01 results-of-every-test
-status: verified | issue: github#415 | branch: feature/E27-T01-results-of-every-test | pr: | depends: none
+status: completed | issue: github#415 | branch: feature/E27-T01-results-of-every-test | pr: #416 (3e03337) | depends: none
 Goal: A criterion is proven by the lines that the test command itself writes, for every kind of test.
 - [x] E27-T01-C1: The output of `tests`, `functional`, `screen` and `end_to_end` is read for lines `passed <test>`, `failed <test>` and `skipped <test>`; every other line is left alone.
 - [x] E27-T01-C2: A criterion is green when a test with its ID passed and none with its ID failed, in all checks that ran; `epic verify` turns an `[epic]` criterion green that only `functional` proves.
