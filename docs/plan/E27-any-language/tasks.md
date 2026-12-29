@@ -12,7 +12,7 @@ Out of scope: removing the readers of today (T05)
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 8)
 
 ## T02 check-stages
-status: verified | issue: github#421 | branch: feature/E27-T02-check-stages | pr: | depends: T01
+status: completed | issue: github#421 | branch: feature/E27-T02-check-stages | pr: #422 (a8bc2d9) | depends: T01
 Goal: The configuration says when a check runs, and no setting weakens the end of an epic or a release.
 - [x] E27-T02-C1: `when:` moves the first stage of a check to `commit`, `task` or `epic`, and the check runs in every later stage too; a check that is not named keeps its default; an unknown check or stage is refused with its line.
 - [x] E27-T02-C2: `epic verify` and the full QA of a release run every configured check, whatever `when:` says.
