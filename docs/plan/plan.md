@@ -171,7 +171,7 @@ Out of scope: raising the version (E26); a real run against GitHub, which comes 
 Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G15, G17, G18, G19, G20, G21, G23, G24, G30, G31. The approval compares the branch with its own base; a commit written by devflow needs no reading by the agent, while the scanner still runs; `setup:` runs in the copies of the QA, which move out of the project folder; the workflow of the host starts only when `release ship` starts it.
 
 ### E26 first-day
-status: planned | depends: E25
+status: in_progress | depends: E25
 Goal: A new project gets its host, its task branches and its version number without a detour.
 Out of scope: other hosts than GitHub
 Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G01, G03, G13, G14. New setting `raise_version:`, which changes what E21 left out of scope: the project gives the command, devflow runs it.
