@@ -389,7 +389,6 @@ fn classify(segment: &Segment, context: &Context<'_>, is_check: bool) -> Step {
         },
         "git" => git(&rest, context),
         "devflow" => devflow(&rest),
-        "cargo" => cargo(&rest),
         _ => match context.hosts.iter().find(|host| host.program() == program) {
             Some(host) => host_step(*host, &rest, context),
             None => {
@@ -769,21 +768,11 @@ fn devflow(rest: &[&str]) -> Step {
     found
 }
 
-fn cargo(rest: &[&str]) -> Step {
-    let (sub, _) = subcommand(rest);
-    let name = sub.map_or("cargo".to_owned(), |sub| format!("cargo {sub}"));
-    let mut found = step(&name);
-    if matches!(sub, Some("publish" | "yank" | "owner" | "login" | "logout")) {
-        found.developer = Some("it publishes or changes the registry");
-    }
-    found
-}
-
-/// Programs that read, or that build and test here. Anything else is not known.
-const HARMLESS: [&str; 34] = [
+/// Programs that only read or show something. Anything else is not known.
+const HARMLESS: [&str; 32] = [
     "ls", "cat", "head", "tail", "wc", "grep", "rg", "sort", "uniq", "diff", "echo", "printf",
-    "pwd", "cd", "true", "false", "test", "[", "sleep", "date", "which", "rustc", "rustfmt",
-    "mkdir", "touch", "cut", "tr", "jq", "basename", "dirname", "realpath", "stat", "file", "tree",
+    "pwd", "cd", "true", "false", "test", "[", "sleep", "date", "which", "mkdir", "touch", "cut",
+    "tr", "jq", "basename", "dirname", "realpath", "stat", "file", "tree",
 ];
 
 fn other(program: &str, rest: &[&str]) -> Step {
@@ -969,7 +958,6 @@ mod tests {
             "git log --oneline",
             "devflow status",
             "devflow sync status",
-            "cargo test",
             "ls -la",
         ] {
             assert_eq!(
@@ -1062,7 +1050,6 @@ mod tests {
             "devflow plan change --approved reason",
             "devflow init",
             "devflow epic accept",
-            "cargo publish",
         ] {
             let decision = decide_with(command, &all(), feature, Proof::Complete);
             assert!(
@@ -1329,7 +1316,7 @@ mod tests {
             "echo x > \"docs/plan/E01-a/proofs/epic.md\"",
             "echo x > /home/me/shop/.devflow/bin/devflow",
             "echo x > src/../.devflow/version",
-            "cargo test 2> .git/devflow/rights",
+            "acme test 2> .git/devflow/rights",
         ] {
             let decision = decide_with(command, &all(), feature, Proof::Complete);
             assert!(
@@ -1353,8 +1340,8 @@ mod tests {
         // The rest of the shell is not in the way: a file elsewhere, a stream, a read.
         for command in [
             "echo x > notes.txt",
-            "cargo test > /tmp/out.txt 2>&1",
-            "cargo test 2>/dev/null",
+            "ls > /tmp/out.txt 2>&1",
+            "ls 2>/dev/null",
             "echo x > src/docs/plan/E01-a/proofs/T01.md",
             "echo x > sub/TOOL.md",
             "echo x > ../outside/.devflow/version",
@@ -1836,12 +1823,7 @@ mod tests {
 
     #[test]
     fn e27_t04_c6_a_step_of_the_developer_stays_with_an_entry() {
-        let run = [
-            "devflow",
-            "devflow release ship",
-            "devflow epic accept",
-            "cargo publish",
-        ];
+        let run = ["devflow", "devflow release ship", "devflow epic accept"];
         for command in [
             "devflow release ship",
             "devflow epic accept",
@@ -1849,7 +1831,6 @@ mod tests {
             "devflow fix ship",
             "devflow unknownthing",
             "devflow rights grant git",
-            "cargo publish",
             "hostx own list",
             "hostx other list",
         ] {
@@ -1919,13 +1900,71 @@ mod tests {
 
     #[test]
     fn e27_t04_c6_an_entry_does_not_lift_a_known_program_into_a_refusal() {
-        // `cargo publish` and `git push --force` are decided by devflow, not by the list.
-        let checks = ["cargo publish", "git push --force", "devflow release ship"];
+        // `git push --force` and a release are decided by devflow, not by the list.
+        let checks = ["git push --force", "devflow release ship"];
         for check in checks {
             let with = lifted(check, &checks, &[]);
             assert_eq!(with, lifted(check, &[], &[]), "{check}");
             assert!(!matches!(with, Decision::Allow), "{check}");
         }
+    }
+
+    #[test]
+    fn e27_t05_c2_a_program_of_a_language_is_asked_as_any_unknown_program() {
+        // What devflow refused or asked as a step of the developer stays asked, not allowed.
+        for command in [
+            "cargo publish",
+            "cargo yank",
+            "cargo test",
+            "cargo build",
+            "rustc x.rs",
+        ] {
+            let decision = lifted(command, &[], &[]);
+            assert!(
+                matches!(&decision, Decision::Ask(text) if text.contains("not known")),
+                "{command}: {decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn e27_t05_c2_the_same_rule_lifts_the_commands_of_every_language() {
+        for command in [
+            "cargo test",
+            "npm test",
+            "go test ./...",
+            "python -m pytest",
+        ] {
+            assert!(is_ask(&lifted(command, &[], &[])), "{command}");
+            assert_eq!(
+                lifted(command, &[command], &[]),
+                Decision::Allow,
+                "{command}"
+            );
+            assert_eq!(
+                lifted(command, &[], &[command]),
+                Decision::Allow,
+                "{command}"
+            );
+        }
+        // The rest of the line is judged on its own, whatever the language.
+        assert!(is_ask(&lifted(
+            "cargo test && npm test",
+            &["cargo test"],
+            &["cargo test"]
+        )));
+    }
+
+    #[test]
+    fn e27_t05_c2_a_check_or_an_entry_lifts_only_the_question() {
+        let run = ["cargo publish"];
+        assert_eq!(lifted("cargo publish", &[], &run), Decision::Allow);
+        assert!(is_ask(&lifted("cargo yank", &[], &run)));
+        assert!(is_deny(&lifted(
+            "cargo test; git push --force",
+            &["cargo test"],
+            &["cargo test"]
+        )));
     }
 
     #[test]

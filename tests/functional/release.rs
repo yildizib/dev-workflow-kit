@@ -483,6 +483,32 @@ fn e25_t03_c1_release_verify_runs_the_setup_every_time() -> io::Result<()> {
 }
 
 #[test]
+fn e27_t05_c4_release_verify_gives_the_coverage_command_what_changed_since_the_last_release()
+-> io::Result<()> {
+    let keep = "printf '%s\\n' {changed_files} > \"$(git rev-parse --git-common-dir)/words\"";
+    let dir = on_release("release-coverage", "true", &[("coverage", keep)])?;
+    let words = || fs::read_to_string(dir.path().join(".git/words"));
+    fs::write(dir.path().join("old.txt"), "x")?;
+    dir.commit_all()?;
+    // Without a release before it, every file of the code is named.
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let all = words()?;
+    for file in ["old.txt", ".devflow/config.yml"] {
+        assert!(all.lines().any(|line| line == file), "{file}: {all}");
+    }
+    dir.git(&["tag", "v0.1.0"])?;
+    fs::write(dir.path().join("new.txt"), "x")?;
+    // A file that is gone is not named.
+    fs::remove_file(dir.path().join("old.txt"))?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(words()?, "new.txt\n");
+    Ok(())
+}
+
+#[test]
 fn e25_t03_c3_packages_and_the_merge_of_a_release_are_set_up_first() -> io::Result<()> {
     let package = PACKAGE.replace("mkdir", "cmp wanted.txt installed.txt && mkdir");
     let dir = shippable("ship-setup", &[], &package)?;

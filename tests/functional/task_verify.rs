@@ -31,22 +31,25 @@ if [ "$1" = tests ]; then . ./tests.sh; fi
 
 pub const PROOF: &str = "docs/plan/E02-payment/proofs/T01.md";
 
-/// What the test command prints when each of `tests` ended so.
+/// What the test command prints when each of `tests` ended so: `ok`, `FAILED` or `ignored`. It
+/// writes the plain line of each test, as the command of a project does.
 pub fn tests(tests: &[(&str, &str)]) -> String {
-    let count = |result| tests.iter().filter(|(_, r)| *r == result).count();
     let lines: String = tests
         .iter()
-        .map(|(name, result)| format!("test {name} ... {result}\n"))
+        .map(|(name, result)| {
+            let word = match *result {
+                "ok" => "passed",
+                "FAILED" => "failed",
+                _ => "skipped",
+            };
+            format!("{word} {name}\n")
+        })
         .collect();
-    let failed = count("FAILED");
-    format!(
-        "cat <<'END'\nrunning {} tests\n{lines}\ntest result: x. {} passed; {failed} failed; {} \
-         ignored; 0 measured\nEND\nreturn {}\n",
-        tests.len(),
-        count("ok"),
-        count("ignored"),
-        failed.min(1)
-    )
+    let failed = tests
+        .iter()
+        .filter(|(_, result)| *result == "FAILED")
+        .count();
+    format!("cat <<'END'\n{lines}END\nreturn {}\n", failed.min(1))
 }
 
 /// A project whose task E02-T01 is open and committed.
@@ -111,12 +114,10 @@ fn e05_t06_c2_only_a_green_task_is_verified() {
     let dir = started("verify-red", &tests(&GREEN)).unwrap();
     let open = read(&dir, FILE).unwrap();
     let red = [("e02_t01_c1_a", "ok"), ("e02_t01_c1_b", "FAILED")];
-    let broken = tests(&GREEN).replace("test result", "");
     for (script, why) in [
         (tests(&red), "tests failed, E02-T01-C1 is red"),
         (tests(&[("other", "ok")]), ": E02-T01-C1 is empty"),
         (tests(&[("e02_t01_c1", "ignored")]), ": E02-T01-C1 is empty"),
-        (broken, ": tests failed."),
         (
             tests(&GREEN).replace("return 0", "return 3"),
             ": tests failed.",
@@ -157,22 +158,23 @@ fn e05_t06_c2_only_a_green_task_is_verified() {
 }
 
 #[test]
-fn e05_t06_c2_a_report_counts_only_when_it_is_new() {
-    let report = "<testsuite><testcase name=\"E02-T01-C1: a\"/></testsuite>";
-    let write = format!("mkdir -p reports; echo '{report}' > reports/junit.xml\n");
-    let dir = started("verify-report", &write).unwrap();
-    let config = format!("{CONFIG}results:\n  tests: reports/junit.xml\n");
-    change(&dir, ".devflow/config.yml", &config).unwrap();
-    let (code, text) = run(&dir, &["task", "verify"]).unwrap();
-    assert_eq!(code, Some(0), "{text}");
-    dir.commit_all().unwrap();
-    change(&dir, "tests.sh", "true\n").unwrap();
-    let (code, text) = run(&dir, &["task", "verify"]).unwrap();
-    assert_eq!(code, Some(1), "{text}");
-    assert!(
-        text.contains("no new report to reports/junit.xml"),
-        "{text}"
+fn e27_t05_c4_a_coverage_check_of_a_task_gets_what_the_task_changed() -> io::Result<()> {
+    let dir = started("verify-coverage", &tests(&GREEN))?;
+    let config = CONFIG.replace(
+        "coverage: sh check.sh coverage",
+        "coverage: printf '%s\\n' {threshold} {changed_files} > .git/words",
     );
+    let config = config + "when:\n  coverage: task\n";
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let words = read(&dir, ".git/words")?;
+    assert!(words.starts_with("80\n"), "{words}");
+    for file in ["check.sh", "tests.sh"] {
+        assert!(words.lines().any(|line| line == file), "{file}: {words}");
+    }
+    assert!(!words.contains("docs/"), "{words}");
+    Ok(())
 }
 
 #[test]

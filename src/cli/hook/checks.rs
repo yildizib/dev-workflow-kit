@@ -193,7 +193,8 @@ impl Run<'_> {
             let name = check.name();
             match setting {
                 Setting::Command(command) => {
-                    if !self.command(name, command, &files)? {
+                    let line = checks::command(config, check, command);
+                    if !self.command(name, &line, &files)? {
                         // The step is refused already; the checks after it would only take time.
                         failed = Some(name);
                         break;

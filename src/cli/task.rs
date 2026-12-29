@@ -25,7 +25,7 @@ pub use finish::{finish, trailers};
 pub use next::{next, next_step};
 pub use review::{Reading, add_debt, record as record_review, show as show_review};
 pub use start::{block, start, unblock};
-pub use verify::{Outcome, run_checks, run_prepared, set_up, verify};
+pub use verify::{Outcome, changed_code, run_checks, run_prepared, set_up, verify};
 
 /// The task whose branch is checked out.
 struct Own {

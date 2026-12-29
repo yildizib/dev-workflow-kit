@@ -205,7 +205,7 @@ fn e27_t04_c5_a_variable_or_a_wrapper_in_front_makes_the_part_not_match() {
 
 #[test]
 fn e27_t04_c6_an_entry_lifts_only_the_question_for_an_unknown_program() {
-    let config = "checks:\n  tests: git push --force\nrun:\n  - git\n  - devflow\n  - cargo publish\n  - rm\n  - gh\n";
+    let config = "checks:\n  tests: git push --force\nrun:\n  - git\n  - devflow\n  - rm\n  - gh\n";
     let dir = project("lift-c6", config).unwrap();
     let plain = project("lift-c6-plain", "checks:\n  format: true\n").unwrap();
     let commands = [
@@ -217,7 +217,6 @@ fn e27_t04_c6_an_entry_lifts_only_the_question_for_an_unknown_program() {
         "devflow release ship",
         "devflow epic accept",
         "devflow rights grant git",
-        "cargo publish",
         "rm -rf target",
         "gh pr merge 1",
         "gh issue create",
@@ -226,6 +225,42 @@ fn e27_t04_c6_an_entry_lifts_only_the_question_for_an_unknown_program() {
     assert_eq!(answer(&dir, "git push --force origin work"), "deny");
     assert_eq!(answer(&dir, "git push --force"), "deny");
     assert_ne!(answer(&dir, "devflow release ship"), "allow");
+}
+
+#[test]
+fn e27_t05_c2_the_commands_of_every_language_follow_one_rule() {
+    let config = "checks:\n  tests: cargo test --lib\n  lint: npm run lint\n\
+                  run:\n  - go test\n  - cargo build\n";
+    let dir = project("lift-c5-rule", config).unwrap();
+    let plain = project("lift-c5-plain", "checks:\n  format: true\n").unwrap();
+    assert_all(
+        &dir,
+        &[
+            "cargo test --lib",
+            "npm run lint",
+            "go test ./...",
+            "cargo build --release",
+        ],
+        "allow",
+    );
+    // What is not named is asked, whatever the language; `cargo` has no rule of its own.
+    let others = [
+        "cargo test",
+        "cargo publish",
+        "cargo yank --version 1",
+        "cargo login",
+        "npm publish",
+        "go build",
+        "rustc x.rs",
+        "rustfmt x.rs",
+    ];
+    assert_all(&dir, &others, "ask");
+    assert_all(&plain, &others, "ask");
+    assert_all(
+        &plain,
+        &["cargo test --lib", "go test ./...", "npm run lint"],
+        "ask",
+    );
 }
 
 #[test]

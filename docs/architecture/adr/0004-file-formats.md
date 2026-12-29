@@ -9,8 +9,8 @@ The configuration, the test results and the coverage report need formats we can 
 ## Decision
 
 - Configuration: `.devflow/config.yml` in a small subset of YAML: keys, one level of nesting, plain values and lists. Anything else is an error with its line number.
-- Test results: JUnit XML, or the text output of `cargo test`.
-- Coverage: LCOV.
+- Test results: JUnit XML, or the text output of `cargo test`. (Replaced by 0012.)
+- Coverage: LCOV. (Replaced by 0012.)
 - Plan files: the Markdown patterns of the product document, section 11. A line devflow does not understand is an error with file and line, never skipped silently.
 
 ## Consequences

@@ -5,16 +5,15 @@ use std::io::Write;
 use std::path::Path;
 
 use super::review::{self, ready};
-use crate::adapters::agents;
 use crate::adapters::background::{EPIC_VERIFY_RUN, Slot, Standing};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::{DocumentError, today};
 use crate::cli::release::{Found, check_version};
-use crate::cli::task::{OnEpic, Outcome, run_checks, seal, set_up};
+use crate::cli::task::{OnEpic, Outcome, changed_code, run_checks, seal, set_up};
 use crate::cli::{Exit, epic::check_open};
 use crate::core::kit::{CONFIG, WORK};
-use crate::core::{checks, coverage, criteria, release, version};
+use crate::core::{criteria, release, version};
 use crate::formats::config::{Check, Config, Stage};
 use crate::formats::plan::Fix;
 use crate::formats::proof::{self, Proof, Row};
@@ -262,15 +261,10 @@ fn work(
         .any(|criterion| criterion.proof != ProofKind::Manual);
     // The end of an epic runs every check, whatever `when:` says.
     let stage = if is_fix { Stage::Task } else { Stage::Epic };
-    let mut outcome = run_checks(&folder, &config, needs_tests, stage, out)?;
-
-    let changed = repository.changed(WORK, commit)?;
-    let changed: Vec<String> = changed
-        .iter()
-        .filter(|file| checks::is_code(file, &agents::guide_files()))
-        .map(|file| file.display().to_string())
-        .collect();
-    let coverage = coverage_of(&folder, &config, &changed, &mut outcome)?;
+    // The work against `develop`: the command of `coverage` gets these files.
+    let changed = changed_code(repository, Some(WORK), commit)?;
+    let mut outcome = run_checks(&folder, &config, needs_tests, stage, &changed, out)?;
+    let coverage = coverage_of(&config, &changed, &outcome);
 
     writeln!(out)?;
     let mut rows = Vec::new();
@@ -348,41 +342,20 @@ fn work(
     }))
 }
 
-/// The coverage of the changed files, as a line for the demo. A shortfall is a problem.
-fn coverage_of(
-    folder: &Path,
-    config: &Config,
-    changed: &[String],
-    outcome: &mut Outcome,
-) -> Result<Option<String>, DocumentError> {
-    let Some(report) = config.results.coverage.as_deref() else {
-        return Ok(None);
-    };
-    if !outcome
+/// What the command of `coverage` was told, as a line for the demo. Its exit code decided: when
+/// it failed, the check is a problem already.
+fn coverage_of(config: &Config, changed: &[String], outcome: &Outcome) -> Option<String> {
+    let is_passed = outcome
         .checks
         .iter()
-        .any(|(name, result)| name == Check::Coverage.name() && result == "passed")
-    {
-        return Ok(None);
-    }
-    let text = project_files::text(folder, report)?.unwrap_or_default();
-    let threshold = config.values.coverage_threshold;
-    Ok(Some(match coverage::of_files(&text, changed) {
-        None => {
-            "the report names none of the changed files, so there is nothing to reach".to_owned()
-        }
-        Some((reached, counted)) => {
-            if let Some(problem) = coverage::problem(reached, counted, threshold) {
-                outcome.problems.push(problem.clone());
-                problem
-            } else {
-                format!(
-                    "the tests reach {reached} of {counted} lines of the changed code, and the \
-                     threshold is {threshold}%"
-                )
-            }
-        }
-    }))
+        .any(|(name, result)| name == Check::Coverage.name() && result == "passed");
+    is_passed.then(|| {
+        format!(
+            "the command passed with a threshold of {}% and {} changed files",
+            config.values.coverage_threshold,
+            changed.len()
+        )
+    })
 }
 
 fn row(

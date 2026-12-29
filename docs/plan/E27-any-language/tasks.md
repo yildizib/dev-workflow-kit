@@ -47,7 +47,7 @@ Out of scope: a list of commands that are always refused
 Documents: docs/commands.md, docs/brainstorm/2026-12-28-flows-0-4-0.md
 
 ## T05 no-language-in-the-core
-status: planned | issue: | branch: | pr: | depends: T01, T04
+status: in_progress | issue: github#423 | branch: feature/E27-T05-no-language-in-the-core | pr: | depends: T01, T04
 Goal: The program has no special case for a language, a test tool or a report format, Rust included.
 - [ ] E27-T05-C1: No name of a language tool, a test tool or a report format is in `src/` outside its tests; an architecture test checks it.
 - [ ] E27-T05-C2: One rule holds for the commands of every language: the checks and `run:` are not asked, the rest is.

@@ -22,7 +22,6 @@ pub struct Config {
     pub not_applicable: BTreeMap<Check, String>,
     /// The first stage in which a check runs, for the checks that the project moves.
     pub when: BTreeMap<Check, Stage>,
-    pub results: Results,
     /// Paths that a cleanup may delete.
     pub temporary: Vec<String>,
     pub generated: Vec<String>,
@@ -35,6 +34,17 @@ pub struct Config {
     /// by its words; only the developer changes the list.
     pub run: Vec<String>,
 }
+
+/// What `results:` said before: the reports that devflow read. Nothing takes it in, and the
+/// message says what does.
+const GONE_RESULTS: &str = "'results' is not read any more: the command of a check writes the \
+    lines `passed <test>`, `failed <test>` or `skipped <test>` itself, and the command of \
+    `coverage` gets `{threshold}` and `{changed_files}`; take 'results' out";
+
+/// Where the command takes the threshold, in percent of the lines.
+pub const THRESHOLD: &str = "{threshold}";
+/// Where the command takes the files that the work changed, each as one word of the shell.
+pub const CHANGED_FILES: &str = "{changed_files}";
 
 /// Where the command that raises the version takes the number.
 pub const NUMBER: &str = "{version}";
@@ -75,13 +85,6 @@ impl Package {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tracker {
     Github,
-}
-
-/// Where the commands write their reports.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Results {
-    pub tests: Option<String>,
-    pub coverage: Option<String>,
 }
 
 /// What a project may change, inside its limits.
@@ -191,6 +194,16 @@ pub fn read(file: &str, text: &str) -> Result<Config, ReadError> {
         })
 }
 
+/// Whether every place of the files stands alone. Inside quotes or beside other text the files
+/// would not be one word each.
+fn is_alone(template: &str) -> bool {
+    let is_edge = |c: Option<char>| c.is_none_or(char::is_whitespace);
+    template.match_indices(CHANGED_FILES).all(|(at, place)| {
+        is_edge(template[..at].chars().next_back())
+            && is_edge(template[at + place.len()..].chars().next())
+    })
+}
+
 fn config(sections: Vec<Section>) -> Result<Config, Problem> {
     let mut config = Config::default();
     for section in sections {
@@ -229,6 +242,13 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
                     if config.not_applicable.contains_key(&check) {
                         return Err(contradiction(&entry));
                     }
+                    if check == Check::Coverage && !is_alone(&entry.value) {
+                        let message = format!(
+                            "{CHANGED_FILES} stands alone, with a space on each side and without \
+                             quotes: each file is one word already"
+                        );
+                        return Err((entry.line, message));
+                    }
                     config.commands.insert(check, entry.value);
                 }
             }
@@ -259,16 +279,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
                     config.when.insert(check, stage);
                 }
             }
-            "results" => {
-                for entry in entries(section)? {
-                    let target = match entry.key.as_str() {
-                        "tests" => &mut config.results.tests,
-                        "coverage" => &mut config.results.coverage,
-                        _ => return Err(unknown(&entry, "tests, coverage")),
-                    };
-                    *target = Some(path(entry.line, entry.value)?);
-                }
-            }
+            "results" => return Err((section.line, GONE_RESULTS.to_owned())),
             "temporary" => config.temporary = paths(section)?,
             "generated" => config.generated = paths(section)?,
             "trackers" => config.trackers = trackers(section)?,
@@ -281,7 +292,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             }
             key => {
                 let message = format!(
-                    "unknown key '{key}'; known are: setup, checks, not_applicable, results, \
+                    "unknown key '{key}'; known are: setup, checks, not_applicable, \
                      temporary, generated, trackers, values, package, version, raise_version, when, run"
                 );
                 return Err((section.line, message));
@@ -538,9 +549,6 @@ checks:
   build:
 not_applicable:
   screen: there are no screens
-results:
-  tests: reports/junit.xml
-  coverage: reports/lcov.info
 temporary:
   - tmp/
   - ./out put
@@ -720,10 +728,6 @@ values:
                 ]
                 .into(),
                 not_applicable: [(Check::Screen, "there are no screens".into())].into(),
-                results: Results {
-                    tests: Some("reports/junit.xml".into()),
-                    coverage: Some("reports/lcov.info".into()),
-                },
                 temporary: vec!["tmp/".into(), "./out put".into()],
                 generated: vec!["src/generated".into()],
                 trackers: Vec::new(),
@@ -741,7 +745,7 @@ values:
 
     #[test]
     fn e02_t01_c1_what_is_not_set_has_its_default() {
-        for text in ["", "setup:\nchecks:\nresults:\ntemporary:\nvalues:\n"] {
+        for text in ["", "setup:\nchecks:\ntemporary:\nvalues:\n"] {
             let config = read("config.yml", text).unwrap();
             assert_eq!(config, Config::default());
             assert_eq!(config.values.coverage_threshold, 80);
@@ -766,7 +770,6 @@ values:
             ("\nchekcs:", "config.yml:2: unknown key 'chekcs'"),
             ("checks:\n  test: a", "config.yml:2: unknown key 'test'"),
             ("not_applicable:\n  ui: a", "config.yml:2: unknown key 'ui'"),
-            ("results:\n  junit: a", "config.yml:2: unknown key 'junit'"),
             ("values:\n  speed: 1", "config.yml:2: unknown key 'speed'"),
             (
                 "checks:\n  lint: a\n  lint: b",
@@ -776,6 +779,60 @@ values:
         ] {
             let message = refused(text);
             assert!(message.starts_with(expected), "{message}");
+        }
+    }
+
+    #[test]
+    fn e27_t05_c4_the_place_of_the_files_stands_alone() {
+        for good in [
+            "x",
+            "x {changed_files}",
+            "x {changed_files} y",
+            "{changed_files}",
+        ] {
+            assert!(is_alone(good), "{good}");
+        }
+        for bad in [
+            "x \"{changed_files}\"",
+            "x '{changed_files}'",
+            "sh -c 'x {changed_files}'",
+            "x --files={changed_files}",
+            "x {changed_files} \"{changed_files}\"",
+        ] {
+            assert!(!is_alone(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn e27_t05_c4_a_place_of_the_files_in_quotes_is_refused_with_its_line() {
+        let message = refused("checks:\n  lint: a\n  coverage: x \"{changed_files}\"");
+        assert!(
+            message.starts_with("config.yml:3: {changed_files} stands alone"),
+            "{message}"
+        );
+        assert!(read("config.yml", "checks:\n  coverage: x {changed_files}").is_ok());
+    }
+
+    #[test]
+    fn e27_t05_c3_a_configuration_with_results_is_refused_with_its_line_and_what_takes_its_place() {
+        for text in [
+            "results:\n  tests: a.xml",
+            "checks:\n  lint: x\n\nresults:",
+            "results:\n  coverage: lcov.info\n  tests: b.xml\n",
+        ] {
+            let message = refused(text);
+            let line = text
+                .lines()
+                .position(|line| line == "results:")
+                .unwrap_or(0)
+                + 1;
+            let start = format!("config.yml:{line}: 'results' is not read any more");
+            assert!(message.starts_with(&start), "{message}");
+            for word in ["passed <test>", "failed <test>", "skipped <test>"] {
+                assert!(message.contains(word), "{message}");
+            }
+            assert!(message.contains("{threshold}"), "{message}");
+            assert!(message.contains("{changed_files}"), "{message}");
         }
     }
 
@@ -820,7 +877,6 @@ values:
             assert!(message.contains(":2: "), "{message}");
             assert!(message.contains("inside the project"), "{message}");
         }
-        assert!(refused("results:\n  tests:").contains("inside the project"));
     }
 
     #[test]

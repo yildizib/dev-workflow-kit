@@ -181,12 +181,12 @@ fn e03_t01_c3_a_staged_file_that_an_ignore_rule_names_is_stopped() {
     dir.git(&["checkout", "--quiet", "-b", "feature/E01-T01-code"])
         .unwrap();
     let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
-    let output = commit(&dir, "node_modules/a.js").unwrap();
-    assert_stopped(&dir, &output, "\n  node_modules/a.js", &head).unwrap();
+    let output = commit(&dir, "dist/a.js").unwrap();
+    assert_stopped(&dir, &output, "\n  dist/a.js", &head).unwrap();
     // The way the message names.
-    dir.git(&["rm", "--quiet", "--cached", "node_modules/a.js"])
+    dir.git(&["rm", "--quiet", "--cached", "dist/a.js"])
         .unwrap();
-    assert!(dir.path().join("node_modules/a.js").exists());
+    assert!(dir.path().join("dist/a.js").exists());
     let output = commit(&dir, "code.txt").unwrap();
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }

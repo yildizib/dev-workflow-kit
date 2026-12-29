@@ -130,7 +130,11 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     for (check, setting) in checks::settings(&config) {
         start(out, check.name())?;
         match setting {
-            Setting::Command(command) => in_order &= run(root, command, out)?,
+            Setting::Command(command) => {
+                // Nothing is known of a change here: the command gets no file.
+                let line = checks::command(&config, check, command);
+                in_order &= run(root, &line, out)?;
+            }
             Setting::NotApplicable(reason) => writeln!(out, "not applicable: {reason}")?,
             Setting::Empty => {
                 without_command = true;
