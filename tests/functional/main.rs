@@ -48,6 +48,10 @@ mod init_host;
 mod install;
 mod migrate_all;
 mod migrate_kit;
+// The rule that the core names no language; it runs here too, for the same reason.
+#[path = "../architecture/no_language.rs"]
+mod no_language;
+mod own_checks;
 mod own_hooks;
 mod own_kit;
 mod plan;
