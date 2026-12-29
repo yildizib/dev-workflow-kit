@@ -178,14 +178,15 @@ Reads the plan on `develop` and says whether the release can start. Without a ve
 - Lists every epic of the release that is neither completed nor cancelled; a closed epic is already merged into `develop`.
 - Prints the must-have list of the release. No program can tell whether a point is met: the developer reads the list.
 - Refuses a release with an empty must-have list. Exits 0 only when no epic is left and the list is not empty.
-- Runs the command of `version:` in a clean copy of `develop` and stops when the version it prints is not the number of the release; it names both numbers. Without the setting it prints that the version was not checked.
+- Runs the command of `version:` in a clean copy of `develop` and stops when the version it prints is not the number of the release; it names both numbers. With `raise_version:` in the configuration another number is no reason to stop: it says that `release start` raises it. Without `version:` it prints that the version was not checked.
 
 ### `devflow release start <version> [AI-<vendor>-<model>]`
 Cuts `release/<version>` from `develop` and checks it out, when `check` is clean. `develop` is free for the next epic; nothing new enters the release.
-- The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. devflow does not write the version into the files of the project: the project owns its version file.
-- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. A release fix that goes into the release later adds its own part at the end: `devflow fix ship` commits it on the fix branch, so the squash brings it in. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end. The agent need not read this commit for secrets first, because devflow writes it from what is committed already; the secret scan still runs, and a finding takes the branch and the file back.
-- A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commit). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, and the hook of an agent tool blocks a command that sets it (in front of a command, by `export` or by `env`), so an agent cannot pass for devflow that way; a command that only names it, such as `grep`, is not blocked.
-- Compares the version that the project reports on `develop` with the number first, as `check` does, and cuts no branch on a difference.
+- The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. The project owns its version file: devflow changes it only with the command of the project (`raise_version:`).
+- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. A release fix that goes into the release later adds its own part at the end: `devflow fix ship` commits it on the fix branch, so the squash brings it in. The notes are the first commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end. The agent need not read the commits that devflow makes here for secrets first; the secret scan still runs, and a finding takes the branch and the file back.
+- A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commits). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, and the hook of an agent tool blocks a command that sets it (in front of a command, by `export` or by `env`), so an agent cannot pass for devflow that way; a command that only names it, such as `grep`, is not blocked.
+- With `raise_version:` it then runs that command on the release branch, with the number of the release, and commits what it changed as `Release <version>: Raise the version`. After that the project must report the number. When the command fails, makes a commit itself, or the project reports another number, `release start` says so and takes back the branch and every change of the files; files that git ignores, and a branch or a tag that the command made, stay. The hooks check this commit like every other: with code in it the quick checks run. When `develop` reports the number already, the command does not run.
+- Without `raise_version:` it compares the version that the project reports on `develop` with the number first, as `check` does, and cuts no branch on a difference.
 - Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, notes of this version that are in `develop` already (devflow writes that file itself), and a working copy with changes.
 
 ### `devflow release verify`
@@ -396,6 +397,7 @@ temporary:
   - tmp/                      # what `task clean` may delete
 trackers: github
 version: sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1   # prints the version of the project
+raise_version: sh scripts/raise-version.sh {version}   # raises it; release start runs it
 values:
   coverage_threshold: 80
   task_review: required
@@ -406,6 +408,8 @@ The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, 
 `setup` runs in the frozen copies before their commands: in the copy of a commit when it is new or when a check fails, in the copy of `epic verify` and `fix verify` when its content changed, and every time for the full QA, for packages (here and on the host) and for the merges that `release finish` and `fix finish` try. The command of `version` runs without it, so it should need nothing that `setup` installs.
 
 `version` is one command that prints the version of the project. `release check`, `release start`, `release verify`, `release ship` (and `fix ship` through the full QA) and `fix verify` for a hotfix compare it with the version number that they are asked for, in a clean copy of the commit that is meant, and stop with both numbers when they differ. A command that fails or prints nothing stops them too, and names itself. Without the key nothing is compared and the command says so: `The version of the project was not checked: name the command that prints it in .devflow/config.yml with `version: <command>`.`
+
+`raise_version` is one command that raises the version of the project, with `{version}` in the place of the number, for example `raise_version: npm version {version} --no-git-tag-version` or `raise_version: sh scripts/raise-version.sh {version}`. `release start` runs it on the release branch, in the working copy, and commits what it changed; so it changes files and makes no commit or tag itself. Without `{version}` it is refused. devflow brings no such command: the project knows where its version is. Because devflow runs it by itself, every change of this line by an agent is asked to the developer. Without the key the developer raises the version before the release.
 
 ### The copies
 

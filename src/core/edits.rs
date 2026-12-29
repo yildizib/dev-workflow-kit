@@ -179,8 +179,20 @@ fn standards(change: &Change<'_>) -> Decision {
 
 /// A command that is there may not be changed or taken away; one that is missing may be filled in.
 fn config_file(change: &Change<'_>) -> Decision {
+    let ask = |what: &str| {
+        Decision::Ask(format!(
+            "{}: {what}; only the developer decides that, so that no check is emptied to get green.",
+            change.path
+        ))
+    };
+    // devflow runs this command by itself and commits what it changed, so a first one is asked too.
+    let raises =
+        "the command `raise_version`, which devflow runs by itself, is set, changed or gone";
     let Some(old) = change.old else {
-        return Decision::Allow;
+        return match config::read(change.path, change.new) {
+            Ok(new) if new.raise_version.is_some() => ask(raises),
+            _ => Decision::Allow,
+        };
     };
     if old == change.new {
         return Decision::Allow;
@@ -194,12 +206,9 @@ fn config_file(change: &Change<'_>) -> Decision {
             change.path
         ));
     };
-    let ask = |what: &str| {
-        Decision::Ask(format!(
-            "{}: {what}; only the developer decides that, so that no check is emptied to get green.",
-            change.path
-        ))
-    };
+    if before.raise_version != after.raise_version {
+        return ask(raises);
+    }
     if before
         .setup
         .as_ref()
@@ -406,6 +415,33 @@ Documents: none
             Some(ignored),
             &ignored.replace("/target", "")
         )));
+    }
+
+    #[test]
+    fn e26_t04_c5_every_change_of_the_command_that_raises_the_version_is_asked() {
+        let without = "checks:\n  lint: cargo clippy\n";
+        let with = format!("raise_version: sh raise.sh {{version}}\n{without}");
+        let other = with.replace("raise.sh", "other.sh");
+        for (old, new) in [
+            (Some(without), with.as_str()),
+            (Some(&with), other.as_str()),
+            (Some(&with), without),
+            (None, with.as_str()),
+        ] {
+            let decision = decide_edit(".devflow/config.yml", old, new);
+            assert!(
+                matches!(&decision, Decision::Ask(why) if why.contains("raise_version")),
+                "{old:?}\n{new}\n{decision:?}"
+            );
+        }
+        assert_eq!(
+            decide_edit(
+                ".devflow/config.yml",
+                Some(&with),
+                &format!("{with}temporary:\n  - tmp/\n")
+            ),
+            Decision::Allow
+        );
     }
 
     #[test]

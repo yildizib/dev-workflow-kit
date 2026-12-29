@@ -13,6 +13,9 @@ pub struct Config {
     pub setup: Option<String>,
     /// The command that prints the version of the project; `None` when the project names none.
     pub version: Option<String>,
+    /// The command that raises the version of the project to the number in the place of
+    /// `{version}`; `None` when the developer raises it.
+    pub raise_version: Option<String>,
     /// The command of each check that is named. It can be empty: the project has still to fill it in.
     pub commands: BTreeMap<Check, String>,
     /// Checks that do not exist in this project, with the reason.
@@ -27,6 +30,9 @@ pub struct Config {
     /// The compiled files that a release ships; `None` when the project ships none.
     pub package: Option<Package>,
 }
+
+/// Where the command that raises the version takes the number.
+pub const NUMBER: &str = "{version}";
 
 /// The targets that a package can be built for.
 pub const TARGETS: [&str; 2] = ["macos_arm64", "linux_x64"];
@@ -179,6 +185,18 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
                     }
                 }
             }
+            "raise_version" => {
+                config.raise_version = match section.value {
+                    Value::Plain(command) if command.contains(NUMBER) => Some(command),
+                    _ => {
+                        let message = format!(
+                            "'raise_version' takes the one command that raises the version, with \
+                             {NUMBER} in the place of the number"
+                        );
+                        return Err((section.line, message));
+                    }
+                }
+            }
             "checks" => {
                 for entry in entries(section)? {
                     let check = check(&entry)?;
@@ -223,7 +241,7 @@ fn config(sections: Vec<Section>) -> Result<Config, Problem> {
             key => {
                 let message = format!(
                     "unknown key '{key}'; known are: setup, checks, not_applicable, results, \
-                     temporary, generated, trackers, values, package, version"
+                     temporary, generated, trackers, values, package, version, raise_version"
                 );
                 return Err((section.line, message));
             }
@@ -479,6 +497,21 @@ values:
         }
     }
 
+    #[test]
+    fn e26_t04_c1_the_command_that_raises_the_version_is_read_and_names_the_number() {
+        let config = read("config.yml", "raise_version: sh raise.sh {version}\n").unwrap();
+        assert_eq!(
+            config.raise_version.as_deref(),
+            Some("sh raise.sh {version}")
+        );
+        assert_eq!(read("config.yml", "checks:\n").unwrap().raise_version, None);
+        for wrong in ["", " sh raise.sh", " sh raise.sh {Version}", "\n  - a"] {
+            let said = refused(&format!("setup: make\nraise_version:{wrong}\n"));
+            assert!(said.contains("{version}"), "{wrong}: {said}");
+            assert!(said.contains(":2"), "{wrong}: {said}");
+        }
+    }
+
     fn refused(text: &str) -> String {
         read("config.yml", text).unwrap_err().to_string()
     }
@@ -491,6 +524,7 @@ values:
             Config {
                 setup: Some("npm ci".into()),
                 version: None,
+                raise_version: None,
                 commands: [
                     (Check::Lint, "npx eslint . --max-warnings 0".into()),
                     (Check::Build, String::new()),

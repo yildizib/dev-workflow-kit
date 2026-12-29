@@ -2,6 +2,7 @@
 
 mod finished;
 mod package;
+mod raise;
 mod ship;
 mod verify;
 mod version_check;
@@ -27,11 +28,12 @@ use crate::formats::terms::Status;
 pub use finished::finish as back;
 pub use package::package;
 pub(crate) use package::preflight;
+pub(crate) use raise::raise;
 pub use ship::ship;
 pub(crate) use ship::{Built, Publication, ask_where_built, connection, publish};
 pub(crate) use verify::{Next, Standing, full_qa, standing};
 pub use verify::{proof_file, verify};
-pub(crate) use version_check::{Found, check as check_version};
+pub(crate) use version_check::{Before, Found, before_raising, check as check_version};
 
 /// The plan as `develop` holds it, or why there is none.
 fn plan_on_develop(repository: &Repository) -> Result<Result<Plan, String>, DocumentError> {
@@ -106,10 +108,15 @@ pub fn check(
     let ready = release::readiness(release);
     report(out, &version, &ready)?;
     let matches = match newest(&repository, WORK)? {
-        Ok(base) => match check_version(&repository, &base, &version, WORK)? {
-            Ok(Found::Same) => true,
-            Ok(Found::NotChecked) => {
+        Ok(base) => match before_raising(&repository, &base, &version, WORK)? {
+            Ok(Before::Stays(Found::Same)) => true,
+            Ok(Before::Stays(Found::NotChecked)) => {
                 writeln!(out, "{}", version::not_checked())?;
+                true
+            }
+            Ok(Before::ToRaise { command, reported }) => {
+                let line = version::is_raised_later(&command, &version, reported.as_deref());
+                writeln!(out, "{line}")?;
                 true
             }
             Err(reason) => {
@@ -153,6 +160,14 @@ fn parts(
         });
     }
     Ok(parts)
+}
+
+/// What is said beside the result when nothing could be compared.
+fn note_of(found: &Found) -> String {
+    match found {
+        Found::Same => String::new(),
+        Found::NotChecked => format!(" {}", version::not_checked()),
+    }
 }
 
 /// Cuts `release/<version>` from `develop` when the release is ready, and commits the notes of
@@ -201,9 +216,9 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
         Ok(base) => base,
         Err(reason) => return Ok(Err(reason)),
     };
-    let note = match check_version(&repository, &base, version, WORK)? {
-        Ok(Found::Same) => String::new(),
-        Ok(Found::NotChecked) => format!(" {}", version::not_checked()),
+    let (mut note, raises) = match before_raising(&repository, &base, version, WORK)? {
+        Ok(Before::Stays(found)) => (note_of(&found), None),
+        Ok(Before::ToRaise { command, .. }) => (String::new(), Some(command)),
         Err(reason) => return Ok(Err(reason)),
     };
     let file = release::notes_file(version);
@@ -221,10 +236,10 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
     repository.start_branch(&branch, &base)?;
     let notes = release::notes(found, &parts(&repository, &base, found)?);
     let mut written = WrittenFiles::default();
-    let mut message = format!("Release {version}: Write the release notes");
-    if let Some(tag) = tag {
-        message += &format!("\n\n{tag}");
-    }
+    let message = |what: &str| {
+        let tag = tag.map(|tag| format!("\n\n{tag}")).unwrap_or_default();
+        format!("Release {version}: {what}{tag}")
+    };
     let result = written
         .write(&repository.root, &file, &notes)
         .map_err(|error| FileError::NotWritten {
@@ -234,7 +249,7 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
         .map_err(DocumentError::from)
         .and_then(|()| {
             repository
-                .commit_as_devflow(&[&file], &message)
+                .commit_as_devflow(&[&file], &message("Write the release notes"))
                 .map_err(DocumentError::from)
         });
     if let Err(error) = result {
@@ -242,6 +257,23 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
         written.undo();
         let _ = repository.go_back(&before, &[branch]);
         return Err(error);
+    }
+    if let Some(command) = raises {
+        let message = message("Raise the version");
+        match raise(&repository, &branch, &command, version, &message) {
+            Ok(Ok(said)) => note = format!(" {said}"),
+            Ok(Err(reason)) => {
+                repository.go_back(&before, std::slice::from_ref(&branch))?;
+                return Ok(Err(format!(
+                    "{reason}\n\n{branch} and the changes of the files are taken back. Put the command right \
+                     on {WORK}, then start the release again."
+                )));
+            }
+            Err(error) => {
+                let _ = repository.go_back(&before, &[branch]);
+                return Err(error);
+            }
+        }
     }
     Ok(Ok(format!(
         "Release {version} is cut from {WORK} on the branch {branch}, with its notes in {file}. \
