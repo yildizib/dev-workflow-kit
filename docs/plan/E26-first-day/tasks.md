@@ -20,7 +20,7 @@ Out of scope: making the repository on the host, logging in to it
 Documents: docs/commands.md
 
 ## T03 missing-workflow
-status: verified | issue: github#407 | branch: feature/E26-T03-missing-workflow | pr: | depends: T02
+status: completed | issue: github#407 | branch: feature/E26-T03-missing-workflow | pr: #408 (1dcae5a) | depends: T02
 Goal: The developer learns that the host could build the packages.
 - [x] E26-T03-C1: `setup check` names a missing release workflow when `trackers:` names a host that has one, and names the command that writes it; its exit does not change.
 - [x] E26-T03-C2: The named command writes the workflow also when the kit of the project is current.
