@@ -40,7 +40,7 @@ Out of scope: a command that devflow brings for a language
 Documents: docs/commands.md
 
 ## T05 hotfix-raises-the-version
-status: verified | issue: github#411 | branch: feature/E26-T05-hotfix-raises-the-version | pr: | depends: T04
+status: completed | issue: github#411 | branch: feature/E26-T05-hotfix-raises-the-version | pr: #412 (6f93521) | depends: T04
 Goal: A hotfix has its number before its first line of code.
 - [x] E26-T05-C1: After the commit of the approved plan of a hotfix, `epic start --approved` runs `raise_version:` with the next patch number and commits what it changed in a commit of its own.
 - [x] E26-T05-C2: When the command fails, the approval stays, its changes are taken back, and the message says how to go on.
