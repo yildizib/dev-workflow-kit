@@ -19,19 +19,17 @@ pub(crate) fn raise(
     message: &str,
 ) -> Result<Result<String, String>, DocumentError> {
     let before = repository.commit_of("HEAD")?.unwrap_or_default();
-    let result = run(repository, &before, command, version, message);
-    if matches!(result, Ok(Ok(_))) {
-        return result;
-    }
-    let taken_back = repository.take_back(branch, &before);
-    let mut why = match result? {
-        Ok(said) => said,
-        Err(why) => version::not_raised(command, version, &why),
+    let why = match run(repository, &before, command, version, message) {
+        Ok(Ok(said)) => return Ok(Ok(said)),
+        Ok(Err(why)) => why,
+        Err(error) => error.to_string(),
     };
+    let mut why = version::not_raised(command, version, &why);
     // The first reason is the one that helps; it must not be lost behind the second.
-    if let Err(error) = taken_back {
-        why += &format!("\n\nIts changes could not be taken back: {error}");
-    }
+    why += &match repository.take_back(branch, &before) {
+        Ok(()) => "\n\nWhat it changed in the files is taken back.".to_owned(),
+        Err(error) => format!("\n\nIts changes could not be taken back: {error}"),
+    };
     Ok(Err(why))
 }
 

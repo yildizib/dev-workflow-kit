@@ -22,6 +22,7 @@ mod epic_start;
 mod epic_update;
 mod epic_verify;
 mod fingerprint;
+mod first_day;
 mod fix;
 #[path = "../architecture/forge_callers.rs"]
 mod forge_callers;

@@ -156,7 +156,7 @@ fn e13_t02_c2_it_refuses_no_release_branch_no_proof_and_a_green_proof() -> io::R
     Ok(())
 }
 
-const CHECK: &str =
+pub const CHECK: &str =
     "#!/bin/sh\necho \"$1\" >> .git/checks.log\nif [ \"$1\" = tests ]; then . ./tests.sh; fi\n";
 const GREEN: [(&str, &str); 3] = [
     ("card::e02_t01_c1_refuses", "ok"),
@@ -916,7 +916,7 @@ fn e25_t03_c1_c3_the_full_qa_and_the_merge_of_a_hotfix_are_set_up_first() -> io:
 const FIX_FOLDER: &str = "docs/plan/E04-card-crash";
 
 /// Fills in the frames that `fix start` wrote, so that the epic can be approved.
-fn fill_in(dir: &TempDir, folder: &str, epic: &str) -> io::Result<()> {
+pub fn fill_in(dir: &TempDir, folder: &str, epic: &str) -> io::Result<()> {
     let about = dir.path().join(folder).join("epic.md");
     let text = fs::read_to_string(&about)?;
     fs::write(
@@ -1179,5 +1179,185 @@ fn a_commit_that_fails_leaves_the_plan_as_it_was() -> io::Result<()> {
     dir.git(&["config", "commit.gpgsign", "false"])?;
     let (code, text) = fix_finish(&dir)?;
     assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+/// Writes the setting and the version file, ignores `ignored.txt`, and commits them.
+fn with_raise_setting(dir: &TempDir, setting: &str) -> io::Result<()> {
+    fs::create_dir_all(dir.path().join(".devflow"))?;
+    fs::write(dir.path().join(".devflow/config.yml"), setting)?;
+    fs::write(dir.path().join("version.txt"), "0.1.0\n")?;
+    fs::write(dir.path().join(".gitignore"), "ignored.txt\n")?;
+    dir.commit_all()
+}
+
+const READS: &str = "version: cat version.txt\n";
+
+/// As `released_by_devflow`, with the configuration on `main` as well.
+fn hotfix_with(name: &str, setting: &str) -> io::Result<TempDir> {
+    let dir = project(name, PLAN)?;
+    dir.name_the_committer()?;
+    with_raise_setting(&dir, setting)?;
+    dir.git(&["branch", "main"])?;
+    fs::write(dir.path().join("later.txt"), "later\n")?;
+    dir.commit_all()?;
+    dir.git(&["checkout", "--quiet", "main"])?;
+    dir.git(&["merge", "--quiet", "--no-ff", "-m", "Release", "develop"])?;
+    dir.git(&["tag", "v0.1.0"])?;
+    dir.git(&["checkout", "--quiet", "develop"])?;
+    Ok(dir)
+}
+
+fn raising_hotfix(name: &str, command: &str) -> io::Result<TempDir> {
+    hotfix_with(name, &format!("{READS}raise_version: {command}\n"))
+}
+
+/// Starts the hotfix, fills in its plan and approves it, with the words after `--approved`.
+fn approve_hotfix(dir: &TempDir, words: &[&str]) -> io::Result<(Option<i32>, String)> {
+    let (code, said) = fix_start(dir, &["card-crash"])?;
+    assert_eq!(code, Some(0), "{said}");
+    fill_in(dir, FIX_FOLDER, "E04")?;
+    run(dir, &[&["epic", "start", "--approved"], words].concat())
+}
+
+fn above_main(dir: &TempDir) -> io::Result<String> {
+    dir.git_answer(&["log", "--reverse", "--format=%s", "main..HEAD"])
+}
+
+const RAISES: &str =
+    "echo {version} > version.txt; echo {version} > made.txt; echo x > ignored.txt";
+
+#[test]
+fn e26_t05_c1_the_approval_of_a_hotfix_raises_the_version_in_a_commit_of_its_own() -> io::Result<()>
+{
+    let dir = raising_hotfix("fix-raise", RAISES)?;
+    let (code, said) = approve_hotfix(&dir, &[])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("raised to 0.1.1"), "{said}");
+    let subjects = above_main(&dir)?;
+    assert_eq!(
+        subjects,
+        "E04: Plan the epic\nE04: Raise the version to 0.1.1"
+    );
+    let changed = dir.git_answer(&["diff", "--name-only", "HEAD~1", "HEAD"])?;
+    assert_eq!(changed, "made.txt\nversion.txt");
+    assert_eq!(dir.git_answer(&["show", "HEAD:version.txt"])?, "0.1.1");
+    assert_eq!(dir.git_answer(&["status", "--porcelain"])?, "");
+    Ok(())
+}
+
+#[test]
+fn e26_t05_c1_both_commits_name_the_model_when_one_is_given() -> io::Result<()> {
+    let dir = raising_hotfix("fix-raise-tag", RAISES)?;
+    let (code, said) = approve_hotfix(&dir, &[TAG])?;
+    assert_eq!(code, Some(0), "{said}");
+    let bodies = dir.git_answer(&["log", "--format=%B", "main..HEAD"])?;
+    assert_eq!(bodies.matches(TAG).count(), 2, "{bodies}");
+    let second = dir.git_answer(&["log", "-1", "--format=%B"])?;
+    assert!(
+        second.starts_with("E04: Raise the version to 0.1.1\n\n"),
+        "{second}"
+    );
+    Ok(())
+}
+
+/// Checks that the approval stays, everything the command did is gone, and the text helps.
+fn assert_taken_back(dir: &TempDir, code: Option<i32>, said: &str) -> io::Result<()> {
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("0.1.1"), "{said}");
+    assert!(said.contains("by hand"), "{said}");
+    assert!(said.contains("E04: Raise the version to 0.1.1"), "{said}");
+    assert!(said.contains("fix verify"), "{said}");
+    assert!(said.contains("is taken back"), "{said}");
+    assert!(said.contains("It has no issue yet"), "{said}");
+    assert_eq!(above_main(dir)?, "E04: Plan the epic", "{said}");
+    assert_eq!(dir.git_answer(&["status", "--porcelain"])?, "");
+    let version = fs::read_to_string(dir.path().join("version.txt"))?;
+    assert_eq!(version, "0.1.0\n");
+    for left in ["made.txt", "new-folder"] {
+        assert!(!dir.path().join(left).exists(), "{left}: {said}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e26_t05_c2_a_command_that_fails_leaves_the_approval_and_takes_its_changes_back() -> io::Result<()>
+{
+    let command = "echo {version} > version.txt; echo x > made.txt; echo boom >&2; exit 3";
+    let dir = raising_hotfix("fix-raise-fails", command)?;
+    let (code, said) = approve_hotfix(&dir, &[])?;
+    assert!(said.contains("boom"), "{said}");
+    assert_taken_back(&dir, code, &said)
+}
+
+#[test]
+fn e26_t05_c2_a_wrong_number_leaves_the_approval_and_takes_its_changes_back() -> io::Result<()> {
+    let dir = raising_hotfix(
+        "fix-raise-wrong",
+        "echo 9.9.9 > version.txt; echo x > made.txt; echo {version} > /dev/null",
+    )?;
+    let (code, said) = approve_hotfix(&dir, &[])?;
+    assert!(said.contains("9.9.9"), "{said}");
+    assert_taken_back(&dir, code, &said)
+}
+
+#[test]
+fn e26_t05_c2_new_files_and_folders_of_a_failed_command_are_gone() -> io::Result<()> {
+    let command = "mkdir new-folder; echo x > new-folder/in.txt; echo {version} > made.txt; exit 1";
+    let dir = raising_hotfix("fix-raise-new", command)?;
+    let (code, said) = approve_hotfix(&dir, &[])?;
+    assert_taken_back(&dir, code, &said)
+}
+
+const TRACE: &str = "echo {version} > version.txt; echo x > trace.txt";
+
+#[test]
+fn e26_t05_c3_a_release_fix_runs_no_command() -> io::Result<()> {
+    let dir = project("fix-raise-release", PLAN)?;
+    dir.name_the_committer()?;
+    with_raise_setting(&dir, &format!("{READS}raise_version: {TRACE}\n"))?;
+    dir.git(&["branch", "release/0.1.0"])?;
+    let file = dir.path().join(".git/devflow/release");
+    fs::create_dir_all(&file)?;
+    fs::write(file.join("0.1.0.md"), RED)?;
+    let (code, said) = fix_start(&dir, &["card-crash", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
+    fill_in(&dir, FIX_FOLDER, "E04")?;
+    let (code, said) = run(&dir, &["epic", "start", "--approved"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("raised"), "{said}");
+    assert!(!dir.path().join("trace.txt").exists());
+    let log = dir.git_answer(&["log", "--format=%s", "release/0.1.0..HEAD"])?;
+    assert_eq!(log, "E04: Plan the epic");
+    Ok(())
+}
+
+#[test]
+fn e26_t05_c3_a_normal_epic_runs_no_command() -> io::Result<()> {
+    let dir = project("fix-raise-epic", PLAN)?;
+    dir.name_the_committer()?;
+    with_raise_setting(&dir, &format!("{READS}raise_version: {TRACE}\n"))?;
+    let (code, said) = crate::epic_start::start(&dir, &["E02"])?;
+    assert_eq!(code, Some(0), "{said}");
+    crate::epic_start::fill(&dir)?;
+    let (code, said) = run(&dir, &["epic", "start", "--approved"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("raised"), "{said}");
+    assert!(!dir.path().join("trace.txt").exists());
+    assert_eq!(
+        dir.git_answer(&["log", "--format=%s", "develop..HEAD"])?,
+        "E02: Plan the epic"
+    );
+    Ok(())
+}
+
+#[test]
+fn e26_t05_c3_a_hotfix_without_the_setting_works_as_before_also_with_a_broken_version()
+-> io::Result<()> {
+    let dir = hotfix_with("fix-raise-none", "version: exit 1\n")?;
+    let (code, said) = approve_hotfix(&dir, &[])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.contains("raised"), "{said}");
+    assert_eq!(above_main(&dir)?, "E04: Plan the epic");
     Ok(())
 }

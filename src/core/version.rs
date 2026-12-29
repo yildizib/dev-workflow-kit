@@ -49,6 +49,23 @@ pub fn not_raised(command: &str, version: &str, why: &str) -> String {
     )
 }
 
+/// What the approval of a hotfix says when the version was not raised. The approved plan stays
+/// committed, and the developer raises the version by hand. `why` is a clause that says the
+/// version was not raised.
+pub fn hotfix_not_raised(why: &str, epic: &str, version: &str) -> String {
+    format!(
+        "the approved plan is committed and stays, but {why}\n\n\
+         Raise the version to {version} by hand on this branch and commit it as `{}`; \
+         `devflow fix verify` compares it.",
+        raise_subject(epic, version)
+    )
+}
+
+/// The first line of the commit that raises the version of a hotfix.
+pub fn raise_subject(epic: &str, version: &str) -> String {
+    format!("{epic}: Raise the version to {version}")
+}
+
 /// Why the command of the version gave none.
 pub fn unreadable(command: &str, said: &str) -> String {
     let said = said.trim();
@@ -70,6 +87,16 @@ mod tests {
         for part in ["0.1.0", "0.3.0", "develop", "sh version.sh", "version"] {
             assert!(text.contains(part), "{part}: {text}");
         }
+    }
+
+    #[test]
+    fn e26_t05_c2_the_message_says_what_stays_and_how_to_go_on() {
+        let text = hotfix_not_raised("the version was not raised: it broke", "E04", "0.1.1");
+        for part in ["committed and stays", "it broke", "by hand", "0.1.1"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        assert!(text.contains("`E04: Raise the version to 0.1.1`"), "{text}");
+        assert!(!text.contains("again"), "{text}");
     }
 
     #[test]
