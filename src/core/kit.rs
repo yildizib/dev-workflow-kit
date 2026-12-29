@@ -97,8 +97,17 @@ pub struct File {
     pub text: String,
 }
 
-/// Everything that is written into a new project.
-pub fn new_project(guides: &[&'static str], ignored: &[&str]) -> Vec<File> {
+/// The configuration of a new project. `host` is its host, by the name that `trackers:` takes.
+fn configuration(host: Option<&str>) -> String {
+    let text = include_str!("kit/config.yml");
+    match host {
+        Some(host) => text.replace("\ntrackers:\n", &format!("\ntrackers: {host}\n")),
+        None => text.to_owned(),
+    }
+}
+
+/// Everything that is written into a new project, besides the files of its host.
+pub fn new_project(guides: &[&'static str], ignored: &[&str], host: Option<&str>) -> Vec<File> {
     let guide = format!(
         "# Agent guide\n\n{}\n## Project\n\nNot written yet: the agent fills this in when the plan is made.\n",
         include_str!("kit/agents.md")
@@ -108,7 +117,7 @@ pub fn new_project(guides: &[&'static str], ignored: &[&str]) -> Vec<File> {
         text: text.to_owned(),
     };
     let mut all = vec![
-        file(CONFIG, include_str!("kit/config.yml")),
+        file(CONFIG, &configuration(host)),
         file(VERSION, concat!(env!("CARGO_PKG_VERSION"), "\n")),
         file(IGNORE, &gitignore(ignored)),
         file(GUIDE, &guide),
@@ -187,7 +196,7 @@ mod tests {
     #[test]
     fn a_new_project_gets_every_file_of_the_kit() {
         let guides = ["TOOL.md"];
-        let written = new_project(&guides, &[]);
+        let written = new_project(&guides, &[], None);
         for file in files(&guides) {
             assert!(written.iter().any(|new| new.path == file), "{file}");
         }

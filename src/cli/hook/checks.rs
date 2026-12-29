@@ -12,7 +12,7 @@ use crate::adapters::shell;
 use crate::cli::{plan, show};
 use crate::core::checks::{self, Setting};
 use crate::core::kit::CONFIG;
-use crate::formats::config::{Check, Config};
+use crate::formats::config::{self, Check, Config};
 
 /// How much text the names of the files may be. The system limits the arguments of a command.
 const LONGEST_LIST: usize = 100_000;
@@ -32,12 +32,37 @@ pub fn of_a_commit(
         return Ok(Vec::new());
     }
     let content = repository.staged_content()?;
+    if is_first_setting(repository, staged, &content)? {
+        return Ok(Vec::new());
+    }
     let is_here = repository.is_as_staged()?;
     let kind = Kind {
         checks: checks::of_a_commit,
         then: "stage it with `git add` and commit again",
     };
     run(repository, &content, is_here, &kind, staged, out)
+}
+
+/// Whether the commit changes nothing but the configuration, beside documents, in a project that
+/// has no code: no check command can exist yet, and none has anything to look at. A configuration
+/// that cannot be read is no such setting, so its mistake is shown.
+fn is_first_setting(
+    repository: &Repository,
+    staged: &[PathBuf],
+    content: &str,
+) -> Result<bool, HookError> {
+    let guides = agents::guide_files();
+    let mut code = staged.iter().filter(|file| checks::is_code(file, &guides));
+    if !code.all(|file| file == Path::new(CONFIG)) {
+        return Ok(false);
+    }
+    let text = repository.file_in(content, CONFIG)?;
+    if !text.is_some_and(|text| config::read(CONFIG, &text).is_ok()) {
+        return Ok(false);
+    }
+    let files = repository.files_in(content)?;
+    let is_code = |file: &String| checks::is_code_of_project(Path::new(file), &guides);
+    Ok(!files.iter().any(is_code))
 }
 
 /// The checks and tests of a task, for a commit that is pushed.

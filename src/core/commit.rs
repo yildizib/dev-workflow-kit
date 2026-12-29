@@ -62,7 +62,7 @@ impl fmt::Display for Misplaced {
             }
             Self::Release { branch } => write!(
                 f,
-                "{branch} takes no commit of your own: only the commit that `devflow release start` \
+                "{branch} takes no commit of your own: only the commits that `devflow release start` \
                  writes. Fixes come by the pull request of a fix epic; code belongs on a task branch."
             ),
             Self::Files { branch, files } => {
@@ -168,7 +168,7 @@ mod tests {
             .unwrap()
             .to_string();
         assert!(
-            text.contains("only the commit that `devflow release start`"),
+            text.contains("only the commits that `devflow release start`"),
             "{text}"
         );
         let merge = Content::Merge { is_from_work: true };

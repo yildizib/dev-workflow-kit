@@ -27,6 +27,7 @@ use std::fmt::Display;
 use std::io::{self, Write};
 use std::process::ExitCode;
 
+use crate::adapters::forges;
 use crate::adapters::terminal;
 use crate::core::agent::Event;
 use crate::core::message::is_tag;
@@ -43,7 +44,7 @@ Usage: devflow <command>
 
 Commands:
   help          Show this text
-  init          Set devflow up in this project (--agent <tool> for each agent tool)
+  init          Set devflow up in this project (--agent <tool> for each agent tool,\n                --tracker <host> for issues and pull requests)
   update        Bring the installed devflow to the newest release
   migrate kit   Renew the kit of a project that has devflow, on a branch of its own
   migrate all   Show what it would take to bring a project under way into devflow;\n                --apply does it, after a yes
@@ -878,35 +879,79 @@ fn dispatch(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> io::
     Ok(Exit::Passed)
 }
 
-/// The tools that `init` sets up: those named by `--agent` (`--agent codex`, `--agent=claude,codex`,
-/// as often as wanted), else the answer of the developer in a terminal, else what `init` always
-/// did. A name that the registry does not know is refused with the names that it knows.
-fn init_tools(rest: &[OsString]) -> Result<init::Tools, String> {
-    let mut names: Vec<String> = Vec::new();
+/// What the words after `init` name.
+#[derive(Default)]
+struct InitWords {
+    /// `--agent codex`, `--agent=claude,codex`, as often as wanted.
+    agents: Vec<String>,
+    /// `--tracker <host>`, once.
+    tracker: Option<String>,
+}
+
+fn init_words(rest: &[OsString]) -> Result<InitWords, String> {
+    let mut found = InitWords::default();
     let mut words = rest.iter().map(|word| word.to_string_lossy().into_owned());
     while let Some(word) = words.next() {
-        let list = match word.strip_prefix("--agent=") {
-            Some(list) => list.to_owned(),
-            None if word == "--agent" => words
-                .next()
-                .ok_or("'init --agent' needs the name of an agent tool")?,
-            None => return Err(format!("'init' takes no such argument: '{word}'")),
+        let (option, value) = match word.split_once('=') {
+            Some((option, value)) => (option, Some(value.to_owned())),
+            None => (word.as_str(), None),
         };
-        names.extend(list.split(',').map(|name| name.trim().to_owned()));
+        let what = match option {
+            "--agent" => "an agent tool",
+            "--tracker" => "a tracker",
+            _ => return Err(format!("'init' takes no such argument: '{word}'")),
+        };
+        let value = value
+            .or_else(|| words.next())
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| format!("'init {option}' needs the name of {what}"))?;
+        if option == "--agent" {
+            found.agents.extend(names_in(&value));
+        } else if found.tracker.replace(value.trim().to_owned()).is_some() {
+            return Err("'init' takes one tracker".to_owned());
+        }
     }
-    if names.is_empty() && terminal::is_interactive() {
-        let question = format!(
+    Ok(found)
+}
+
+/// Names with commas between them.
+fn names_in(text: &str) -> impl Iterator<Item = String> + '_ {
+    let names = text.split(',').map(str::trim);
+    names.filter(|name| !name.is_empty()).map(str::to_owned)
+}
+
+/// What `init` sets up: what the words name, else the answers of the developer in a terminal,
+/// else what `init` always did. A name that a registry does not know is refused with the names
+/// that it knows.
+fn init_tools(rest: &[OsString]) -> Result<init::Tools, String> {
+    let InitWords {
+        mut agents,
+        mut tracker,
+    } = init_words(rest)?;
+    let ask = |question: &str| terminal::ask(question).map_err(|error| error.to_string());
+    if agents.is_empty() && terminal::is_interactive() {
+        let answer = ask(&format!(
             "Which agent tools do you work with? ({}; several with commas; Enter for none of them): ",
             agents_text(", ")
-        );
-        let answer = terminal::ask(&question).map_err(|error| error.to_string())?;
-        names.extend(answer.split(',').map(|name| name.trim().to_owned()));
+        ))?;
+        agents.extend(names_in(&answer));
     }
-    names.retain(|name| !name.is_empty());
-    if names.is_empty() {
-        return init::Tools::as_before();
+    let tools = match agents.is_empty() {
+        true => init::Tools::as_before()?,
+        false => init::Tools::named(&agents)?,
+    };
+    if tracker.is_none() && terminal::is_interactive() {
+        let answer = ask(&format!(
+            "Where are the issues and pull requests? ({}; Enter for this machine only): ",
+            forges::host_names().join(", ")
+        ))?;
+        tracker = Some(answer).filter(|answer| !answer.is_empty());
     }
-    init::Tools::named(&names)
+    let host = match tracker {
+        Some(name) => forges::find_host(&name)?,
+        None => None,
+    };
+    Ok(tools.with_host(host))
 }
 
 /// `None` when the words after the command do not fit.
@@ -979,6 +1024,7 @@ fn failed(err: &mut dyn Write, error: &dyn Display) -> io::Result<Exit> {
 }
 
 fn wrong_use(err: &mut dyn Write, message: &str) -> io::Result<Exit> {
+    let message = message.trim_end_matches('.');
     writeln!(
         err,
         "devflow: {message}. Run `devflow help` to see the commands."

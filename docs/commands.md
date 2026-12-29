@@ -22,11 +22,15 @@ Some steps belong to the developer alone: they need a terminal of their own, and
 
 ## Project
 
-### `devflow init [--agent <tool>]...`
+### `devflow init [--agent <tool>]... [--tracker <host>]`
 
 Sets devflow up: the configuration, `.gitignore`, `AGENTS.md`, `CLAUDE.md`, the folders for documents and the git hooks.
 
 `--agent <tool>` names an agent tool that the project works with (`claude`, `codex`, `opencode`; once for each tool, or with commas: `--agent=claude,codex`). For each named tool `init` writes its guide file, when it has one of its own, and the hooks of devflow into its hooks file, in the same commit; a hooks file that the project has already keeps what it holds. A name that devflow does not know is refused with the names that it knows, and nothing is written. Without `--agent`, in a terminal, `init` asks which tools the project works with; an empty answer, or no terminal, gives what `init` always wrote: `CLAUDE.md` and no hooks of an agent tool (`devflow setup <agent>` sets those up later). `devflow migrate kit` will take the same choice when it comes (E10).
+
+`--tracker <host>` names the host with the issues and pull requests (`github`). `init` then writes `trackers: github` into the configuration and the release workflow of the host (`.github/workflows/release.yml`), in the same commit; a workflow with this name that the project has already is left as it is. A name that devflow does not know is refused with the names that it knows, and nothing is written. Without `--tracker`, in a terminal, `init` asks for it; an empty answer, or no terminal, gives a project that is local only. The setting can be changed later in `.devflow/config.yml`.
+
+While the project has no code, a commit that changes only `.devflow/config.yml`, alone or beside documents, needs no check command. A README, a licence, a changelog and what lies in a folder with a dot are no code here. The secret scanner reads the commit all the same. As soon as there is code, such a commit is checked like any other.
 
 - **New project** (no repository, or no commits): makes the first commit with exactly these files, and the branches `main` and `develop`; `gh-pages` is empty with a history of its own. A file of devflow that exists already stops it.
 - **Project with commits**: needs a clean working copy. Makes one commit on `kit/devflow-install`, to merge into `develop` by pull request, and adds the permanent branches that are missing. Your `.gitignore`, `AGENTS.md` and `CLAUDE.md` keep every line.
@@ -43,7 +47,7 @@ Shows the branch, the code fingerprint, the releases with their epics, the tasks
 
 ### `devflow setup check`
 
-Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
+Shows whether everything devflow needs is in place: the kit files, ignored files, references of `AGENTS.md`, git hooks, and, in a part for each agent tool that devflow knows, its hooks and its version. When `trackers:` names a host, it also says whether the release workflow of the host is there; `devflow migrate kit` writes a missing one, also when the rest of the kit is current. That line never changes the exit. Then it runs every check command of the configuration once and shows which pass; a failing command shows its output and the others still run.
 
 ### `devflow setup <agent> [--remove]`
 
@@ -88,9 +92,11 @@ One epic is open at a time. Its branch is `epic/E03-<name>`; its files are in `d
 
 `start` opens the epic: the plan on `develop` must be approved, the epics it depends on completed, and no other epic open. It makes the branch from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. `--approved` records the developer's approval of the tasks and criteria (`Status: accepted (<date>)`) and makes the plan of the epic the first commit; a branch that has commits its base does not have is refused. The base is `develop`, for a hotfix `main`, for a release fix `release/<version>`. With GitHub connected it opens the epic issue (`Issue: github#<n>`, otherwise `Issue: pending`).
 
+For a hotfix, when the configuration has `raise_version:`, `--approved` then runs that command with the next patch number after the last tag and commits what it changed as `E<ID>: Raise the version to <number>`, a second commit after the plan, so that the hotfix has its number before its first line of code. When the project reports the number already, nothing runs, and a command that changes nothing makes no commit. When the version cannot be raised (the command fails or makes a commit itself, the project reports another number, or something else goes wrong), the approved plan stays committed, what the command changed is taken back, and the message says to raise the version by hand on the branch and commit it with the same subject. A release fix and a normal epic run no such command, and a hotfix without the key is approved as before.
+
 ### `devflow epic check`
 
-Names every mistake in the documents of the open epic: missing goal, limits or criteria, wrong names, doubled IDs, dependencies on missing tasks, circular dependencies, a criterion of a started task that differs from the approved one, an unapproved started task, a cancelled task without a reason.
+Names every mistake in the documents of the open epic: missing goal, limits or criteria, wrong names, a task name that gives no branch (no letter and no digit, or too long), doubled IDs, dependencies on missing tasks, circular dependencies, a criterion of a started task that differs from the approved one, an unapproved started task, a cancelled task without a reason.
 
 ### `devflow epic update [--cancel <task ID>] [--approved "<reason>"]`
 
@@ -139,7 +145,7 @@ Without arguments it shows what the open epic made: merged tasks, open tasks, it
 
 ## Task
 
-A task has the branch `feature/E03-T02-<name>`, made from the epic branch.
+A task has the branch `feature/E03-T02-<name>`, made from the epic branch. The name comes from the heading of the task: `## T02 Card registration` gives `feature/E03-T02-card-registration`. Letters become lower case, letters of every language stay, and everything between that is no letter and no digit becomes one `-`. A task that was started keeps the branch that its status line names.
 
 ### `devflow task start <ID>`, `task block <reason>`, `task unblock`
 
@@ -174,14 +180,15 @@ Reads the plan on `develop` and says whether the release can start. Without a ve
 - Lists every epic of the release that is neither completed nor cancelled; a closed epic is already merged into `develop`.
 - Prints the must-have list of the release. No program can tell whether a point is met: the developer reads the list.
 - Refuses a release with an empty must-have list. Exits 0 only when no epic is left and the list is not empty.
-- Runs the command of `version:` in a clean copy of `develop` and stops when the version it prints is not the number of the release; it names both numbers. Without the setting it prints that the version was not checked.
+- Runs the command of `version:` in a clean copy of `develop` and stops when the version it prints is not the number of the release; it names both numbers. With `raise_version:` in the configuration another number is no reason to stop: it says that `release start` raises it. Without `version:` it prints that the version was not checked.
 
 ### `devflow release start <version> [AI-<vendor>-<model>]`
 Cuts `release/<version>` from `develop` and checks it out, when `check` is clean. `develop` is free for the next epic; nothing new enters the release.
-- The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. devflow does not write the version into the files of the project: the project owns its version file.
-- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. A release fix that goes into the release later adds its own part at the end: `devflow fix ship` commits it on the fix branch, so the squash brings it in. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end. The agent need not read this commit for secrets first, because devflow writes it from what is committed already; the secret scan still runs, and a finding takes the branch and the file back.
-- A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commit). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, and the hook of an agent tool blocks a command that sets it (in front of a command, by `export` or by `env`), so an agent cannot pass for devflow that way; a command that only names it, such as `grep`, is not blocked.
-- Compares the version that the project reports on `develop` with the number first, as `check` does, and cuts no branch on a difference.
+- The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. The project owns its version file: devflow changes it only with the command of the project (`raise_version:`).
+- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. A release fix that goes into the release later adds its own part at the end: `devflow fix ship` commits it on the fix branch, so the squash brings it in. The notes are the first commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end. The agent need not read the commits that devflow makes here for secrets first; the secret scan still runs, and a finding takes the branch and the file back.
+- A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commits). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, and the hook of an agent tool blocks a command that sets it (in front of a command, by `export` or by `env`), so an agent cannot pass for devflow that way; a command that only names it, such as `grep`, is not blocked.
+- With `raise_version:` it then runs that command on the release branch, with the number of the release, and commits what it changed as `Release <version>: Raise the version`. After that the project must report the number. When the command fails, makes a commit itself, or the project reports another number, `release start` says so and takes back the branch and every change of the files; files that git ignores, and a branch or a tag that the command made, stay. The hooks check this commit like every other: with code in it the quick checks run. When `develop` reports the number already, the command does not run.
+- Without `raise_version:` it compares the version that the project reports on `develop` with the number first, as `check` does, and cuts no branch on a difference.
 - Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, notes of this version that are in `develop` already (devflow writes that file itself), and a working copy with changes.
 
 ### `devflow release verify`
@@ -280,7 +287,7 @@ Opens a release fix, for the failures of the full QA. Reads the proof that `devf
 
 ### `devflow fix verify`
 
-Checks a fix epic on its branch, in the foreground. For a hotfix it first compares the version that the project reports (`version:`) with the next patch number after the last tag, and stops on a difference; `fix start` does not check it, because the fix epic raises the version itself. Runs the checks of a task (not the medium QA of an epic) on a frozen copy, runs the tests of every criterion of every task (a fix epic has no task branches, so no task is ever finished), and writes the proof of the epic with the fingerprint of the code, as `devflow epic verify` does.
+Checks a fix epic on its branch, in the foreground. For a hotfix it first compares the version that the project reports (`version:`) with the next patch number after the last tag, and stops on a difference; `fix start` does not check it, because the fix epic gets its number when it is approved, with `raise_version:`, or the developer raises it by hand. Runs the checks of a task (not the medium QA of an epic) on a frozen copy, runs the tests of every criterion of every task (a fix epic has no task branches, so no task is ever finished), and writes the proof of the epic with the fingerprint of the code, as `devflow epic verify` does.
 
 - A red check, a red test and a criterion without a test are named.
 - Then `devflow epic review` works on the fix branch for the same code. There is no acceptance step: the developer decides at the ship step.
@@ -392,6 +399,7 @@ temporary:
   - tmp/                      # what `task clean` may delete
 trackers: github
 version: sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1   # prints the version of the project
+raise_version: sh scripts/raise-version.sh {version}   # raises it; release start runs it
 values:
   coverage_threshold: 80
   task_review: required
@@ -402,6 +410,8 @@ The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, 
 `setup` runs in the frozen copies before their commands: in the copy of a commit when it is new or when a check fails, in the copy of `epic verify` and `fix verify` when its content changed, and every time for the full QA, for packages (here and on the host) and for the merges that `release finish` and `fix finish` try. The command of `version` runs without it, so it should need nothing that `setup` installs.
 
 `version` is one command that prints the version of the project. `release check`, `release start`, `release verify`, `release ship` (and `fix ship` through the full QA) and `fix verify` for a hotfix compare it with the version number that they are asked for, in a clean copy of the commit that is meant, and stop with both numbers when they differ. A command that fails or prints nothing stops them too, and names itself. Without the key nothing is compared and the command says so: `The version of the project was not checked: name the command that prints it in .devflow/config.yml with `version: <command>`.`
+
+`raise_version` is one command that raises the version of the project, with `{version}` in the place of the number, for example `raise_version: npm version {version} --no-git-tag-version` or `raise_version: sh scripts/raise-version.sh {version}`. devflow runs it in the working copy and commits what it changed, so the command only changes files and makes no commit or tag itself: `release start` runs it on the release branch with the number of the release, and `epic start --approved` runs it on the branch of a hotfix with the next patch number. Without `{version}` it is refused. devflow brings no such command: the project knows where its version is. Because devflow runs it by itself, every change of this line by an agent is asked to the developer; a change of a script that it calls is not. Without the key the developer raises the version by hand, before the release or on the hotfix branch.
 
 ### The copies
 

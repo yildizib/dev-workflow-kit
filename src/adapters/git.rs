@@ -548,6 +548,10 @@ impl Repository {
     /// takes as the one kind of direct commit it accepts.
     pub fn commit_as_devflow(&self, files: &[&str], message: &str) -> Result<(), GitError> {
         answer(&self.root, &[&["add", "--force", "--"], files].concat())?;
+        self.commit_staged_as_devflow(message)
+    }
+
+    fn commit_staged_as_devflow(&self, message: &str) -> Result<(), GitError> {
         let args = ["commit", "--quiet", "--message", message];
         let mut commit = command(&self.root, &args);
         commit.env("DEVFLOW_COMMIT", "1");
@@ -564,6 +568,30 @@ impl Repository {
             })?;
         }
         answer(&self.root, &["mv", "--", from, to]).map(drop)
+    }
+
+    /// Commits every change of the working copy as devflow itself, new files too. Ignored files
+    /// stay out.
+    pub fn commit_all_as_devflow(&self, message: &str) -> Result<(), GitError> {
+        answer(&self.root, &["add", "--all"])?;
+        self.commit_staged_as_devflow(message)
+    }
+
+    /// Brings `branch` and the files back to `commit`, whatever a command did since. Every new
+    /// file and repository that is not ignored goes, so nothing may have been new before the
+    /// command.
+    pub fn take_back(&self, branch: &str, commit: &str) -> Result<(), GitError> {
+        // The command could have left the branch; another one must not be moved.
+        answer(
+            &self.root,
+            &["checkout", "--quiet", "--force", branch, "--"],
+        )?;
+        answer(&self.root, &["reset", "--quiet", "--hard", commit])?;
+        answer(
+            &self.root,
+            &["clean", "--quiet", "--force", "--force", "-d"],
+        )
+        .map(drop)
     }
 
     /// Brings the index and the files back to the last commit.

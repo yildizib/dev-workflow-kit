@@ -49,6 +49,23 @@ pub fn is_name(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(is_allowed)
 }
 
+/// A name as people write it, as a part of the name of a branch: `Card registration` gives
+/// `card-registration`. Letters of every language stay. A mark that is a character of its own is
+/// left out, for example the dot that the lower case of `İ` has.
+pub fn branch_word(name: &str) -> String {
+    let is_mark = |c: &char| ('\u{300}'..='\u{36f}').contains(c);
+    let mut word = String::new();
+    for c in name.to_lowercase().chars().filter(|c| !is_mark(c)) {
+        if c.is_alphanumeric() {
+            word.push(c);
+        } else if !word.is_empty() && !word.ends_with('-') {
+            word.push('-');
+        }
+    }
+    word.truncate(word.trim_end_matches('-').len());
+    word
+}
+
 /// Where an epic or a task stands in the status cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -124,3 +141,24 @@ impl fmt::Display for ReadError {
 }
 
 impl std::error::Error for ReadError {}
+
+#[cfg(test)]
+mod tests {
+    use super::branch_word;
+
+    #[test]
+    fn e26_t01_c1_everything_between_letters_and_digits_becomes_one_dash() {
+        for (name, word) in [
+            ("Card registration", "card-registration"),
+            ("card-crash", "card-crash"),
+            ("  a -- b..c@{d}~ ", "a-b-c-d"),
+            ("Çıkış İŞLEMİ 2", "çıkış-işlemi-2"),
+            ("O\u{308}deme", "odeme"),
+            ("支払い", "支払い"),
+            ("../.lock", "lock"),
+            ("!!!", ""),
+        ] {
+            assert_eq!(branch_word(name), word, "{name}");
+        }
+    }
+}

@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Output;
 
 use crate::epic_start::project;
+use crate::fix::with_raise_setting;
 use crate::hook_branches::{git, project_with};
 use crate::repository::{TempDir, install_a_package};
 use crate::task_pull_request::{GH, calls, remote};
@@ -1092,6 +1093,171 @@ fn e21_t01_c2_a_version_command_that_fails_names_itself() -> io::Result<()> {
     let (code, text) = release(&dir, &["check"])?;
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("broken"), "{text}");
+    Ok(())
+}
+
+/// A project that keeps its version in `version.txt`, at 0.1.0, and raises it with `command`.
+fn raising(name: &str, command: &str) -> io::Result<TempDir> {
+    let dir = tagged(name, READY)?;
+    let setting = format!("version: cat version.txt\nraise_version: {command}\n");
+    with_raise_setting(&dir, &setting)?;
+    Ok(dir)
+}
+
+#[test]
+fn e26_t04_c2_start_raises_the_version_on_the_release_branch_in_a_commit_of_its_own()
+-> io::Result<()> {
+    // It changes a file, makes another one, and leaves one that is ignored.
+    let command = "echo {version} > version.txt; echo {version} > made.txt; echo x > ignored.txt";
+    let dir = raising("release-raise", command)?;
+    let develop = dir.git_answer(&["rev-parse", "develop"])?;
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("raised to 0.2.0"), "{text}");
+    assert!(text.contains("echo 0.2.0 > version.txt"), "{text}");
+    assert!(
+        text.contains("Next step: `devflow release verify`"),
+        "{text}"
+    );
+    let subjects = dir.git_answer(&["log", "--format=%s", "develop..release/0.2.0"])?;
+    assert_eq!(
+        subjects.trim(),
+        "Release 0.2.0: Raise the version\nRelease 0.2.0: Write the release notes"
+    );
+    let changed = dir.git_answer(&["diff", "--name-only", "HEAD~1", "HEAD"])?;
+    assert_eq!(changed.trim(), "made.txt\nversion.txt");
+    assert_eq!(
+        dir.git_answer(&["show", "HEAD:version.txt"])?.trim(),
+        "0.2.0"
+    );
+    assert_eq!(dir.git_answer(&["status", "--porcelain"])?.trim(), "");
+    assert_eq!(dir.git_answer(&["rev-parse", "develop"])?, develop);
+    Ok(())
+}
+
+#[test]
+fn e26_t04_c2_an_agent_gives_its_tag_to_both_commits() -> io::Result<()> {
+    let dir = raising("release-raise-agent", "echo {version} > version.txt")?;
+    let args = ["release", "start", "0.2.0", "AI-Vendor-model"];
+    let output = dir.devflow_with_name(dir.path(), &args)?;
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let bodies = dir.git_answer(&["log", "--format=%b", "develop..release/0.2.0"])?;
+    assert_eq!(bodies.matches("AI-Vendor-model").count(), 2, "{bodies}");
+    Ok(())
+}
+
+#[test]
+fn e26_t04_c2_a_version_that_develop_has_already_is_not_raised_again() -> io::Result<()> {
+    // Some tools fail when they are asked for the version that is there.
+    let dir = raising("release-raise-there", "echo {version}; exit 1")?;
+    fs::write(dir.path().join("version.txt"), "0.2.0\n")?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let subjects = dir.git_answer(&["log", "--format=%s", "develop..release/0.2.0"])?;
+    assert_eq!(subjects.trim(), "Release 0.2.0: Write the release notes");
+    Ok(())
+}
+
+#[test]
+fn e26_t04_c3_a_command_that_fails_or_misses_the_number_leaves_nothing_behind() -> io::Result<()> {
+    let writes = "echo {version} > version.txt; mkdir -p new; echo x > new/made.txt";
+    let commits = "git -c user.name=T -c user.email=t@example.com commit --quiet --all -m own";
+    for (name, command, said) in [
+        ("fails", format!("{writes}; echo broken; exit 3"), "broken"),
+        (
+            "other",
+            "echo 0.9.0 > version.txt; echo {version} > made.txt".to_owned(),
+            "0.9.0",
+        ),
+        ("nothing", "echo {version}".to_owned(), "0.1.0"),
+        ("commits", format!("{writes}; {commits}"), "commit"),
+        (
+            "leaves",
+            format!("git checkout --quiet -b other; {writes}; {commits}"),
+            "A new branch or tag stays",
+        ),
+        (
+            "nests",
+            format!("{writes}; git init --quiet inner; exit 3"),
+            "failed",
+        ),
+    ] {
+        let dir = raising(&format!("release-raise-{name}"), &command)?;
+        let before = dir.git_answer(&["rev-parse", "HEAD"])?;
+        let (code, text) = release(&dir, &["start", "0.2.0"])?;
+        assert_ne!(code, Some(0), "{name}: {text}");
+        assert!(text.contains(said), "{name}: {text}");
+        assert!(text.contains("raise_version"), "{name}: {text}");
+        assert!(!branches(&dir)?.contains("release/"), "{name}");
+        let here = dir.git_answer(&["branch", "--show-current"])?;
+        assert_eq!(here.trim(), "develop", "{name}");
+        assert_eq!(dir.git_answer(&["rev-parse", "HEAD"])?, before, "{name}");
+        let left = dir.git_answer(&["status", "--porcelain"])?;
+        assert_eq!(left.trim(), "", "{name}");
+        for made in ["new", "inner"] {
+            assert!(!dir.path().join(made).exists(), "{name}: {made}");
+        }
+        let version = fs::read_to_string(dir.path().join("version.txt"))?;
+        assert_eq!(version, "0.1.0\n", "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e26_t04_c3_a_commit_that_a_hook_stops_is_named_with_its_reason() -> io::Result<()> {
+    let dir = raising("release-raise-stopped", "echo {version} > version.txt")?;
+    // The commit of the notes passes; the one of the version does not.
+    let hook =
+        "#!/bin/sh\ngit diff --cached --quiet -- version.txt || { echo no luck >&2; exit 1; }\n";
+    dir.script(".git/hooks/pre-commit", hook)?;
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("no luck") && text.contains("raise_version"),
+        "{text}"
+    );
+    assert!(!branches(&dir)?.contains("release/"), "{text}");
+    assert_eq!(dir.git_answer(&["status", "--porcelain"])?.trim(), "");
+    Ok(())
+}
+
+#[test]
+fn e26_t04_c2_a_command_that_changed_nothing_is_not_called_a_raise() -> io::Result<()> {
+    let dir = raising("release-raise-idle", "true {version}")?;
+    fs::write(
+        dir.path().join(".devflow/config.yml"),
+        "raise_version: true {version}\n",
+    )?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("changed nothing"), "{text}");
+    assert!(text.contains("was not checked"), "{text}");
+    assert!(!text.contains("is raised"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e26_t04_c4_check_does_not_ask_that_develop_has_the_number_when_start_raises_it() -> io::Result<()>
+{
+    let dir = raising("release-raise-check", "echo {version} > version.txt")?;
+    let (code, text) = release(&dir, &["check"])?;
+    assert_eq!(code, Some(0), "{text}");
+    for part in ["0.1.0", "0.2.0", "`devflow release start 0.2.0` raises it"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    // Without the setting the number is asked for, by both commands.
+    fs::write(
+        dir.path().join(".devflow/config.yml"),
+        "version: cat version.txt\n",
+    )?;
+    dir.commit_all()?;
+    for words in [&["check"][..], &["start", "0.2.0"]] {
+        let (code, text) = release(&dir, words)?;
+        assert_ne!(code, Some(0), "{text}");
+        assert!(text.contains("reports version 0.1.0"), "{text}");
+    }
     Ok(())
 }
 

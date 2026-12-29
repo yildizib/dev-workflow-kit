@@ -334,3 +334,40 @@ fn e11_t06_c1_a_check_does_not_see_the_mark_of_a_background_run() {
     assert_eq!(output.status.code(), Some(0), "{text}");
     assert_eq!(result(&text, "lint"), Some("passed"), "{text}");
 }
+
+const HOST: &str = "trackers: github\n";
+const WORKFLOW: &str = ".github/workflows/release.yml";
+
+#[test]
+fn e26_t03_c1_a_missing_workflow_of_the_host_is_named_and_changes_no_exit() -> io::Result<()> {
+    // Once everything else is in place, and once a check fails.
+    for (name, lint, code) in [("green", "true", 0), ("red", "false", 1)] {
+        let changed = [("lint", Some(lint))];
+        let dir = project(&format!("setup-host-{name}"), &changed, HOST)?;
+        let (output, text) = setup_check(&dir)?;
+        assert_eq!(output.status.code(), Some(code), "{text}");
+        let said = result(&text, "host files").unwrap_or_default();
+        for part in [WORKFLOW, "`devflow migrate kit`", "develop"] {
+            assert!(said.contains(part), "{part}: {text}");
+        }
+        // Any text is a workflow of the project.
+        fs::create_dir_all(dir.path().join(".github/workflows"))?;
+        fs::write(dir.path().join(WORKFLOW), "name: mine\n")?;
+        let (output, text) = setup_check(&dir)?;
+        assert_eq!(output.status.code(), Some(code), "{text}");
+        assert_eq!(result(&text, "host files"), Some("passed"), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e26_t03_c3_without_a_host_nothing_is_said_about_its_files() -> io::Result<()> {
+    for (name, rest) in [("none", ""), ("empty", "trackers:\n")] {
+        let dir = project(&format!("setup-no-host-{name}"), &[], rest)?;
+        let (output, text) = setup_check(&dir)?;
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        assert!(!text.contains("host files"), "{text}");
+        assert!(!text.contains(WORKFLOW), "{text}");
+    }
+    Ok(())
+}

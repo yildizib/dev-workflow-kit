@@ -39,7 +39,8 @@ pub fn pre_commit(dir: &Path, out: &mut dyn Write) -> Result<Vec<String>, HookEr
         reasons.push(text);
     }
     reasons.extend(secrets::staged(&repository)?);
-    // devflow writes its own commits from what is committed already, and the scan above has read it.
+    // devflow writes its own commits from what is committed already or with a command that the
+    // developer approved, and the scan above has read it.
     let is_of_agent = agent::is_running() && !is_by_devflow();
     if reasons.is_empty() && is_of_agent && !staged.is_empty() {
         reasons.extend(secrets::not_reviewed(&repository)?);

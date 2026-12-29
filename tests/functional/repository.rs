@@ -26,7 +26,12 @@ pub enum Then<'a> {
 }
 
 /// How the questions end that wait for an answer.
-const QUESTIONS: [&str; 2] = ["Type yes or no: ", "(Enter is here): "];
+const QUESTIONS: [&str; 4] = [
+    "Type yes or no: ",
+    "(Enter is here): ",
+    "Enter for none of them): ",
+    "Enter for this machine only): ",
+];
 
 impl TempDir {
     /// `name` must be unique among the tests; they run side by side.

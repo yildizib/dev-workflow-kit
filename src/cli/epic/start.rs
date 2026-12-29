@@ -9,9 +9,10 @@ use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::written_files::WrittenFiles;
 use crate::cli::documents::{Answer, DocumentError, today};
+use crate::cli::release::{Before, before_raising, raise};
 use crate::core::kit::{PLAN, WORK};
-use crate::core::{cycle, epic, message, plan as plan_rules};
-use crate::formats::plan::{self, Epic};
+use crate::core::{cycle, epic, message, plan as plan_rules, release, version};
+use crate::formats::plan::{self, Epic, Fix};
 use crate::formats::terms::{EpicId, Status};
 use crate::formats::{approval, epic as epic_file, tasks as tasks_file};
 
@@ -186,18 +187,89 @@ pub fn approve(dir: &Path, tag: Option<&str>) -> Answer {
         message += &format!("\n\n{tag}");
     }
     match repository.commit(&[PLAN, &folder], &message) {
-        Ok(()) => Ok(Ok(format!(
-            "The approved plan of {} is the first commit on {}.\n\n{}Next step: {}\n",
-            epic.id,
-            epic::branch(epic),
-            said.map(|said| format!("{said}\n\n")).unwrap_or_default(),
-            first_step(epic)
-        ))),
+        Ok(()) => {
+            let raised = match raise_hotfix(&repository, epic, tag) {
+                Ok(raised) => raised,
+                // The issue is open already, so its line must not get lost.
+                Err(refusal) => {
+                    let said = said
+                        .map(|said| format!("\n\nThe epic is approved. {said}"))
+                        .unwrap_or_default();
+                    return Ok(Err(refusal + &said));
+                }
+            };
+            Ok(Ok(format!(
+                "The approved plan of {} is the first commit on {}.\n\n{}{}Next step: {}\n",
+                epic.id,
+                epic::branch(epic),
+                said.map(|said| format!("{said}\n\n")).unwrap_or_default(),
+                raised
+                    .map(|raised| format!("{raised}\n\n"))
+                    .unwrap_or_default(),
+                first_step(epic)
+            )))
+        }
         Err(GitError::Failed { reason, .. }) => Ok(Err(format!(
             "the approval is recorded in {file}, but the commit was stopped:\n\n{reason}\n\n\
              Do what it says, then run the same command again."
         ))),
         Err(error) => Err(DocumentError::Git(error)),
+    }
+}
+
+/// Gives a hotfix its number before its first line of code, when the project names the command
+/// that raises it. `Ok(None)`: nothing was to be raised. `Ok(Some(text))` says what was done.
+/// `Err` is the refusal: the approval is committed already, so no error leaves without saying
+/// that it stays and how to go on.
+fn raise_hotfix(
+    repository: &Repository,
+    epic: &Epic,
+    tag: Option<&str>,
+) -> Result<Option<String>, String> {
+    if epic.fix != Some(Fix::Hotfix) {
+        return Ok(None);
+    }
+    let next = repository
+        .tags()
+        .ok()
+        .and_then(|tags| release::next_patch(&tags));
+    let number = next.as_deref().unwrap_or("the next patch number");
+    run_raise(repository, epic, tag)
+        .map_err(|why| version::hotfix_not_raised(&why, &epic.id.to_string(), number))
+}
+
+fn run_raise(
+    repository: &Repository,
+    epic: &Epic,
+    tag: Option<&str>,
+) -> Result<Option<String>, String> {
+    // Before the command of the project ran.
+    let not_yet = |why: &dyn std::fmt::Display| format!("the version was not raised: {why}");
+    let config = project_files::config(&repository.root)
+        .map_err(|error| not_yet(&error))?
+        .unwrap_or_default();
+    if config.raise_version.is_none() {
+        return Ok(None);
+    }
+    let tags = repository.tags().map_err(|error| not_yet(&error))?;
+    let Some(number) = release::next_patch(&tags) else {
+        return Ok(None);
+    };
+    let command = match before_raising(repository, "HEAD", &number, "this branch") {
+        Ok(Ok(Before::ToRaise { command, .. })) => command,
+        Ok(Ok(Before::Stays(_))) => return Ok(None),
+        Ok(Err(why)) => return Err(not_yet(&why)),
+        Err(error) => return Err(not_yet(&error)),
+    };
+    let mut message = version::raise_subject(&epic.id.to_string(), &number);
+    if let Some(tag) = tag {
+        message += &format!("\n\n{tag}");
+    }
+    let branch = epic::branch(epic);
+    match raise(repository, &branch, &command, &number, &message) {
+        Ok(Ok(said)) => Ok(Some(said)),
+        Ok(Err(why)) => Err(why),
+        Err(error) => Err(not_yet(&error)),
     }
 }
 
