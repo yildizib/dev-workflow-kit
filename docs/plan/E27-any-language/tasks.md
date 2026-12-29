@@ -47,13 +47,13 @@ Out of scope: a list of commands that are always refused
 Documents: docs/commands.md, docs/brainstorm/2026-12-28-flows-0-4-0.md
 
 ## T05 no-language-in-the-core
-status: in_progress | issue: github#423 | branch: feature/E27-T05-no-language-in-the-core | pr: | depends: T01, T04
+status: verified | issue: github#423 | branch: feature/E27-T05-no-language-in-the-core | pr: | depends: T01, T04
 Goal: The program has no special case for a language, a test tool or a report format, Rust included.
-- [ ] E27-T05-C1: No name of a language tool, a test tool or a report format is in `src/` outside its tests; an architecture test checks it.
-- [ ] E27-T05-C2: One rule holds for the commands of every language: the checks and `run:` are not asked, the rest is.
-- [ ] E27-T05-C3: The readers of `cargo test`, JUnit and LCOV are gone; a configuration that still has `results:` is refused with its line and with what takes its place.
-- [ ] E27-T05-C4: The coverage command gets the threshold for `{threshold}` and the changed files for `{changed_files}`, each file as one safe word, and its exit code alone decides.
-- [ ] E27-T05-C5: This repository proves its own criteria and its coverage with commands of its own in `scripts/`.
+- [x] E27-T05-C1: No name of a language tool, a test tool or a report format is in `src/` outside its tests; an architecture test checks it.
+- [x] E27-T05-C2: One rule holds for the commands of every language: the checks and `run:` are not asked, the rest is.
+- [x] E27-T05-C3: The readers of `cargo test`, JUnit and LCOV are gone; a configuration that still has `results:` is refused with its line and with what takes its place.
+- [x] E27-T05-C4: The coverage command gets the threshold for `{threshold}` and the changed files for `{changed_files}`, each file as one safe word, and its exit code alone decides.
+- [x] E27-T05-C5: This repository proves its own criteria and its coverage with commands of its own in `scripts/`.
 Out of scope: scripts that devflow brings for a language
 Documents: docs/commands.md, docs/devflow-product-plan.md (sections 8, 13 and the list of decisions), docs/coding-standards.md
 
