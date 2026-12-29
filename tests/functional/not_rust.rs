@@ -152,7 +152,7 @@ fn e27_t07_c1_a_project_of_shell_scripts_goes_through_the_whole_flow() -> io::Re
     let epic = dir.path().join(FOLDER).join("epic.md");
     let text = fs::read_to_string(&epic)?;
     let heading = "## Epic criteria\n";
-    let filled = text.replace(heading, &format!("{heading}\n- A card is saved.\n"));
+    let filled = text.replace(heading, &format!("{heading}\n- E02-C1: A card is saved.\n"));
     fs::write(&epic, filled)?;
     write(&dir, &format!("{FOLDER}/tasks.md"), TASKS)?;
     let (code, text) = start(&dir, &["--approved", TAG])?;

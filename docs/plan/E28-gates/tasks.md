@@ -1,7 +1,7 @@
 # E28 gates: tasks
 
 ## T01 epic-criteria-ids
-status: planned | issue: | branch: | pr: | depends: none
+status: in_progress | issue: github#431 | branch: feature/E28-T01-epic-criteria-ids | pr: | depends: none
 Goal: A criterion of an epic has an ID, and `epic check` finds the ones that do not.
 - [ ] E28-T01-C1: A criterion of the epic is a line `- E28-C1: <text>` or `- E28-C1 [manual]: <text>`; the reader gives its ID, its mark and its text.
 - [ ] E28-T01-C2: `epic check` of a draft epic refuses, with the line of each: a criterion without an ID, an ID of another epic, an ID that stands twice, an ID of a task (`E28-T01-C1`) and the mark `[epic]`; the message shows the right form.

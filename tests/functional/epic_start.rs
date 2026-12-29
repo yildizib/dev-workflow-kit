@@ -73,7 +73,7 @@ pub fn fill(dir: &TempDir) -> io::Result<()> {
     let heading = "## Epic criteria\n";
     fs::write(
         &epic,
-        text.replace(heading, &format!("{heading}\n- A card is saved.\n")),
+        text.replace(heading, &format!("{heading}\n- E02-C1: A card is saved.\n")),
     )?;
     let tasks = dir.path().join(FOLDER).join("tasks.md");
     let text = fs::read_to_string(&tasks)?;
@@ -270,4 +270,14 @@ fn e05_t04_c3_a_stopped_commit_can_be_repeated() {
     fs::remove_file(dir.path().join(".git/hooks/pre-commit")).unwrap();
     let (code, text) = approve(&[TAG]);
     assert_eq!(code, Some(0), "{text}");
+}
+
+#[test]
+fn e28_t01_c4_the_frame_of_the_epic_shows_the_form_of_a_criterion() {
+    let dir = project("epic-start-form", PLAN).unwrap();
+    let (code, text) = start(&dir, &["E02"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let epic = fs::read_to_string(dir.path().join(FOLDER).join("epic.md")).unwrap();
+    assert!(epic.contains("'- E02-C1: ...'"), "{epic}");
+    assert!(epic.contains("'- E02-C2 [manual]: ...'"), "{epic}");
 }

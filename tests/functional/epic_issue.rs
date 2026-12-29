@@ -86,7 +86,7 @@ fn e06_t03_c1_a_connected_approval_opens_the_issue_of_the_epic() {
         epic.contains(")\n\nIssue: github#1\n\nGoal: It pays."),
         "{epic}"
     );
-    let create = "issue|create|--title|E02 payment|--body|Goal: It pays.\n\nOut of scope: refunds\n\n## Epic criteria\n\n- A card is saved.\n|\n";
+    let create = "issue|create|--title|E02 payment|--body|Goal: It pays.\n\nOut of scope: refunds\n\n## Epic criteria\n\n- E02-C1: A card is saved.\n|\n";
     assert!(calls(&dir).ends_with(create), "{}", calls(&dir));
     // The issue is part of the first commit and of nothing else.
     let files = dir
@@ -134,4 +134,16 @@ fn e06_t03_c1_an_epic_that_has_an_issue_is_not_given_a_second_one() {
     assert_eq!(code, Some(0), "{text}");
     assert!(!calls(&dir).contains("issue|create"), "{}", calls(&dir));
     assert!(committed(&dir).unwrap().contains("Issue: github#5\n"));
+}
+
+#[test]
+fn e28_t01_c5_the_issue_of_the_epic_shows_the_criterion_with_its_id() {
+    let dir = filled("epic-issue-ids", TRACKED).unwrap();
+    let (code, text) = approve(&dir, "up").unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        calls(&dir).contains("\n- E02-C1: A card is saved.\n"),
+        "{}",
+        calls(&dir)
+    );
 }
