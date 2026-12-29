@@ -936,16 +936,21 @@ pub fn fill_in(dir: &TempDir, folder: &str, epic: &str) -> io::Result<()> {
 fn released_by_devflow(name: &str) -> io::Result<TempDir> {
     let dir = project(name, PLAN)?;
     dir.name_the_committer()?;
+    merge_release(&dir)?;
+    fs::write(dir.path().join("unreleased.txt"), "next\n")?;
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+/// Merges `develop`, with one more commit, into `main` as devflow does it, and tags it v0.1.0.
+fn merge_release(dir: &TempDir) -> io::Result<()> {
     dir.git(&["branch", "main"])?;
     fs::write(dir.path().join("later.txt"), "later\n")?;
     dir.commit_all()?;
     dir.git(&["checkout", "--quiet", "main"])?;
     dir.git(&["merge", "--quiet", "--no-ff", "-m", "Release", "develop"])?;
     dir.git(&["tag", "v0.1.0"])?;
-    dir.git(&["checkout", "--quiet", "develop"])?;
-    fs::write(dir.path().join("unreleased.txt"), "next\n")?;
-    dir.commit_all()?;
-    Ok(dir)
+    dir.git(&["checkout", "--quiet", "develop"])
 }
 
 #[test]
@@ -1183,7 +1188,7 @@ fn a_commit_that_fails_leaves_the_plan_as_it_was() -> io::Result<()> {
 }
 
 /// Writes the setting and the version file, ignores `ignored.txt`, and commits them.
-fn with_raise_setting(dir: &TempDir, setting: &str) -> io::Result<()> {
+pub fn with_raise_setting(dir: &TempDir, setting: &str) -> io::Result<()> {
     fs::create_dir_all(dir.path().join(".devflow"))?;
     fs::write(dir.path().join(".devflow/config.yml"), setting)?;
     fs::write(dir.path().join("version.txt"), "0.1.0\n")?;
@@ -1198,13 +1203,7 @@ fn hotfix_with(name: &str, setting: &str) -> io::Result<TempDir> {
     let dir = project(name, PLAN)?;
     dir.name_the_committer()?;
     with_raise_setting(&dir, setting)?;
-    dir.git(&["branch", "main"])?;
-    fs::write(dir.path().join("later.txt"), "later\n")?;
-    dir.commit_all()?;
-    dir.git(&["checkout", "--quiet", "main"])?;
-    dir.git(&["merge", "--quiet", "--no-ff", "-m", "Release", "develop"])?;
-    dir.git(&["tag", "v0.1.0"])?;
-    dir.git(&["checkout", "--quiet", "develop"])?;
+    merge_release(&dir)?;
     Ok(dir)
 }
 
@@ -1268,7 +1267,7 @@ fn assert_taken_back(dir: &TempDir, code: Option<i32>, said: &str) -> io::Result
     assert!(said.contains("by hand"), "{said}");
     assert!(said.contains("E04: Raise the version to 0.1.1"), "{said}");
     assert!(said.contains("fix verify"), "{said}");
-    assert!(said.contains("is taken back"), "{said}");
+    assert!(said.contains("as they were before it"), "{said}");
     assert!(said.contains("It has no issue yet"), "{said}");
     assert_eq!(above_main(dir)?, "E04: Plan the epic", "{said}");
     assert_eq!(dir.git_answer(&["status", "--porcelain"])?, "");

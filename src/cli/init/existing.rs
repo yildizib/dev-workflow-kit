@@ -247,7 +247,8 @@ fn report(
     }
     writeln!(
         out,
-        "Git hooks: {}\n\nNext steps",
+        "{}Git hooks: {}\n\nNext steps",
+        tools.host_line(),
         hooks::switch_on(repository)?
     )?;
     if let Some(remote) = remote {

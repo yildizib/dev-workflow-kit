@@ -32,6 +32,11 @@ fn e26_t02_c1_the_named_tracker_is_in_the_first_commit() -> io::Result<()> {
         let dir = TempDir::new(&format!("init-tracker-{name}"))?;
         let output = dir.devflow_with_name(dir.path(), args)?;
         assert_eq!(code_of(&output), Some(0), "{output:?}");
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            said.contains("\nHost: GitHub (`trackers: github`"),
+            "{said}"
+        );
         let paths = committed(&dir)?;
         assert!(paths.lines().any(|path| path == WORKFLOW), "{paths}");
         let text = config(&dir)?;
@@ -86,6 +91,7 @@ fn e26_t02_c1_an_unknown_tracker_is_refused_and_nothing_is_written() -> io::Resu
         assert_ne!(code_of(&output), Some(0), "{output:?}");
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(said.contains(why), "{said}");
+        assert!(!said.contains(".."), "{said}");
         assert_eq!(files(dir.path())?, before);
     }
     Ok(())

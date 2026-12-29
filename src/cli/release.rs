@@ -280,6 +280,7 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
     }
     Ok(Ok(format!(
         "Release {version} is cut from {WORK} on the branch {branch}, with its notes in {file}. \
-         {WORK} is free for the next epic; nothing new enters the release.{note}\n"
+         {WORK} is free for the next epic; nothing new enters the release.{note}\n\n\
+         Next step: `devflow release verify` runs the full QA of the release.\n"
     )))
 }
