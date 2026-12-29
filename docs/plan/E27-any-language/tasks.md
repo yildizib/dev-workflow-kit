@@ -34,15 +34,15 @@ Out of scope: what the list lifts (T04)
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 13)
 
 ## T04 commands-without-a-question
-status: planned | issue: | branch: | pr: | depends: T03
+status: verified | issue: github#419 | branch: feature/E27-T04-commands-without-a-question | pr: | depends: T03
 Goal: The check commands and the commands of `run:` run without a question, and nothing runs that was not meant.
-- [ ] E27-T04-C1: A command that is word for word the command of a check of the configuration is not asked; a chained check command is not asked only as a whole line, never one part of it.
-- [ ] E27-T04-C2: A command whose words begin with the words of an entry of `run:` is not asked, and one that begins with the letters of the entry but another word (`npm testing`, `npm test:e2e` for `npm test`) is asked.
-- [ ] E27-T04-C3: In a chained command every part is judged on its own: `npm test && curl x` is asked, `npm test; git push --force` is refused, `npm test | sh` is asked.
-- [ ] E27-T04-C4: A command that cannot be taken apart (`$( )`, a backtick, a variable, a group, a here document, a process) is asked, also when it begins with an entry; a redirection into a protected file is asked as before.
-- [ ] E27-T04-C5: A variable in front (`NODE_OPTIONS=x npm test`, `PATH=x npm test`) makes the part not match; it is asked.
-- [ ] E27-T04-C6: The list and the checks lift only a question: a refusal, a step of the developer and a step that needs a right or a proof are decided as before, also for an entry such as `git`.
-- [ ] E27-T04-C7: With a configuration that cannot be read, nothing is lifted; and the hooks of Codex and OpenCode, which cannot ask, let a lifted command run and refuse the rest.
+- [x] E27-T04-C1: A command that is word for word the command of a check of the configuration is not asked; a chained check command is not asked only as a whole line, never one part of it.
+- [x] E27-T04-C2: A command whose words begin with the words of an entry of `run:` is not asked, and one that begins with the letters of the entry but another word (`npm testing`, `npm test:e2e` for `npm test`) is asked.
+- [x] E27-T04-C3: In a chained command every part is judged on its own: `npm test && curl x` is asked, `npm test; git push --force` is refused, `npm test | sh` is asked.
+- [x] E27-T04-C4: A command that cannot be taken apart (`$( )`, a backtick, a variable, a group, a here document, a process) is asked, also when it begins with an entry; a redirection into a protected file is asked as before.
+- [x] E27-T04-C5: A variable in front (`NODE_OPTIONS=x npm test`, `PATH=x npm test`) makes the part not match; it is asked.
+- [x] E27-T04-C6: The list and the checks lift only a question: a refusal, a step of the developer and a step that needs a right or a proof are decided as before, also for an entry such as `git`.
+- [x] E27-T04-C7: With a configuration that cannot be read, nothing is lifted; and the hooks of Codex and OpenCode, which cannot ask, let a lifted command run and refuse the rest.
 Out of scope: a list of commands that are always refused
 Documents: docs/commands.md, docs/brainstorm/2026-12-28-flows-0-4-0.md
 

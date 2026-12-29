@@ -33,6 +33,7 @@ mod hook_bypass;
 mod hook_checks;
 mod hook_edit;
 mod hook_events;
+mod hook_lift;
 mod hook_message;
 mod hook_push;
 mod hook_push_proof;
