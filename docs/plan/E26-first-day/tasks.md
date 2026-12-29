@@ -29,13 +29,13 @@ Out of scope: running the workflow
 Documents: docs/commands.md
 
 ## T04 release-raises-the-version
-status: in_progress | issue: github#409 | branch: feature/E26-T04-release-raises-the-version | pr: | depends: T03
+status: verified | issue: github#409 | branch: feature/E26-T04-release-raises-the-version | pr: | depends: T03
 Goal: `release start` raises the version with the command of the project.
-- [ ] E26-T04-C1: `raise_version:` is read from `.devflow/config.yml`; a command without `{version}` is refused with its line.
-- [ ] E26-T04-C2: `release start` runs it on the release branch with the number of the release, commits what it changed in a commit of its own, and then compares the version that the project reports.
-- [ ] E26-T04-C3: When the command fails, or the project reports another number after it, `release start` says so and takes back the branch and every change.
-- [ ] E26-T04-C4: With `raise_version:`, `release check` does not ask that `develop` has the number already; without it, both commands work as today.
-- [ ] E26-T04-C5: A change of `raise_version:` by an agent is always asked to the developer.
+- [x] E26-T04-C1: `raise_version:` is read from `.devflow/config.yml`; a command without `{version}` is refused with its line.
+- [x] E26-T04-C2: `release start` runs it on the release branch with the number of the release, commits what it changed in a commit of its own, and then compares the version that the project reports.
+- [x] E26-T04-C3: When the command fails, or the project reports another number after it, `release start` says so and takes back the branch and every change.
+- [x] E26-T04-C4: With `raise_version:`, `release check` does not ask that `develop` has the number already; without it, both commands work as today.
+- [x] E26-T04-C5: A change of `raise_version:` by an agent is always asked to the developer.
 Out of scope: a command that devflow brings for a language
 Documents: docs/commands.md
 
