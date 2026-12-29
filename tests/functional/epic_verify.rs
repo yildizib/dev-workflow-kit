@@ -140,29 +140,103 @@ fn e08_t02_c2_an_epic_criterion_must_turn_green() {
     assert!(read(&dir, PROOF).unwrap().contains("| E02-T01-C2 [epic] |"));
 }
 
+/// A coverage command that writes the words it got, each ended by a zero byte, outside the copy.
+fn coverage_that_keeps_its_words(dir: &TempDir, ends: &str) -> io::Result<()> {
+    let config = CONFIG.replace(
+        "coverage: sh check.sh coverage",
+        "coverage: sh cov.sh {threshold} {changed_files}",
+    );
+    change(dir, ".devflow/config.yml", &config)?;
+    let words = dir.path().join(".git/cov.words");
+    let script = format!("printf '%s\\0' \"$@\" > '{}'\n{ends}\n", words.display());
+    change(dir, "cov.sh", &script)
+}
+
+fn words_of_coverage(dir: &TempDir) -> io::Result<Vec<String>> {
+    let words = fs::read_to_string(dir.path().join(".git/cov.words"))?;
+    Ok(words
+        .split_terminator('\0')
+        .map(ToOwned::to_owned)
+        .collect())
+}
+
 #[test]
-fn e08_t02_c2_the_coverage_of_the_changed_code_must_reach_the_threshold() {
-    let dir = finished("epic-verify-coverage").unwrap();
-    let config = CONFIG.replace("coverage: sh check.sh coverage", "coverage: sh cov.sh");
-    let config = format!("{config}results:\n  coverage: lcov.info\n");
+fn e27_t05_c4_the_coverage_command_gets_the_threshold_and_the_changed_files() {
+    let dir = finished("epic-verify-coverage-words").unwrap();
+    coverage_that_keeps_its_words(&dir, "exit 0").unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let words = words_of_coverage(&dir).unwrap();
+    assert_eq!(words[0], "80");
+    for file in ["cov.sh", "check.sh", ".devflow/config.yml"] {
+        assert!(words.contains(&file.to_owned()), "{file}: {words:?}");
+    }
+    // The documents of the epic are no code that the tests reach.
+    assert!(
+        words.iter().all(|word| !word.starts_with("docs/")),
+        "{words:?}"
+    );
+
+    // The threshold is the one of the configuration.
+    let config = read(&dir, ".devflow/config.yml").unwrap() + "values:\n  coverage_threshold: 91\n";
     change(&dir, ".devflow/config.yml", &config).unwrap();
-    let report = |reached: u32| {
-        format!(
-            "printf 'SF:%s/check.sh\\nLF:10\\nLH:{reached}\\nend_of_record\\n' \"$PWD\" > lcov.info\n"
-        )
-    };
-    change(&dir, "cov.sh", &report(5)).unwrap();
+    epic_verify(&dir).unwrap();
+    assert_eq!(words_of_coverage(&dir).unwrap()[0], "91");
+}
+
+#[test]
+fn e27_t05_c4_each_changed_file_is_one_word_whatever_its_name() {
+    let dir = finished("epic-verify-coverage-names").unwrap();
+    let names = [
+        "with space.txt",
+        "it's.txt",
+        "quote\".txt",
+        "$HOME `id` $(id).txt",
+        "semi;colon&pipe|.txt",
+        "new\nline.txt",
+        "-dash.txt",
+        "--version",
+        "star*.txt",
+        "~tilde.txt",
+        "back\\slash.txt",
+    ];
+    for name in names {
+        fs::write(dir.path().join(name), "x").unwrap();
+    }
+    coverage_that_keeps_its_words(&dir, "exit 0").unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let words = words_of_coverage(&dir).unwrap();
+    for name in names {
+        // A name with a dash is led by `./`, so that it is no option.
+        let word = if name.starts_with('-') {
+            format!("./{name}")
+        } else {
+            name.to_owned()
+        };
+        assert_eq!(
+            words.iter().filter(|w| **w == word).count(),
+            1,
+            "{name:?}: {words:?}"
+        );
+    }
+    assert!(!dir.path().join("id").exists());
+}
+
+#[test]
+fn e27_t05_c4_the_exit_code_of_the_coverage_command_alone_decides() {
+    let dir = finished("epic-verify-coverage-exit").unwrap();
+    coverage_that_keeps_its_words(&dir, "echo 'coverage 99%'; exit 1").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(1), "{text}");
-    assert!(
-        text.contains("the tests reach 50.0% of the code the epic changed"),
-        "{text}"
-    );
-    change(&dir, "cov.sh", &report(9)).unwrap();
+    assert!(text.contains("not verified: coverage failed"), "{text}");
+    assert!(read(&dir, PROOF).unwrap().contains("| coverage | failed |"));
+    coverage_that_keeps_its_words(&dir, "echo 'coverage 1%'; exit 0").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(0), "{text}");
     let proof = read(&dir, PROOF).unwrap();
-    assert!(proof.contains("the tests reach 9 of 10 lines"), "{proof}");
+    assert!(proof.contains("| coverage | passed |"), "{proof}");
+    assert!(proof.contains("a threshold of 80% and "), "{proof}");
 }
 
 #[test]

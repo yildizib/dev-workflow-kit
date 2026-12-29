@@ -406,3 +406,62 @@ fn e27_t03_c4_a_list_without_such_an_entry_or_no_list_says_nothing() {
         assert!(!text.contains("run list"), "{text}");
     }
 }
+
+#[test]
+fn e27_t05_c4_setup_check_gives_the_coverage_command_the_threshold_and_no_file() {
+    let command = "sh cov.sh {threshold} {changed_files}";
+    let dir = project("setup-coverage", &[("coverage", Some(command))], "").unwrap();
+    fs::write(
+        dir.path().join("cov.sh"),
+        "echo \"$#\" > args.txt\nprintf '%s\\n' \"$@\" >> args.txt\n",
+    )
+    .unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    let args = fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    assert_eq!(args, "1\n80\n");
+    // The threshold of the configuration is the one that it gets.
+    let config = fs::read_to_string(dir.path().join(".devflow/config.yml")).unwrap();
+    let config = config + "values:\n  coverage_threshold: 93\n";
+    fs::write(dir.path().join(".devflow/config.yml"), config).unwrap();
+    setup_check(&dir).unwrap();
+    let args = fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    assert_eq!(args, "1\n93\n");
+}
+
+#[test]
+fn e27_t05_c4_the_exit_code_of_the_coverage_command_alone_decides() {
+    let command = "sh cov.sh {threshold}";
+    let dir = project("setup-coverage-exit", &[("coverage", Some(command))], "").unwrap();
+    // Whatever it says about a number, a success passes and an error fails.
+    for (script, code, said) in [
+        ("echo 'coverage 3%'; exit 0", Some(0), "passed"),
+        ("echo 'coverage 100%'; exit 1", Some(1), "failed"),
+    ] {
+        fs::write(dir.path().join("cov.sh"), script).unwrap();
+        let (output, text) = setup_check(&dir).unwrap();
+        assert_eq!(output.status.code(), code, "{text}");
+        assert!(
+            result(&text, "coverage").is_some_and(|r| r.starts_with(said)),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn e27_t05_c3_a_configuration_with_results_is_refused_with_its_line() {
+    let rest = "results:\n  coverage: lcov.info\n";
+    let dir = project("setup-results", &[("format", Some("touch ran"))], rest).unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(text, "");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        message.contains(".devflow/config.yml:14: 'results' is not read any more"),
+        "{message}"
+    );
+    for part in ["passed <test>", "{threshold}", "{changed_files}"] {
+        assert!(message.contains(part), "{message}");
+    }
+    assert!(!dir.path().join("ran").exists());
+}

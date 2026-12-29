@@ -61,6 +61,10 @@ fn e03_t08_c2_commits_and_pushes_run_the_checks_of_this_repository() {
     let address = remote.path().display().to_string();
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join(".devflow/config.yml");
     fs::copy(config, dir.path().join(".devflow/config.yml")).unwrap();
+    // The checks of the tests run through the script of this repository.
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/test-lines.sh");
+    fs::create_dir_all(dir.path().join("scripts")).unwrap();
+    fs::copy(script, dir.path().join("scripts/test-lines.sh")).unwrap();
     dir.commit_all().unwrap();
     dir.script(".git/bin/cargo", CARGO).unwrap();
     let branch = "feature/E03-T08-trial";

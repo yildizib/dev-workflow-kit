@@ -112,7 +112,7 @@ The required review of the whole epic, after the last task. Works on the checked
 
 ### `devflow epic verify`
 
-The medium QA. Runs every configured check, the slow ones too, on a frozen [copy](#the-copies) of the committed content (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green, also when only the functional, screen or end-to-end tests prove it. After the first command that fails no other check runs. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
+The medium QA. Runs every configured check, the slow ones too, on a frozen [copy](#the-copies) of the committed content (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green, also when only the functional, screen or end-to-end tests prove it. After the first command that fails no other check runs. The command of `coverage` gets the threshold and the files the epic changed against `develop` (see [coverage](#the-coverage-command)); its exit code alone decides.
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
@@ -389,12 +389,10 @@ Called by git.
 setup: npm ci                 # optional, brings what the project needs into a copy
 checks:
   lint: npx eslint .
-  tests: npm test
+  tests: npm test              # writes a line for each test
+  coverage: sh scripts/coverage.sh {threshold} {changed_files}
 not_applicable:
   screen: a command-line tool has no screens
-results:
-  tests: reports/junit.xml    # a JUnit report; not needed when the command writes a line for each test
-  coverage: coverage/lcov.info
 temporary:
   - tmp/                      # what `task clean` may delete
 trackers: github
@@ -444,6 +442,12 @@ A criterion is green when a test with its ID passed and none failed, in all chec
 
 A command that ends with an error refuses the step, whatever its lines say, and the checks after it are shown as `not run`.
 
-For `tests`, the output of `cargo test` and the JUnit report that `results: tests:` names are still read too. A report that breaks off, or that the command did not write anew, is refused.
+devflow reads no other format: no output of a test tool and no report. A command that prints another format is wrapped by a script that writes the lines. A configuration that still has `results:` is refused with its line.
+
+### The coverage command
+
+The command of `coverage` gets two places. `{threshold}` is the number of `values: coverage_threshold` (80 by default). `{changed_files}` is the list of changed code files, each one a single word whatever its name holds: a space, a quote, `$` or a line break. A name that starts with `-` is led by `./`, so that it is no option. The place stands alone, without quotes around it; anything else is refused with its line. The command decides alone: its exit code is the verdict, and devflow reads no coverage number.
+
+The files are those that are staged (a commit), that the task changed against its epic (`task verify`), that the work changed against `develop` (`epic verify`, `fix verify`), and that changed since the last release (`release verify`; all files when there was no release). A deleted file is not named. `setup check` and the checks of a merge know no files, so the place is empty there; it is empty too when no code changed. The command must pass then. This repository proves it with `scripts/coverage.sh`.
 
 Proofs are written only by devflow, are valid for the exact code they ran on, and are sealed in `.git/devflow/proofs`; a hand-edited proof is not trusted.

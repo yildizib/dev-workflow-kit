@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::coverage;
 use super::kit::GUIDE;
 use crate::formats::config::{Check, Config, Stage};
 
@@ -46,6 +47,15 @@ pub fn first_stage(config: &Config, check: Check) -> Stage {
 /// Whether a check runs in a stage: in its first one and in every later one.
 pub fn runs_in(config: &Config, stage: Stage, check: Check) -> bool {
     first_stage(config, check) <= stage
+}
+
+/// The command of a check as it runs. Only the command of `coverage` has places to fill in: the
+/// threshold of the configuration and the files that the work changed.
+pub fn command(config: &Config, check: Check, command: &str) -> String {
+    match check {
+        Check::Coverage => coverage::command(command, config.values.coverage_threshold),
+        _ => command.to_owned(),
+    }
 }
 
 /// Whether the lines that a check writes can prove a criterion.
@@ -93,6 +103,16 @@ mod tests {
 
     fn with_when(text: &str) -> Config {
         config::read("config.yml", text).unwrap()
+    }
+
+    #[test]
+    fn e27_t05_c4_only_the_command_of_coverage_gets_the_threshold_and_the_files() {
+        let config = with_when("values:\n  coverage_threshold: 90\n");
+        let line = "run {threshold} {changed_files}";
+        assert_eq!(command(&config, Check::Coverage, line), "run 90 \"$@\"");
+        for check in Check::ALL.into_iter().filter(|c| *c != Check::Coverage) {
+            assert_eq!(command(&config, check, line), line);
+        }
     }
 
     #[test]

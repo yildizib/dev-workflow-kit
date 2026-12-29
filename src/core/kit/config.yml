@@ -5,6 +5,11 @@
 # Prepares a fresh copy, for example by installing the dependencies. Optional.
 setup:
 
+# A command that ends with an error fails its check. The commands of `tests`, `functional`,
+# `screen` and `end_to_end` also write one line for each test: `passed <test>`, `failed <test>`
+# or `skipped <test>`. A test with the ID of a criterion proves it.
+# The command of `coverage` can use `{threshold}` for the threshold of `values:` and
+# `{changed_files}` for the files that the work changed, each as one word. Its exit code decides.
 checks:
   format:
   lint:
@@ -23,9 +28,6 @@ checks:
 #   screen: a command-line tool has no screens
 # The developer decides this, not the agent.
 not_applicable:
-
-# Where the commands write their reports: `tests` for the test results, `coverage` for LCOV.
-results:
 
 # Paths that a cleanup may delete, as a list.
 temporary:

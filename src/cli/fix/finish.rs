@@ -128,7 +128,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
             "The checks of a task run on the result of the merge in {}",
             folder.display()
         )?;
-        let outcome = run_prepared(&folder, &checked, Stage::Task, out)?;
+        let outcome = run_prepared(&folder, &checked, Stage::Task, &[], out)?;
         if !outcome.problems.is_empty() {
             return Ok(Err(format!(
                 "the merge of {on} into {WORK} does not pass its checks: {}. Nothing was changed \

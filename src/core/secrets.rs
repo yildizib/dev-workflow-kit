@@ -198,8 +198,8 @@ fn is_secret_file(file: &Path) -> bool {
 /// The names and hashes of the packages a project uses.
 fn is_lock_file(file: &Path) -> bool {
     let name = lower_name(file);
-    let others = ["package-lock.json", "pnpm-lock.yaml", "go.sum"];
-    name.ends_with(".lock") || others.contains(&name.as_str())
+    let ends = [".lock", "-lock.json", "-lock.yaml", ".sum"];
+    ends.iter().any(|end| name.ends_with(end))
 }
 
 fn lower_name(file: &Path) -> String {
@@ -266,6 +266,23 @@ fn pieces(line: &str, is_part: impl Fn(char) -> bool) -> Vec<Range<usize>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn e27_t05_c1_the_lock_files_of_every_tool_are_known_by_their_ending() {
+        for file in [
+            "Cargo.lock",
+            "yarn.lock",
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "go.sum",
+            "sub/Gemfile.lock",
+        ] {
+            assert!(is_lock_file(Path::new(file)), "{file}");
+        }
+        for file in ["lock.rs", "package.json", "notes.txt"] {
+            assert!(!is_lock_file(Path::new(file)), "{file}");
+        }
+    }
 
     /// Joins the parts of every line, so that this file holds no secret itself.
     fn scan_text(file: &str, lines: &[&[&str]]) -> Vec<Finding> {
