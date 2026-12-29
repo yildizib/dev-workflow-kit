@@ -34,7 +34,7 @@ Out of scope: what the list lifts (T04)
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 13)
 
 ## T04 commands-without-a-question
-status: verified | issue: github#419 | branch: feature/E27-T04-commands-without-a-question | pr: | depends: T03
+status: completed | issue: github#419 | branch: feature/E27-T04-commands-without-a-question | pr: #420 (7c7cce8) | depends: T03
 Goal: The check commands and the commands of `run:` run without a question, and nothing runs that was not meant.
 - [x] E27-T04-C1: A command that is word for word the command of a check of the configuration is not asked; a chained check command is not asked only as a whole line, never one part of it.
 - [x] E27-T04-C2: A command whose words begin with the words of an entry of `run:` is not asked, and one that begins with the letters of the entry but another word (`npm testing`, `npm test:e2e` for `npm test`) is asked.
