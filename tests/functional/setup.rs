@@ -371,3 +371,38 @@ fn e26_t03_c3_without_a_host_nothing_is_said_about_its_files() -> io::Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn e27_t03_c4_an_entry_of_run_that_devflow_decides_itself_is_named_and_changes_no_exit() {
+    let rest =
+        "run:\n  - ls -l\n  - git status\n  - make test\n  - devflow status\n  - gh pr list\n";
+    for (name, lint, code) in [("green", "true", 0), ("red", "false", 1)] {
+        let dir = project(&format!("setup-run-{name}"), &[("lint", Some(lint))], rest).unwrap();
+        let (output, text) = setup_check(&dir).unwrap();
+        assert_eq!(output.status.code(), Some(code), "{text}");
+        let said = result(&text, "run list").unwrap_or_default();
+        assert!(said.contains("no effect"), "{text}");
+        for (entry, program) in [
+            ("git status", "git"),
+            ("devflow status", "devflow"),
+            ("gh pr list", "gh"),
+        ] {
+            let line = text.lines().find(|line| line.contains(entry));
+            let line = line.unwrap_or_default();
+            assert!(line.contains(&format!("`{program}`")), "{entry}: {text}");
+        }
+        for entry in ["ls -l", "make test"] {
+            assert!(!text.contains(entry), "{entry}: {text}");
+        }
+    }
+}
+
+#[test]
+fn e27_t03_c4_a_list_without_such_an_entry_or_no_list_says_nothing() {
+    for (name, rest) in [("plain", "run:\n  - ls -l\n  - make test\n"), ("none", "")] {
+        let dir = project(&format!("setup-run-quiet-{name}"), &[], rest).unwrap();
+        let (output, text) = setup_check(&dir).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        assert!(!text.contains("run list"), "{text}");
+    }
+}

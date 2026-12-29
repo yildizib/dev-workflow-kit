@@ -16,6 +16,7 @@ use crate::adapters::shell;
 use crate::core::checks::{self, Setting};
 use crate::core::forge::HostFile;
 use crate::core::kit::{self, CONFIG, WORK};
+use crate::core::steps;
 
 #[derive(Debug)]
 pub enum SetupError {
@@ -142,6 +143,7 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
         }
     }
 
+    own_rules(out, &config.run)?;
     writeln!(out)?;
     if in_order && !without_command {
         writeln!(out, "Everything is in place.")?;
@@ -161,6 +163,31 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     )?;
     out.flush()?;
     Ok(Exit::Refused)
+}
+
+/// Names the entries of the list `run` whose program devflow decides by its own rules: they have
+/// no effect. Nothing is said when there is none, and it changes no result.
+fn own_rules(out: &mut dyn Write, run: &[String]) -> io::Result<()> {
+    let hosts = forges::programs();
+    let lines: Vec<String> = run
+        .iter()
+        .filter_map(|entry| {
+            let program = steps::decided_by_devflow(entry, &hosts)?;
+            Some(format!(
+                "{entry}: devflow decides `{program}` by its own rules, so this entry has no effect"
+            ))
+        })
+        .collect();
+    if lines.is_empty() {
+        return Ok(());
+    }
+    writeln!(out, "\nList `run` of {CONFIG}")?;
+    start(out, "run list")?;
+    writeln!(out, "no effect")?;
+    for line in lines {
+        writeln!(out, "    {line}")?;
+    }
+    Ok(())
 }
 
 /// Each with the command that brings it back.
