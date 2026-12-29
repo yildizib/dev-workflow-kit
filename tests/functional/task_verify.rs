@@ -303,3 +303,67 @@ fn e27_t01_c5_a_task_runs_no_functional_screen_or_end_to_end_check() -> io::Resu
     }
     Ok(())
 }
+
+#[test]
+fn e27_t02_c1_when_moves_a_check_into_and_out_of_the_stages_of_a_task() -> io::Result<()> {
+    let dir = started("verify-when", &says("passed e02_t01_c1_refuses", 0))?;
+    let config = format!("{CONFIG}when:\n  lint: epic\n  coverage: task\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = read(&dir, ".git/checks.log")?;
+    assert!(!log.contains("lint"), "{log}");
+    assert!(log.contains("coverage"), "{log}");
+    assert!(log.contains("tests") && log.contains("format"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c1_an_unknown_check_or_stage_in_when_is_refused_with_file_and_line() -> io::Result<()> {
+    let dir = started("verify-when-wrong", &says("passed e02_t01_c1_refuses", 0))?;
+    // The entry is below the lines of the configuration, an empty line and the key.
+    let line = CONFIG.lines().count() + 3;
+    for when in ["lnit: epic", "lint: later"] {
+        let config = format!("{CONFIG}\nwhen:\n  {when}\n");
+        change(&dir, ".devflow/config.yml", &config)?;
+        let (code, text) = run(&dir, &["task", "verify"])?;
+        assert_eq!(code, Some(2), "{text}");
+        let place = format!(".devflow/config.yml:{line}:");
+        assert!(text.contains(&place), "{place}\n{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c3_tests_later_than_task_is_refused_with_its_line() -> io::Result<()> {
+    let dir = started("verify-when-tests", &says("passed e02_t01_c1_refuses", 0))?;
+    let config = format!("{CONFIG}when:\n  tests: epic\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains(".devflow/config.yml:"), "{text}");
+    assert!(text.contains("'tests' runs at the end of a task"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c5_a_functional_check_moved_to_task_proves_the_criteria_of_the_task() -> io::Result<()> {
+    let dir = started("verify-when-functional", &says("passed other", 0))?;
+    let config = CONFIG.replace(
+        "sh check.sh functional",
+        "sh check.sh functional; echo passed e02_t01_c1_refuses",
+    );
+    // Without `when:` the functional check does not run in a task.
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    dir.commit_all()?;
+    let config = format!("{config}when:\n  functional: task\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(read(&dir, ".git/checks.log")?.contains("functional"));
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| e02_t01_c1_refuses | green |"), "{proof}");
+    Ok(())
+}

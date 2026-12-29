@@ -15,7 +15,7 @@ use crate::cli::task::{OnEpic, Outcome, run_checks, seal, set_up};
 use crate::cli::{Exit, epic::check_open};
 use crate::core::kit::{CONFIG, WORK};
 use crate::core::{checks, coverage, criteria, release, version};
-use crate::formats::config::{Check, Config};
+use crate::formats::config::{Check, Config, Stage};
 use crate::formats::plan::Fix;
 use crate::formats::proof::{self, Proof, Row};
 use crate::formats::tasks::{Criterion, ProofKind, Task};
@@ -260,8 +260,9 @@ fn work(
         .iter()
         .flat_map(|task| &task.criteria)
         .any(|criterion| criterion.proof != ProofKind::Manual);
-    let belongs: fn(Check) -> bool = if is_fix { checks::of_a_task } else { |_| true };
-    let mut outcome = run_checks(&folder, &config, needs_tests, belongs, out)?;
+    // The end of an epic runs every check, whatever `when:` says.
+    let stage = if is_fix { Stage::Task } else { Stage::Epic };
+    let mut outcome = run_checks(&folder, &config, needs_tests, stage, out)?;
 
     let changed = repository.changed(WORK, commit)?;
     let changed: Vec<String> = changed

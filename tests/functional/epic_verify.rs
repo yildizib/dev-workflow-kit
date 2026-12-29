@@ -492,3 +492,21 @@ fn e27_t01_c2_a_functional_test_alone_proves_the_criterion_of_the_epic() -> io::
     assert!(text.contains("E02-T01-C2 [epic] is empty"), "{text}");
     Ok(())
 }
+
+#[test]
+fn e27_t02_c2_epic_verify_runs_every_check_whatever_when_says() -> io::Result<()> {
+    let dir = finished("epic-verify-when")?;
+    change(
+        &dir,
+        "tests.sh",
+        &says("passed e02_t01_c1_refuses\npassed e02_t01_c2_shows", 0),
+    )?;
+    let config = format!("{CONFIG}when:\n  format: epic\n  lint: epic\n  functional: epic\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    for check in ["format", "lint", "build", "tests", "functional", "coverage"] {
+        assert!(text.contains(&format!("{check} ")), "{check}: {text}");
+    }
+    Ok(())
+}

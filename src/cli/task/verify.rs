@@ -14,7 +14,7 @@ use crate::core::checks::{self, Setting};
 use crate::core::criteria::{self, Result as Evidence};
 use crate::core::cycle;
 use crate::core::kit::CONFIG;
-use crate::formats::config::{Check, Config};
+use crate::formats::config::{Check, Config, Stage};
 use crate::formats::proof::{self, Proof, Row};
 use crate::formats::review;
 use crate::formats::tasks::{self, Criterion, ProofKind};
@@ -185,7 +185,7 @@ fn run(
     needs_tests: bool,
     out: &mut dyn Write,
 ) -> Result<Outcome, DocumentError> {
-    run_checks(root, config, needs_tests, checks::of_a_task, out)
+    run_checks(root, config, needs_tests, Stage::Task, out)
 }
 
 /// Runs the command of `setup:` in a copy, so that the copy has what its own code asks for. Gives
@@ -202,17 +202,17 @@ pub fn set_up(root: &Path, config: &Config, out: &mut dyn Write) -> Result<bool,
     Ok(show::result(out, command, &finished)?)
 }
 
-/// Runs `setup:` and then the checks that `belongs` names. After a setup that failed no check
+/// Runs `setup:` and then the checks that run in `stage`. After a setup that failed no check
 /// would say anything about the code, so none runs and the setup is the one problem.
 pub fn run_prepared(
     root: &Path,
     config: &Config,
-    belongs: fn(Check) -> bool,
+    stage: Stage,
     out: &mut dyn Write,
 ) -> Result<Outcome, DocumentError> {
     let is_set_up = set_up(root, config, out)?;
     let mut outcome = match is_set_up {
-        true => run_checks(root, config, false, belongs, out)?,
+        true => run_checks(root, config, false, stage, out)?,
         false => Outcome::default(),
     };
     if config.setup.is_some() {
@@ -227,17 +227,17 @@ pub fn run_prepared(
     Ok(outcome)
 }
 
-/// Runs the checks that `belongs` names. After one that failed no other command runs.
+/// Runs the checks that run in `stage`. After one that failed no other command runs.
 pub fn run_checks(
     root: &Path,
     config: &Config,
     needs_tests: bool,
-    belongs: fn(Check) -> bool,
+    stage: Stage,
     out: &mut dyn Write,
 ) -> Result<Outcome, DocumentError> {
     let mut outcome = Outcome::default();
     for (check, setting) in checks::settings(config) {
-        if !belongs(check) {
+        if !checks::runs_in(config, stage, check) {
             continue;
         }
         let name = check.name();
