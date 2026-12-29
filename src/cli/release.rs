@@ -263,10 +263,13 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
         match raise(&repository, &branch, &command, version, &message) {
             Ok(Ok(said)) => note = format!(" {said}"),
             Ok(Err(reason)) => {
-                repository.go_back(&before, std::slice::from_ref(&branch))?;
+                let gone = match repository.go_back(&before, std::slice::from_ref(&branch)) {
+                    Ok(()) => format!("The branch {branch} is gone again."),
+                    Err(error) => format!("The branch {branch} could not be taken back: {error}"),
+                };
                 return Ok(Err(format!(
-                    "{reason}\n\n{branch} and the changes of the files are taken back. Put the command right \
-                     on {WORK}, then start the release again."
+                    "{reason}\n\n{gone} Put the command right on {WORK}, then \
+                     start the release again."
                 )));
             }
             Err(error) => {
@@ -277,6 +280,7 @@ pub fn start(dir: &Path, version: &str, tag: Option<&str>) -> Answer {
     }
     Ok(Ok(format!(
         "Release {version} is cut from {WORK} on the branch {branch}, with its notes in {file}. \
-         {WORK} is free for the next epic; nothing new enters the release.{note}\n"
+         {WORK} is free for the next epic; nothing new enters the release.{note}\n\n\
+         Next step: `devflow release verify` runs the full QA of the release.\n"
     )))
 }

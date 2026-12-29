@@ -893,10 +893,10 @@ fn init_words(rest: &[OsString]) -> Result<InitWords, String> {
     let mut words = rest.iter().map(|word| word.to_string_lossy().into_owned());
     while let Some(word) = words.next() {
         let (option, value) = match word.split_once('=') {
-            Some((option, value)) => (option.to_owned(), Some(value.to_owned())),
-            None => (word.clone(), None),
+            Some((option, value)) => (option, Some(value.to_owned())),
+            None => (word.as_str(), None),
         };
-        let what = match option.as_str() {
+        let what = match option {
             "--agent" => "an agent tool",
             "--tracker" => "a tracker",
             _ => return Err(format!("'init' takes no such argument: '{word}'")),
@@ -1024,6 +1024,7 @@ fn failed(err: &mut dyn Write, error: &dyn Display) -> io::Result<Exit> {
 }
 
 fn wrong_use(err: &mut dyn Write, message: &str) -> io::Result<Exit> {
+    let message = message.trim_end_matches('.');
     writeln!(
         err,
         "devflow: {message}. Run `devflow help` to see the commands."

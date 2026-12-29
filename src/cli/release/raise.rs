@@ -19,19 +19,17 @@ pub(crate) fn raise(
     message: &str,
 ) -> Result<Result<String, String>, DocumentError> {
     let before = repository.commit_of("HEAD")?.unwrap_or_default();
-    let result = run(repository, &before, command, version, message);
-    if matches!(result, Ok(Ok(_))) {
-        return result;
-    }
-    let taken_back = repository.take_back(branch, &before);
-    let mut why = match result? {
-        Ok(said) => said,
-        Err(why) => version::not_raised(command, version, &why),
+    let why = match run(repository, &before, command, version, message) {
+        Ok(Ok(said)) => return Ok(Ok(said)),
+        Ok(Err(why)) => why,
+        Err(error) => error.to_string(),
     };
+    let mut why = version::not_raised(command, version, &why);
     // The first reason is the one that helps; it must not be lost behind the second.
-    if let Err(error) = taken_back {
-        why += &format!("\n\nIts changes could not be taken back: {error}");
-    }
+    why += &match repository.take_back(branch, &before) {
+        Ok(()) => "\n\nThe files are as they were before it.".to_owned(),
+        Err(error) => format!("\n\nIts changes could not be taken back: {error}"),
+    };
     Ok(Err(why))
 }
 
@@ -49,11 +47,11 @@ fn run(
     })?;
     if !finished.status.success() {
         let said = String::from_utf8_lossy(&finished.output);
-        return Ok(Err(format!("the command failed: {}", said.trim())));
+        return Ok(Err(version::failed(&finished.status.to_string(), &said)));
     }
     if repository.commit_of("HEAD")?.as_deref() != Some(before) {
         let why = "the command made a commit or left the branch. It must only change files; \
-                   devflow commits them. A branch or a tag that it made is still there.";
+                   devflow commits them. A new branch or tag stays when it made one.";
         return Ok(Err(why.to_owned()));
     }
     let has_changed = !repository.is_clean()?;

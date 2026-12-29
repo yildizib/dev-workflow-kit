@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Output;
 
 use crate::epic_start::project;
+use crate::fix::with_raise_setting;
 use crate::hook_branches::{git, project_with};
 use crate::repository::{TempDir, install_a_package};
 use crate::task_pull_request::{GH, calls, remote};
@@ -1098,14 +1099,8 @@ fn e21_t01_c2_a_version_command_that_fails_names_itself() -> io::Result<()> {
 /// A project that keeps its version in `version.txt`, at 0.1.0, and raises it with `command`.
 fn raising(name: &str, command: &str) -> io::Result<TempDir> {
     let dir = tagged(name, READY)?;
-    fs::create_dir_all(dir.path().join(".devflow"))?;
-    fs::write(
-        dir.path().join(".devflow/config.yml"),
-        format!("version: cat version.txt\nraise_version: {command}\n"),
-    )?;
-    fs::write(dir.path().join("version.txt"), "0.1.0\n")?;
-    fs::write(dir.path().join(".gitignore"), "ignored.txt\n")?;
-    dir.commit_all()?;
+    let setting = format!("version: cat version.txt\nraise_version: {command}\n");
+    with_raise_setting(&dir, &setting)?;
     Ok(dir)
 }
 
@@ -1119,6 +1114,11 @@ fn e26_t04_c2_start_raises_the_version_on_the_release_branch_in_a_commit_of_its_
     let (code, text) = release(&dir, &["start", "0.2.0"])?;
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("raised to 0.2.0"), "{text}");
+    assert!(text.contains("echo 0.2.0 > version.txt"), "{text}");
+    assert!(
+        text.contains("Next step: `devflow release verify`"),
+        "{text}"
+    );
     let subjects = dir.git_answer(&["log", "--format=%s", "develop..release/0.2.0"])?;
     assert_eq!(
         subjects.trim(),
@@ -1175,7 +1175,7 @@ fn e26_t04_c3_a_command_that_fails_or_misses_the_number_leaves_nothing_behind() 
         (
             "leaves",
             format!("git checkout --quiet -b other; {writes}; {commits}"),
-            "a tag that it made is still there",
+            "A new branch or tag stays",
         ),
         (
             "nests",

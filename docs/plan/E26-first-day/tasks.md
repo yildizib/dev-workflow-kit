@@ -40,11 +40,11 @@ Out of scope: a command that devflow brings for a language
 Documents: docs/commands.md
 
 ## T05 hotfix-raises-the-version
-status: planned | issue: | branch: | pr: | depends: T04
+status: verified | issue: github#411 | branch: feature/E26-T05-hotfix-raises-the-version | pr: | depends: T04
 Goal: A hotfix has its number before its first line of code.
-- [ ] E26-T05-C1: After the commit of the approved plan of a hotfix, `epic start --approved` runs `raise_version:` with the next patch number and commits what it changed in a commit of its own.
-- [ ] E26-T05-C2: When the command fails, the approval stays, its changes are taken back, and the message says how to go on.
-- [ ] E26-T05-C3: A release fix and a normal epic run no such command, and without the setting a hotfix works as today.
+- [x] E26-T05-C1: After the commit of the approved plan of a hotfix, `epic start --approved` runs `raise_version:` with the next patch number and commits what it changed in a commit of its own.
+- [x] E26-T05-C2: When the command fails, the approval stays, its changes are taken back, and the message says how to go on.
+- [x] E26-T05-C3: A release fix and a normal epic run no such command, and without the setting a hotfix works as today.
 - [ ] E26-T05-C4 [epic]: A project made with `init --tracker github` goes to a verified release and a verified hotfix, and the version is raised by devflow in both.
 Out of scope: raising the version on develop after a release
 Documents: docs/commands.md

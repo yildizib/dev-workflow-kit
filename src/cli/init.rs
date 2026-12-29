@@ -187,6 +187,18 @@ impl Tools {
         Self { host, ..self }
     }
 
+    /// The line that says which host the project has; empty without one.
+    fn host_line(&self) -> String {
+        let line = |host: &dyn Forge| {
+            format!(
+                "Host: {} (`trackers: {}` in {CONFIG})\n",
+                host.shown_name(),
+                host.name()
+            )
+        };
+        self.host.map(line).unwrap_or_default()
+    }
+
     fn host_files(&self) -> Vec<HostFile> {
         self.host.map(Forge::host_files).unwrap_or_default()
     }
@@ -289,7 +301,7 @@ fn new(dir: &Path, found: Option<Repository>, tools: &Tools) -> Result<String, I
     let mut written = WrittenFiles::default();
     let had_copy = copy.exists();
     match set_up(dir, found, &files, &hook_paths, &copy, &mut written) {
-        Ok(repository) => report(&repository),
+        Ok(repository) => report(&repository, tools),
         Err(error) => {
             let mut left = take_back(written, &copy, had_copy);
             let folder = dir.join(".git");
@@ -372,16 +384,17 @@ fn set_up(
     Ok(repository)
 }
 
-fn report(repository: &Repository) -> Result<String, InitError> {
+fn report(repository: &Repository, tools: &Tools) -> Result<String, InitError> {
     let mut out = format!(
         "devflow {} is set up in {}\n\
          Branches: main and {WORK} at the first commit, and {PAGES}, empty, for published pages only. \
          You are on {WORK}.\n\
          The commit holds only the files of devflow; files you had here are not in it.\n\
-         Git hooks: {}\n\
+         {}Git hooks: {}\n\
          \nNext steps\n",
         env!("CARGO_PKG_VERSION"),
         repository.root.display(),
+        tools.host_line(),
         hooks::switch_on(repository)?
     );
     if let Some(remote) = repository.remote()? {
