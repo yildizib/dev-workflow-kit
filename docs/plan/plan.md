@@ -190,9 +190,9 @@ Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G04, G16, G27, G2
 
 ### E29 loose-ends
 status: planned | depends: E28
-Goal: The remaining findings are fixed, and all 33 are tried again.
-Out of scope: new features
-Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G02, G08, G11, G12, G22, G25, G26, G28. The last task repeats every finding in the container of the field test and writes down the result of each.
+Goal: The remaining findings are fixed, the developer can allow sub-agents, and all 33 findings are tried again.
+Out of scope: other new features
+Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G02, G08, G11, G12, G22, G25, G26, G28. The last task repeats every finding in the container of the field test and writes down the result of each. Asked by the developer on 2026-12-29: the rule "one agent, no sub-agents" gives way to a number of sub-agents that the developer allows.
 
 ## Not planned yet
 
@@ -217,3 +217,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-23: 0.3.0, E22, E24: The developer approved the epic E24 debts (T01 to T06) in release 0.3.0 before E22, and E22 now depends on E24.
 - 2026-12-23: 0.3.0, E22, E23: The developer approved the three-state connection of E22 (local, offline, connected, with one local merge path in the core), the rules of the host program in E22, and the wait for a run of the host in E23.
 - 2026-12-28: 0.4.0, E25, E26, E27, E28, E29: The developer approved release 0.4.0 with the epics E25 to E29, which fix the 33 findings of the field test of 0.3.0, instead of a hotfix 0.3.1
+- 2026-12-29: E29: Asked by the developer: E29 also replaces the rule that one agent works alone with a number of sub-agents that the developer allows
