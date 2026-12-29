@@ -10,7 +10,7 @@ Out of scope: the names of epics
 Documents: docs/commands.md
 
 ## T02 host-at-init
-status: verified | issue: github#405 | branch: feature/E26-T02-host-at-init | pr: | depends: T01
+status: completed | issue: github#405 | branch: feature/E26-T02-host-at-init | pr: #406 (53c908e) | depends: T01
 Goal: A new project names its host in the first command, and can change its settings before it has code.
 - [x] E26-T02-C1: `init --tracker github` writes `trackers: github` and the release workflow in the same commit as the rest; a name that devflow does not know is refused with the known names, and nothing is written.
 - [x] E26-T02-C2: Without the option `init` asks for the tracker in a terminal; an empty answer, or no terminal, writes what `init` writes today.
