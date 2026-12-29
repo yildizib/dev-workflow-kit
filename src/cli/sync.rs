@@ -22,12 +22,22 @@ pub fn status(dir: &Path) -> Answer {
     let (forge, connection) = forges::connect(&repository, &config)?;
     let host = forges::pending_host(forge);
     let mut text = format!("{connection}\n");
+    let fixes = repository.branches("hotfix/")?;
+    for branch in &fixes {
+        text += &format!(
+            "\nA fix epic is open on {branch}. What waits for it is not listed here: \
+             `devflow fix ship` pushes it and opens its pull request.\n"
+        );
+    }
     if config.trackers.is_empty() {
         text += "\nNothing is carried to a tracker, so nothing waits.\n";
         return Ok(Ok(text));
     }
     let Some(branch) = OnEpic::open(&repository)? else {
-        text += "\nNo epic is open, so nothing waits.\n";
+        text += match fixes.is_empty() {
+            true => "\nNo epic is open, so nothing waits.\n",
+            false => "\nNo other epic is open.\n",
+        };
         return Ok(Ok(text));
     };
     let on = match OnEpic::find(&repository, &branch)? {

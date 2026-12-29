@@ -2,11 +2,12 @@
 
 use std::fs;
 use std::io;
+use std::path::Path;
 use std::process::Output;
 
 use crate::epic_start::project;
 use crate::hook_branches::{git, project_with};
-use crate::repository::TempDir;
+use crate::repository::{TempDir, install_a_package};
 use crate::task_pull_request::{GH, calls, remote};
 
 const READY: &str = "\
@@ -169,6 +170,118 @@ fn e09_t02_c2_a_release_branch_refuses_a_commit_that_devflow_did_not_write() {
     assert_stopped(&dir, &output, "takes no commit of your own", &head).unwrap();
 }
 
+const TAG: &str = "AI-Anthropic-claude-opus-5-5";
+
+/// Like `tagged`, with the git hooks switched on.
+fn hooked(name: &str, epic: &str) -> io::Result<TempDir> {
+    let dir = project_with(name, ["true"; 4])?;
+    fs::write(dir.path().join("docs/plan/plan.md"), READY)?;
+    fs::create_dir_all(dir.path().join("docs/plan/E02-payment"))?;
+    fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), epic)?;
+    dir.commit_all()?;
+    dir.git(&["tag", "v0.1.0"])?;
+    Ok(dir)
+}
+
+/// `release start 0.2.0` as an agent runs it.
+fn start_as_agent(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    let mut command = dir.devflow_command(&["release", "start", "0.2.0", TAG]);
+    Ok(said(
+        &command.env("CLAUDE_CODE_CHILD_SESSION", "1").output()?,
+    ))
+}
+
+/// Nothing is left of a release that was not cut.
+fn assert_not_cut(dir: &TempDir) -> io::Result<()> {
+    let branch = dir.git_answer(&["branch", "--show-current"])?;
+    assert_eq!(branch, "develop");
+    assert_eq!(dir.git_answer(&["branch", "--list", "release/*"])?, "");
+    assert_eq!(dir.git_answer(&["status", "--short"])?, "");
+    Ok(())
+}
+
+#[test]
+fn e25_t02_c1_an_agent_cuts_a_release_without_a_secret_review() -> io::Result<()> {
+    let dir = hooked("release-start-agent", EPIC)?;
+    let develop = dir.git_answer(&["rev-parse", "develop"])?;
+    let (code, text) = start_as_agent(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let branch = dir.git_answer(&["branch", "--show-current"])?;
+    assert_eq!(branch, "release/0.2.0");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD~1"])?, develop);
+    let message = dir.git_answer(&["log", "-1", "--format=%B"])?;
+    let expected = format!("Release 0.2.0: Write the release notes\n\n{TAG}");
+    assert_eq!(message, expected);
+    let files = dir.git_answer(&["show", "--name-only", "--format="])?;
+    assert_eq!(files, "docs/releases/0.2.0.md");
+    Ok(())
+}
+
+#[test]
+fn e25_t02_c2_a_secret_in_the_notes_stops_the_release_and_leaves_nothing() -> io::Result<()> {
+    let epic = EPIC.replace("A card is paid.", &format!("Paid with {}.", TOKEN.concat()));
+    let dir = hooked("release-start-secret", &epic)?;
+    for by_agent in [true, false] {
+        let (code, text) = if by_agent {
+            start_as_agent(&dir)?
+        } else {
+            release(&dir, &["start", "0.2.0"])?
+        };
+        assert_eq!(code, Some(2), "{by_agent}: {text}");
+        assert!(text.contains("docs/releases/0.2.0.md"), "{text}");
+        assert!(!text.contains("nobody has read"), "{text}");
+        assert_not_cut(&dir)?;
+        assert!(!dir.path().join("docs/releases/0.2.0.md").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t02_c3_another_commit_of_an_agent_still_needs_the_review() -> io::Result<()> {
+    let dir = hooked("release-start-other", EPIC)?;
+    let (code, text) = start_as_agent(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    dir.git(&["checkout", "--quiet", "-b", "docs/idea", "develop"])?;
+    let head = dir.git_answer(&["rev-parse", "HEAD"])?;
+    fs::write(dir.path().join("docs/idea.md"), "An idea\n")?;
+    dir.git(&["add", "docs/idea.md"])?;
+    let mut commit = dir.command("git", dir.path());
+    let name = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+    let message = format!("docs: Add the idea\n\n{TAG}");
+    commit
+        .args(name)
+        .args(["commit", "--quiet", "-m", &message]);
+    let (code, text) = said(&commit.env("CLAUDE_CODE_CHILD_SESSION", "1").output()?);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("nobody has read these staged changes"),
+        "{text}"
+    );
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD"])?, head);
+    Ok(())
+}
+
+#[test]
+fn e25_t02_c4_notes_that_are_there_already_stop_before_the_branch() -> io::Result<()> {
+    let dir = tagged("release-start-notes", READY)?;
+    let notes = dir.path().join("docs/releases/0.2.0.md");
+    fs::create_dir_all(dir.path().join("docs/releases"))?;
+    fs::write(&notes, "# My notes\n")?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["start", "0.2.0"])?;
+    assert_eq!(code, Some(1), "{text}");
+    for part in [
+        "docs/releases/0.2.0.md is in develop already",
+        "devflow writes this file",
+        "`git mv docs/releases/0.2.0.md <other name>`",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert_not_cut(&dir)?;
+    assert_eq!(fs::read_to_string(&notes)?, "# My notes\n");
+    Ok(())
+}
+
 const CHECKS: [&str; 12] = [
     "format",
     "lint",
@@ -299,6 +412,146 @@ fn with_package(name: &str, package: &str) -> io::Result<TempDir> {
     fs::write(dir.path().join("src/code.rs"), "fn main() {}\n")?;
     dir.commit_all()?;
     Ok(dir)
+}
+
+/// Brings the one "package" of the project, `installed.txt`, and writes down for which copy.
+const SETUP: &str = "\
+cp wanted.txt installed.txt || exit 1
+basename \"$PWD\" >> \"$(git rev-parse --git-common-dir)/setup.log\"
+";
+
+/// Gives the project of the checked-out branch a `setup:`, without which `lint` is red.
+pub fn with_setup(dir: &TempDir) -> io::Result<()> {
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    let text = text
+        .replace("\nsetup:\n", "\nsetup: sh setup.sh\n")
+        .replace(
+            "\n  lint: true\n",
+            "\n  lint: cmp wanted.txt installed.txt\n",
+        );
+    assert!(
+        text.contains("sh setup.sh") && text.contains("cmp"),
+        "{text}"
+    );
+    fs::write(&config, text)?;
+    fs::write(dir.path().join("setup.sh"), SETUP)?;
+    fs::write(dir.path().join("wanted.txt"), "one\n")?;
+    // The developer has the package in the working copy, which no commit carries.
+    fs::write(dir.path().join("installed.txt"), "one\n")?;
+    let ignore = dir.path().join(".gitignore");
+    let text = fs::read_to_string(&ignore)?;
+    fs::write(&ignore, format!("{text}/installed.txt\n"))?;
+    dir.commit_all()
+}
+
+/// The copies in which `setup:` ran since the last call, in their order.
+pub fn set_up(dir: &TempDir) -> io::Result<Vec<String>> {
+    let log = dir.path().join(".git/setup.log");
+    let text = fs::read_to_string(&log).unwrap_or_default();
+    fs::write(&log, "")?;
+    Ok(text.lines().map(str::to_owned).collect())
+}
+
+#[test]
+fn e25_t03_c1_release_verify_runs_the_setup_every_time() -> io::Result<()> {
+    let dir = on_release("release-setup", "true", &[])?;
+    with_setup(&dir)?;
+    // The copy is new, then the same, and then it wants another package.
+    for wanted in ["one\n", "one\n", "two\n"] {
+        if fs::read_to_string(dir.path().join("wanted.txt"))? != wanted {
+            fs::write(dir.path().join("wanted.txt"), wanted)?;
+            dir.commit_all()?;
+        }
+        let (code, text) = release(&dir, &["verify"])?;
+        assert_eq!(code, Some(0), "{wanted}: {text}");
+        assert_eq!(set_up(&dir)?, ["release"], "{text}");
+        assert!(proof(&dir).contains("- setup: passed"), "{}", proof(&dir));
+    }
+    dir.git(&["rm", "--quiet", "wanted.txt"])?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    let proof = proof(&dir);
+    assert!(proof.contains("- setup: failed"), "{proof}");
+    assert!(
+        proof.contains("Result: not verified: setup failed\n"),
+        "{proof}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e25_t03_c3_packages_and_the_merge_of_a_release_are_set_up_first() -> io::Result<()> {
+    let package = PACKAGE.replace("mkdir", "cmp wanted.txt installed.txt && mkdir");
+    let dir = shippable("ship-setup", &[], &package)?;
+    with_setup(&dir)?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    set_up(&dir)?;
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let targets = ["linux_x64", "macos_arm64"];
+    let copies =
+        ["preflight", "package"].map(|kind| targets.map(|target| format!("{kind}-1.0.0-{target}")));
+    assert_eq!(set_up(&dir)?, copies.concat(), "{text}");
+    let (code, text) = finish(&dir, "up")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(set_up(&dir)?, ["release-finish"], "{text}");
+    Ok(())
+}
+
+#[test]
+fn e25_t03_c3_a_setup_that_fails_builds_no_package() -> io::Result<()> {
+    let dir = with_package("package-no-setup", PACKAGE)?;
+    with_setup(&dir)?;
+    dir.git(&["rm", "--quiet", "wanted.txt"])?;
+    dir.commit_all()?;
+    dir.git(&["tag", "v1.0.0"])?;
+    let (code, text) = release(&dir, &["package", "1.0.0"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("the setup command failed"), "{text}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    assert!(!made.join("tool-1.0.0-macos_arm64.tar.gz").exists());
+    Ok(())
+}
+
+/// The step of the workflow that builds, run as the host runs it: with `sh` in a checkout.
+#[test]
+fn e25_t03_c4_the_workflow_runs_the_setup_before_the_build() -> io::Result<()> {
+    let own = include_str!("../../.github/workflows/release.yml");
+    assert_eq!(own, include_str!("../../src/adapters/github/release.yml"));
+    let step = own.split("- name: Build the package").nth(1);
+    let step = step.and_then(|text| text.split("run: |\n").nth(1));
+    let step = step.unwrap_or_default();
+    let lines = step
+        .lines()
+        .take_while(|line| line.starts_with("          "));
+    let script: String = lines.map(|line| format!("{}\n", line.trim())).collect();
+    assert!(script.contains("tar czf"), "{script}");
+    let package = PACKAGE.replace("mkdir", "cmp wanted.txt installed.txt && mkdir");
+    let dir = with_package("workflow-setup", &package)?;
+    let build = || {
+        let mut shell = dir.command("sh", dir.path());
+        shell.args(["-c", &script]).env("GITHUB_ENV", "/dev/null");
+        shell
+            .env("TAG", "v1.0.0")
+            .env("TARGET", "linux_x64")
+            .output()
+    };
+    // Without a `setup:` there is nothing to run, and this build misses its package.
+    let (code, text) = said(&build()?);
+    assert_ne!(code, Some(0), "{text}");
+    with_setup(&dir)?;
+    let (code, text) = said(&build()?);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(dir.path().join("tool-1.0.0-linux_x64.tar.gz").is_file());
+    // A setup that fails stops the build.
+    fs::remove_file(dir.path().join("wanted.txt"))?;
+    fs::write(dir.path().join("out/tool"), "old")?;
+    let (code, text) = said(&build()?);
+    assert_ne!(code, Some(0), "{text}");
+    Ok(())
 }
 
 fn setup_check(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
@@ -1002,16 +1255,15 @@ fn ship_on_the_host(
     )?))
 }
 
-fn on_the_host_project(name: &str) -> io::Result<TempDir> {
+pub fn on_the_host_project(name: &str) -> io::Result<TempDir> {
     let dir = shippable(name, &[], PACKAGE)?;
     assert_eq!(release(&dir, &["verify"])?.0, Some(0));
     Ok(dir)
 }
 
 #[test]
-fn e23_t06_c1_the_run_is_found_or_started_and_waited_for_and_a_failed_or_missing_one_stops()
--> io::Result<()> {
-    // No run was started by the push, so the ship starts one and waits for it.
+fn e23_t06_c1_the_run_is_started_and_waited_for_and_a_failed_or_missing_one_stops() -> io::Result<()>
+{
     let dir = on_the_host_project("ship-host-start")?;
     let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
     assert_eq!(code, Some(0), "{text}");
@@ -1022,28 +1274,12 @@ fn e23_t06_c1_the_run_is_found_or_started_and_waited_for_and_a_failed_or_missing
     );
     assert!(remote(&dir, &["tag", "--list"])?.contains("v1.0.0"));
 
-    // A run that is there is found, and nothing is started.
-    let dir = on_the_host_project("ship-host-find")?;
-    let state = dir.path().join(".git/gh-state");
-    fs::create_dir_all(&state)?;
-    fs::write(state.join("run-v1.0.0"), "completed success\n")?;
-    fs::write(
-        state.join("release-v1.0.0"),
-        format!("{}\n", ASSETS.replace(' ', "\n")),
-    )?;
-    let (code, text) = ship_on_the_host(&dir, "up", "success", "")?;
-    assert_eq!(code, Some(0), "{text}");
-    assert!(!calls(&dir).contains("workflow|run"), "{}", calls(&dir));
-
     // A run that failed stops it with the reason.
     let dir = on_the_host_project("ship-host-failed")?;
-    let state = dir.path().join(".git/gh-state");
-    fs::create_dir_all(&state)?;
-    fs::write(state.join("run-v1.0.0"), "completed failure\n")?;
-    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    let (code, text) = ship_on_the_host(&dir, "up", "failure", "")?;
     assert_ne!(code, Some(0), "{text}");
     assert!(
-        text.contains("the run of v1.0.0 failed (the run ended: failure)"),
+        text.contains("the run 101 of v1.0.0 failed (the run ended: failure)"),
         "{text}"
     );
     assert!(!text.contains("is shipped"), "{text}");
@@ -1053,6 +1289,112 @@ fn e23_t06_c1_the_run_is_found_or_started_and_waited_for_and_a_failed_or_missing
     let (code, text) = ship_on_the_host(&dir, "norun", "success", ASSETS)?;
     assert_ne!(code, Some(0), "{text}");
     assert!(text.contains("no run of v1.0.0 started"), "{text}");
+    Ok(())
+}
+
+/// The runs that the stand-in holds for the tag, the newest first.
+fn runs_of(dir: &TempDir) -> std::path::PathBuf {
+    dir.path().join(".git/gh-state/run-v1.0.0")
+}
+
+#[test]
+fn e25_t05_c2_packages_built_here_are_the_ones_of_the_release() -> io::Result<()> {
+    let dir = on_the_host_project("ship-here-only")?;
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert!(!log.contains("workflow|run"), "{log}");
+    let made = dir.path().join(".git/devflow/release/1.0.0");
+    let published = log
+        .lines()
+        .find(|line| line.starts_with("release|create"))
+        .unwrap_or_default();
+    for name in ASSETS.split_whitespace() {
+        let file = made.join(name);
+        assert!(file.is_file(), "{name}");
+        assert!(published.contains(&format!("{}|", file.display())), "{log}");
+    }
+
+    // A build on the host failed after one package. Built here now, all of them come from here.
+    let dir = on_the_host_project("ship-here-after-host")?;
+    let one = "tool-1.0.0-linux_x64.tar.gz";
+    let (code, text) = ship_on_the_host(&dir, "up", "failure", one)?;
+    assert_ne!(code, Some(0), "{text}");
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert_eq!(log.matches("workflow|run").count(), 1, "{log}");
+    let added = log
+        .lines()
+        .find(|line| line.starts_with("release|upload|v1.0.0|--clobber|"))
+        .unwrap_or_default();
+    for name in ASSETS.split_whitespace() {
+        assert!(added.contains(&format!("/{name}|")), "{log}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t09_c1_packages_from_here_wait_until_the_run_on_the_host_has_ended() -> io::Result<()> {
+    let dir = on_the_host_project("ship-here-while-host")?;
+    let (code, text) = ship_on_the_host(&dir, "up", "running", "")?;
+    assert_ne!(code, Some(0), "{text}");
+    // The run would replace what is built here when it ends.
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("the run 101 of v1.0.0 still builds"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Wait until it ends, or cancel it on"),
+        "{text}"
+    );
+    assert!(!calls(&dir).contains("release|upload"), "{text}");
+    fs::write(runs_of(&dir), "101 completed cancelled\n")?;
+    let (code, text) = ship(&dir, "yes\nhere\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(calls(&dir).contains("release|upload"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e25_t05_c3_an_older_run_of_the_same_tag_does_not_count() -> io::Result<()> {
+    for (name, older, end, expected) in [
+        ("ship-older-failed", "completed failure", "success", true),
+        ("ship-older-passed", "completed success", "failure", false),
+    ] {
+        let dir = on_the_host_project(name)?;
+        fs::create_dir_all(dir.path().join(".git/gh-state"))?;
+        fs::write(runs_of(&dir), format!("50 {older}\n"))?;
+        let assets = if expected { ASSETS } else { "" };
+        let (code, text) = ship_on_the_host(&dir, "up", end, assets)?;
+        assert_eq!(code == Some(0), expected, "{name}: {text}");
+        assert!(text.contains("The run 101 of v1.0.0 was started"), "{text}");
+        assert!(text.contains("waiting for the run 101"), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t05_c4_after_a_failed_run_the_same_command_starts_a_new_one() -> io::Result<()> {
+    let dir = on_the_host_project("ship-host-new-run")?;
+    let (code, text) = ship_on_the_host(&dir, "up", "failure", "")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("starts a new one"), "{text}");
+    let merge = remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"])?;
+    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("waiting for the run 102"), "{text}");
+    assert_eq!(
+        remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"])?,
+        merge
+    );
+    let log = calls(&dir);
+    assert_eq!(log.matches("workflow|run").count(), 2, "{log}");
+    assert_eq!(log.matches("pr|create").count(), 1, "{log}");
+    assert_eq!(log.matches("release|create").count(), 1, "{log}");
+    assert_eq!(remote(&dir, &["tag", "--list"])?.trim(), "v1.0.0");
     Ok(())
 }
 
@@ -1082,19 +1424,23 @@ fn e23_t06_c2_a_release_with_a_package_missing_is_not_shipped() -> io::Result<()
 fn e23_t06_c3_a_stopped_ship_goes_on_from_the_run_without_a_second_tag_or_release() -> io::Result<()>
 {
     let dir = on_the_host_project("ship-host-again")?;
-    let state = dir.path().join(".git/gh-state");
-    fs::create_dir_all(&state)?;
-    fs::write(state.join("run-v1.0.0"), "completed failure\n")?;
-    let (code, text) = ship_on_the_host(&dir, "up", "success", ASSETS)?;
+    let (code, text) = ship_on_the_host(&dir, "up", "running", "")?;
     assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("did not end in time"), "{text}");
     let merge = remote(&dir, &["rev-parse", "refs/tags/v1.0.0^{commit}"])?;
     assert!(text.contains("what is done is not repeated"), "{text}");
 
-    // The run is run again on the host, and ends well with its files.
-    fs::write(state.join("run-v1.0.0"), "completed success\n")?;
-    let release = state.join("release-v1.0.0");
-    let kept = fs::read_to_string(&release)?;
-    fs::write(&release, format!("{kept}{}\n", ASSETS.replace(' ', "\n")))?;
+    // It is waited for as long as it goes on.
+    let (code, text) = ship_on_the_host(&dir, "up", "running", "")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("waiting for the run 101"), "{text}");
+
+    // The run ends well with its files.
+    fs::write(runs_of(&dir), "101 completed success\n")?;
+    fs::write(
+        dir.path().join(".git/gh-state/release-v1.0.0"),
+        format!("{}\n", ASSETS.replace(' ', "\n")),
+    )?;
     let (code, text) = ship_on_the_host(&dir, "up", "success", "")?;
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(
@@ -1104,6 +1450,124 @@ fn e23_t06_c3_a_stopped_ship_goes_on_from_the_run_without_a_second_tag_or_releas
     let log = calls(&dir);
     assert_eq!(log.matches("pr|create").count(), 1, "{log}");
     assert_eq!(log.matches("release|create").count(), 1, "{log}");
-    assert!(!log.contains("workflow|run"), "{log}");
+    assert_eq!(log.matches("workflow|run").count(), 1, "{log}");
     Ok(())
+}
+
+#[test]
+fn e25_t04_c2_release_verify_finds_no_package_of_the_working_copy() -> io::Result<()> {
+    let dir = on_release("release-packages", "true", &[("lint", "sh find.sh")])?;
+    install_a_package(&dir)?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        proof(&dir).contains("Result: not verified: lint failed\n"),
+        "{}",
+        proof(&dir)
+    );
+    // The setup that installs the package makes the same project green.
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config)?;
+    let setup = "\nsetup: mkdir -p packages/left-pad\n";
+    fs::write(config, text.replace("\nsetup:\n", setup))?;
+    dir.commit_all()?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+/// The folders of the worktrees that git lists, without the working copy itself.
+fn worktrees(dir: &TempDir) -> io::Result<Vec<String>> {
+    let list = dir.git_answer(&["worktree", "list", "--porcelain"])?;
+    let folders = list
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "));
+    Ok(folders.skip(1).map(ToOwned::to_owned).collect())
+}
+
+#[test]
+fn e25_t04_c1_a_copy_lies_outside_the_project_and_is_used_again() -> io::Result<()> {
+    let dir = on_release("release-copy-place", "true", &[])?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let copies = worktrees(&dir)?;
+    assert!(!copies.is_empty());
+    for copy in &copies {
+        assert!(!Path::new(copy).starts_with(dir.path()), "{copy}");
+        assert!(Path::new(copy).starts_with(dir.copies()), "{copy}");
+    }
+    let left = Path::new(&copies[0]).join("left-by-a-check");
+    fs::write(&left, "")?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(worktrees(&dir)?, copies);
+    assert!(left.exists());
+
+    // The project was deleted and cloned to the same path: its new git folder knows no copy.
+    fs::remove_dir_all(dir.path().join(".git/worktrees"))?;
+    let (code, text) = release(&dir, &["verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(worktrees(&dir)?, copies);
+    assert!(!left.exists());
+    Ok(())
+}
+
+#[test]
+fn e25_t04_c3_the_copies_of_an_older_devflow_are_removed_and_its_records_stay() -> io::Result<()> {
+    let dir = on_release("release-old-copies", "true", &[])?;
+    let records = dir.path().join(".git/devflow");
+    let of_the_developer = dir.copies().join("of-the-developer");
+    for folder in [
+        records.join("release"),
+        records.join("epic"),
+        records.join("package-0.9.0-linux_x64"),
+        of_the_developer.clone(),
+    ] {
+        let folder = folder.display().to_string();
+        dir.git(&["worktree", "add", "--quiet", "--detach", &folder])?;
+    }
+    let kept = [
+        ("release/0.9.0.md", "a proof"),
+        ("release/0.9.0/tool.tar.gz", "a package"),
+        ("epic-verify.result", "passed"),
+    ];
+    fs::create_dir_all(records.join("release/0.9.0"))?;
+    fs::create_dir_all(records.join("release/target"))?;
+    for (file, text) in kept {
+        fs::write(records.join(file), text)?;
+    }
+    for _ in 0..2 {
+        let (code, text) = release(&dir, &["verify"])?;
+        assert_eq!(code, Some(0), "{text}");
+        for (file, text) in kept {
+            assert_eq!(fs::read_to_string(records.join(file))?, text, "{file}");
+        }
+    }
+    let mut names: Vec<_> = fs::read_dir(records.join("release"))?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<io::Result<_>>()?;
+    names.sort();
+    assert_eq!(names, ["0.9.0", "0.9.0.md", "1.0.0.md"]);
+    for gone in ["epic", "package-0.9.0-linux_x64", "release-kept"] {
+        assert!(!records.join(gone).exists(), "{gone}");
+    }
+    let listed = worktrees(&dir)?;
+    let inside = |folder: &String| Path::new(folder).starts_with(dir.path());
+    assert!(!listed.iter().any(inside), "{listed:?}");
+    assert!(listed.contains(&of_the_developer.display().to_string()));
+    Ok(())
+}
+
+#[test]
+fn e25_t04_c4_a_decision_record_names_the_place_of_the_copies() {
+    let record = include_str!("../../docs/architecture/adr/0011-place-of-the-copies.md");
+    for part in [
+        "Status: accepted",
+        "~/.devflow/copies/",
+        "DEVFLOW_HOME",
+        "## Options",
+        "deleted project",
+    ] {
+        assert!(record.contains(part), "{part}");
+    }
 }

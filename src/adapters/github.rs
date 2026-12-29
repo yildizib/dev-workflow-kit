@@ -249,65 +249,127 @@ const WORKFLOW: &str = "release.yml";
 /// The seconds between two looks at a run.
 const LOOK_EVERY: u64 = 10;
 
-/// Starts by hand the workflow that builds the release of `tag`, with the tag as its input.
-pub fn start_run(dir: &Path, tag: &str) -> Result<(), String> {
-    let input = format!("tag={tag}");
-    let args = ["workflow", "run", WORKFLOW, "--ref", tag, "-f", &input];
+/// Adds files to the release of `tag`; one with the same name is replaced.
+pub fn add_release_files(
+    dir: &Path,
+    tag: &str,
+    assets: &[std::path::PathBuf],
+) -> Result<(), String> {
+    let assets: Vec<_> = assets.iter().map(|asset| asset.to_string_lossy()).collect();
+    let mut args = vec!["release", "upload", tag, "--clobber"];
+    args.extend(assets.iter().map(|asset| &**asset));
     succeeded(dir, &args).map(drop)
 }
 
-/// Waits up to `seconds` for the newest run of the workflow for `tag`.
-pub fn wait_for_run(dir: &Path, tag: &str, seconds: u64) -> Result<RunEnd, String> {
+/// Starts the workflow that builds the release of `tag`, with the tag as its input, and gives the
+/// number of its run. `gh` does not say it in every version, so it is the run that is newer than
+/// every run of the tag before.
+pub fn start_run(dir: &Path, tag: &str, seconds: u64) -> Result<Option<u64>, String> {
     let ask = |args: &[&str]| succeeded(dir, args);
-    let pause = |seconds: u64| std::thread::sleep(std::time::Duration::from_secs(seconds));
-    wait_with(&ask, &pause, tag, seconds)
+    start_with(&ask, &pause, tag, seconds)
 }
 
-/// The waiting itself, with the way to ask `gh` and the way to pause given, so that no process
-/// and no time is needed to test it.
-fn wait_with(
-    ask: &dyn Fn(&[&str]) -> Result<String, String>,
-    pause: &dyn Fn(u64),
-    tag: &str,
+/// Waits up to `seconds` for the run `run` of the workflow for `tag`.
+pub fn wait_for_run(dir: &Path, tag: &str, run: u64, seconds: u64) -> Result<RunEnd, String> {
+    let ask = |args: &[&str]| succeeded(dir, args);
+    wait_with(&ask, &pause, tag, run, seconds)
+}
+
+fn pause(seconds: u64) {
+    std::thread::sleep(std::time::Duration::from_secs(seconds));
+}
+
+/// The way to ask `gh` and the way to pause are given, so that no process and no time is needed
+/// to test what starts and waits.
+type Ask<'a> = &'a dyn Fn(&[&str]) -> Result<String, String>;
+type Pause<'a> = &'a dyn Fn(u64);
+
+/// A run of the workflow: its number, and how it ended when it did.
+struct Run {
+    number: u64,
+    end: Option<RunEnd>,
+}
+
+/// The newest runs of the workflow for `tag`.
+fn runs(ask: Ask, tag: &str) -> Result<Vec<Run>, String> {
+    let said = ask(&[
+        "run",
+        "list",
+        "--workflow",
+        WORKFLOW,
+        "--branch",
+        tag,
+        "--limit",
+        "20",
+        "--json",
+        "databaseId,status,conclusion",
+        "--jq",
+        ".[] | \"\\(.databaseId) \\(.status) \\(.conclusion)\"",
+    ])?;
+    said.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let mut words = line.split_whitespace();
+            let number = words.next().and_then(|word| word.parse().ok());
+            let number = number.ok_or_else(|| format!("'{line}' names no run"))?;
+            let end = match (words.next(), words.next()) {
+                (Some("completed"), Some("success")) => Some(RunEnd::Passed),
+                (Some("completed"), other) => {
+                    let how = other.unwrap_or("without a result");
+                    Some(RunEnd::Failed(format!("the run ended: {how}")))
+                }
+                _ => None,
+            };
+            Ok(Run { number, end })
+        })
+        .collect()
+}
+
+/// Looks every few seconds until `look` finds something or the time is over.
+fn look_until<T>(
+    pause: Pause,
     seconds: u64,
-) -> Result<RunEnd, String> {
+    look: &dyn Fn() -> Result<Option<T>, String>,
+) -> Result<Option<T>, String> {
     let mut left = seconds;
-    let mut seen = false;
     loop {
-        let said = ask(&[
-            "run",
-            "list",
-            "--workflow",
-            WORKFLOW,
-            "--branch",
-            tag,
-            "--limit",
-            "1",
-            "--json",
-            "status,conclusion",
-            "--jq",
-            ".[0] | select(.) | \"\\(.status) \\(.conclusion)\"",
-        ])?;
-        let mut words = said.split_whitespace();
-        match (words.next(), words.next()) {
-            (Some("completed"), Some("success")) => return Ok(RunEnd::Passed),
-            (Some("completed"), other) => {
-                let how = other.unwrap_or("without a result");
-                return Ok(RunEnd::Failed(format!("the run ended: {how}")));
-            }
-            (Some(_), _) => seen = true,
-            (None, _) => {}
+        if let Some(found) = look()? {
+            return Ok(Some(found));
         }
         if left == 0 {
-            return Ok(match seen {
-                true => RunEnd::Unfinished,
-                false => RunEnd::NoRun,
-            });
+            return Ok(None);
         }
         let step = left.min(LOOK_EVERY);
         pause(step);
         left -= step;
     }
+}
+
+fn start_with(ask: Ask, pause: Pause, tag: &str, seconds: u64) -> Result<Option<u64>, String> {
+    let newest = || -> Result<Option<u64>, String> {
+        Ok(runs(ask, tag)?.iter().map(|run| run.number).max())
+    };
+    let before = newest()?;
+    let input = format!("tag={tag}");
+    ask(&["workflow", "run", WORKFLOW, "--ref", tag, "-f", &input])?;
+    look_until(pause, seconds, &|| {
+        Ok(newest()?.filter(|number| Some(*number) > before))
+    })
+}
+
+fn wait_with(
+    ask: Ask,
+    pause: Pause,
+    tag: &str,
+    number: u64,
+    seconds: u64,
+) -> Result<RunEnd, String> {
+    let end = look_until(pause, seconds, &|| {
+        let runs = runs(ask, tag)?;
+        let run = runs.into_iter().find(|run| run.number == number);
+        Ok(run.map_or(Some(RunEnd::NoRun), |run| run.end))
+    })?;
+    Ok(end.unwrap_or(RunEnd::Unfinished))
 }
 
 /// The files that the release of `tag` holds; `None` when GitHub has no such release.
@@ -533,12 +595,27 @@ impl CodeHost for GitHub {
         create_release(dir, tag, title, notes_file, assets)
     }
 
-    fn start_run(&self, dir: &Path, tag: &str) -> Result<(), String> {
-        start_run(dir, tag)
+    fn add_release_files(
+        &self,
+        dir: &Path,
+        tag: &str,
+        assets: &[std::path::PathBuf],
+    ) -> Result<(), String> {
+        add_release_files(dir, tag, assets)
     }
 
-    fn wait_for_run(&self, dir: &Path, tag: &str, seconds: u64) -> Result<RunEnd, String> {
-        wait_for_run(dir, tag, seconds)
+    fn start_run(&self, dir: &Path, tag: &str, seconds: u64) -> Result<Option<u64>, String> {
+        start_run(dir, tag, seconds)
+    }
+
+    fn wait_for_run(
+        &self,
+        dir: &Path,
+        tag: &str,
+        run: u64,
+        seconds: u64,
+    ) -> Result<RunEnd, String> {
+        wait_for_run(dir, tag, run, seconds)
     }
 
     fn release_files(&self, dir: &Path, tag: &str) -> Result<Option<Vec<String>>, String> {
@@ -570,6 +647,7 @@ impl Forge for GitHub {
         vec![HostFile {
             path: WORKFLOW_PATH,
             text: WORKFLOW_TEXT,
+            older: &OLDER_WORKFLOWS,
         }]
     }
 
@@ -585,6 +663,9 @@ impl Forge for GitHub {
 /// The workflow that builds the packages of a release on GitHub.
 const WORKFLOW_PATH: &str = ".github/workflows/release.yml";
 const WORKFLOW_TEXT: &str = include_str!("github/release.yml");
+/// The IDs of the texts that released versions of devflow wrote: 0.3.0. Whoever changes the
+/// workflow after a release adds the ID of the text of that release.
+const OLDER_WORKFLOWS: [&str; 1] = ["ec9a9e72e080d8fdaecf3359d923049ef6ad213c"];
 
 /// Where the releases of devflow itself are.
 const DEVFLOW_REPOSITORY: &str = "https://github.com/yildizib/dev-workflow-kit";
@@ -733,7 +814,7 @@ mod tests {
     fn looks(
         answers: &[&str],
     ) -> (
-        impl Fn(&[&str]) -> Result<String, String>,
+        impl Fn(&[&str]) -> Result<String, String> + use<>,
         std::cell::Cell<u64>,
     ) {
         let queue = std::cell::RefCell::new(
@@ -755,37 +836,70 @@ mod tests {
 
     #[test]
     fn e23_t02_c2_a_good_run_passes_and_a_failed_one_says_how_it_ended() {
-        let (ask, paused) = looks(&["in_progress ", "completed success"]);
+        let (ask, paused) = looks(&["7 in_progress ", "7 completed success"]);
         let pause = |seconds: u64| paused.set(paused.get() + seconds);
-        assert_eq!(wait_with(&ask, &pause, "v1.0.0", 60), Ok(RunEnd::Passed));
+        assert_eq!(wait_with(&ask, &pause, "v1.0.0", 7, 60), Ok(RunEnd::Passed));
         assert_eq!(
             paused.get(),
             LOOK_EVERY,
             "it waited once, between two looks"
         );
-        let (ask, _) = looks(&["completed failure"]);
+        let (ask, _) = looks(&["7 completed failure"]);
         assert_eq!(
-            wait_with(&ask, &|_| {}, "v1.0.0", 60),
+            wait_with(&ask, &|_| {}, "v1.0.0", 7, 60),
             Ok(RunEnd::Failed("the run ended: failure".to_owned()))
         );
     }
 
     #[test]
     fn e23_t02_c2_no_run_and_a_run_that_does_not_end_are_told_apart() {
-        let (ask, paused) = looks(&[""]);
+        let (ask, _) = looks(&["6 completed success"]);
+        assert_eq!(wait_with(&ask, &|_| {}, "v1.0.0", 7, 25), Ok(RunEnd::NoRun));
+        let (ask, paused) = looks(&["7 in_progress "]);
         let pause = |seconds: u64| paused.set(paused.get() + seconds);
-        assert_eq!(wait_with(&ask, &pause, "v1.0.0", 25), Ok(RunEnd::NoRun));
-        assert_eq!(paused.get(), 25, "it waited the whole time and no longer");
-        let (ask, _) = looks(&["in_progress "]);
         assert_eq!(
-            wait_with(&ask, &|_| {}, "v1.0.0", 20),
+            wait_with(&ask, &pause, "v1.0.0", 7, 25),
             Ok(RunEnd::Unfinished)
         );
+        assert_eq!(paused.get(), 25, "it waited the whole time and no longer");
         let broken = |_: &[&str]| Err("no answer".to_owned());
         assert_eq!(
-            wait_with(&broken, &|_| {}, "v1.0.0", 0),
+            wait_with(&broken, &|_| {}, "v1.0.0", 7, 0),
             Err("no answer".to_owned())
         );
+    }
+
+    #[test]
+    fn e25_t05_c3_the_run_that_was_started_is_the_one_newer_than_all_before() {
+        // The looks before the start, the start itself, and the looks until the run shows up.
+        let old = "7 completed failure\n5 completed success";
+        let new = "9 queued \n7 completed failure\n5 completed success";
+        let (ask, paused) = looks(&[old, "", old, new]);
+        let pause = |seconds: u64| paused.set(paused.get() + seconds);
+        assert_eq!(start_with(&ask, &pause, "v1.0.0", 60), Ok(Some(9)));
+        assert_eq!(paused.get(), LOOK_EVERY);
+        // It never takes an older one for it.
+        let (ask, _) = looks(&[old]);
+        assert_eq!(start_with(&ask, &|_| {}, "v1.0.0", 20), Ok(None));
+        let (ask, _) = looks(&["", "", "3 queued "]);
+        assert_eq!(start_with(&ask, &|_| {}, "v1.0.0", 0), Ok(Some(3)));
+        // Of several runs the one that is asked for counts.
+        let (ask, _) = looks(&[old]);
+        assert_eq!(wait_with(&ask, &|_| {}, "v1.0.0", 5, 0), Ok(RunEnd::Passed));
+        let (ask, _) = looks(&["what"]);
+        assert!(start_with(&ask, &|_| {}, "v1.0.0", 0).is_err());
+    }
+
+    #[test]
+    fn e25_t05_c1_only_a_start_by_hand_or_by_the_ship_starts_the_workflow() {
+        let events = WORKFLOW_TEXT.split("\non:\n").nth(1).unwrap_or_default();
+        let events: Vec<&str> = events
+            .lines()
+            .take_while(|line| line.is_empty() || line.starts_with(' '))
+            .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
+            .collect();
+        assert_eq!(events, ["  workflow_dispatch:"]);
+        assert!(!WORKFLOW_TEXT.contains("github.ref_name"));
     }
 
     #[test]
@@ -810,8 +924,6 @@ mod tests {
     fn e23_t03_c2_the_workflow_builds_each_target_and_attaches_the_package_under_its_name() {
         let text = WORKFLOW_TEXT;
         for part in [
-            "push:",
-            "tags:",
             "workflow_dispatch:",
             "inputs:",
             "actions/checkout",

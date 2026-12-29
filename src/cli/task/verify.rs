@@ -171,6 +171,45 @@ fn run(
     run_checks(root, config, needs_tests, checks::of_a_task, out)
 }
 
+/// Runs the command of `setup:` in a copy, so that the copy has what its own code asks for. Gives
+/// `false` when it failed; a project without the command has nothing to bring.
+pub fn set_up(root: &Path, config: &Config, out: &mut dyn Write) -> Result<bool, DocumentError> {
+    let Some(command) = &config.setup else {
+        return Ok(true);
+    };
+    show::start(out, "setup")?;
+    let finished = shell::run(root, command, &[]).map_err(|error| {
+        let command = command.to_owned();
+        DocumentError::NotRun { command, error }
+    })?;
+    Ok(show::result(out, command, &finished)?)
+}
+
+/// Runs `setup:` and then the checks that `belongs` names. After a setup that failed no check
+/// would say anything about the code, so none runs and the setup is the one problem.
+pub fn run_prepared(
+    root: &Path,
+    config: &Config,
+    belongs: fn(Check) -> bool,
+    out: &mut dyn Write,
+) -> Result<Outcome, DocumentError> {
+    let is_set_up = set_up(root, config, out)?;
+    let mut outcome = match is_set_up {
+        true => run_checks(root, config, false, belongs, out)?,
+        false => Outcome::default(),
+    };
+    if config.setup.is_some() {
+        let result = if is_set_up { "passed" } else { "failed" };
+        outcome
+            .checks
+            .insert(0, ("setup".to_owned(), result.to_owned()));
+    }
+    if !is_set_up {
+        outcome.problems.push("setup failed".to_owned());
+    }
+    Ok(outcome)
+}
+
 /// Runs the checks that `belongs` names, also after one that failed.
 pub fn run_checks(
     root: &Path,

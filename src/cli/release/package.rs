@@ -8,9 +8,13 @@ use crate::adapters::git::Repository;
 use crate::adapters::{package, project_files, shell};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
+use crate::cli::show;
+use crate::cli::task::set_up;
 use crate::core::kit::CONFIG;
 use crate::core::release;
-use crate::formats::config::Package;
+use crate::formats::config::Config;
+
+const NOT_SET_UP: &str = "the setup command failed";
 
 /// Builds one archive for each described target, each in a fresh copy of the tagged code, and
 /// writes the archives with their checksum files into the git folder, which no commit carries.
@@ -31,7 +35,7 @@ pub fn package(
     let Some(config) = project_files::config(&probe)? else {
         return Ok(Err(format!("{CONFIG} does not exist in {tag}.")));
     };
-    let Some(description) = config.package else {
+    let Some(description) = &config.package else {
         return Ok(Err(format!("{CONFIG} in {tag} has no `package:` part.")));
     };
     let missing = description.missing();
@@ -48,8 +52,13 @@ pub fn package(
     fs::create_dir_all(&target_folder).map_err(|error| fail(&target_folder, &error))?;
     let mut failed = false;
     for (target, command) in &description.targets {
-        write!(out, "  {target:12}  ")?;
         let (folder, _) = repository.copy_in(&format!("package-{version}-{target}"), &content)?;
+        if !set_up(&folder, &config, out)? {
+            writeln!(out, "  {target:15}  not built: {NOT_SET_UP}")?;
+            failed = true;
+            continue;
+        }
+        show::start(out, target)?;
         let built = shell::run(&folder, command, &[]).map_err(|error| fail(&folder, &error))?;
         if !built.status.success() {
             writeln!(
@@ -105,9 +114,12 @@ pub fn preflight(
     repository: &Repository,
     version: &str,
     commit: &str,
-    description: &Package,
+    config: &Config,
     out: &mut dyn Write,
 ) -> Result<Result<(), String>, DocumentError> {
+    let Some(description) = &config.package else {
+        return Ok(Ok(()));
+    };
     let missing = description.missing();
     if !missing.is_empty() {
         return Ok(Err(format!(
@@ -117,8 +129,13 @@ pub fn preflight(
     }
     let content = repository.content(commit)?;
     for (target, command) in &description.targets {
-        write!(out, "  {target:12}  ")?;
         let (folder, _) = repository.copy_in(&format!("preflight-{version}-{target}"), &content)?;
+        if !set_up(&folder, config, out)? {
+            return Ok(Err(format!(
+                "the package for {target} cannot be built: {NOT_SET_UP}"
+            )));
+        }
+        show::start(out, target)?;
         let built = shell::run(&folder, command, &[]).map_err(|error| fail(&folder, &error))?;
         if !built.status.success() {
             writeln!(

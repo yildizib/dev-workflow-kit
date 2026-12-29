@@ -68,8 +68,11 @@ impl WrittenFiles {
 /// Writes a temporary file beside `path` and renames it, so that `path` is never half written.
 fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(".devflow-new");
+    // The number of the process, so that what a killed devflow left here stops no later one.
+    name.push(format!(".devflow-new-{}", std::process::id()));
     let temporary = path.with_file_name(name);
+    // Only a process that is gone can have left a file with this number.
+    let _ = fs::remove_file(&temporary);
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -101,6 +104,9 @@ mod tests {
         let error = new.write(&root, "mine", "text").unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         fs::write(root.join("other/new"), "mine").unwrap();
+        // A devflow that was killed while it wrote had the same number.
+        let left = format!("other-text.devflow-new-{}", std::process::id());
+        fs::write(root.join(left), "half").unwrap();
         new.change(&root, "other-text", "after").unwrap();
         let text = || fs::read_to_string(root.join("other-text")).unwrap();
         assert_eq!(text(), "after");

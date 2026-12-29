@@ -211,7 +211,7 @@ fn answered(
     for criterion in manual {
         let label = criteria::label(own.epic.id, own.task.id, criterion);
         let question = format!("{label}: {}\nIs this so? Type yes or no: ", criterion.text);
-        if terminal::ask(&question)? != "yes" {
+        if terminal::decide(&question)? != "yes" {
             return Ok(Err(format!("{label} was not answered with yes.")));
         }
         match proof::with_answer(&proof, &label, &date) {

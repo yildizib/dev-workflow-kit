@@ -86,7 +86,7 @@ One epic is open at a time. Its branch is `epic/E03-<name>`; its files are in `d
 
 ### `devflow epic start <ID>` and `devflow epic start --approved [AI-<vendor>-<model>]`
 
-`start` opens the epic: the plan on `develop` must be approved, the epics it depends on completed, and no other epic open. It makes the branch from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. `--approved` records the developer's approval of the tasks and criteria (`Status: accepted (<date>)`) and makes the plan of the epic the first commit. With GitHub connected it opens the epic issue (`Issue: github#<n>`, otherwise `Issue: pending`).
+`start` opens the epic: the plan on `develop` must be approved, the epics it depends on completed, and no other epic open. It makes the branch from `develop`, writes the frames of `epic.md` and `tasks.md`, and sets the epic to `in_progress`; the agent fills them in. `--approved` records the developer's approval of the tasks and criteria (`Status: accepted (<date>)`) and makes the plan of the epic the first commit; a branch that has commits its base does not have is refused. The base is `develop`, for a hotfix `main`, for a release fix `release/<version>`. With GitHub connected it opens the epic issue (`Issue: github#<n>`, otherwise `Issue: pending`).
 
 ### `devflow epic check`
 
@@ -100,13 +100,13 @@ The way to change the tasks of an open epic. The agent edits `tasks.md`; the com
 
 The required review of the whole epic, after the last task. Works on the checked-out epic branch, with every task closed and the cleanup done.
 
-- Without arguments it shows what to read: `git diff develop...HEAD`, the epic criteria, the out-of-scope list, the coding standards.
+- Without arguments it shows what to read: `git diff <base>...HEAD`, the epic criteria, the out-of-scope list, the coding standards. The base is the branch the epic was cut from: `develop`, for a hotfix `main`, for a release fix `release/<version>`.
 - `clean` records that nothing was found; `finding` records a finding. A finding ends as `fixed` or `debt` (a debt is added to `docs/plan/debts.md`).
 - The note is `proofs/epic-review.md`, for the fingerprint of the code that was read. A review of older code is marked outdated. The code must be committed.
 
 ### `devflow epic verify`
 
-The medium QA. Runs every configured check, the slow ones too, on a frozen copy of the committed content in `.git/devflow/epic` (kept between runs; `setup` runs when the copy is new). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
+The medium QA. Runs every configured check, the slow ones too, on a frozen [copy](#the-copies) of the committed content (kept between runs; `setup` runs first when the copy is new or its content changed since the last run). The tests of every criterion of the finished tasks run again; each `[epic]` criterion must turn green. When `results: coverage:` names an lcov report, the files the epic changed against `develop` must reach `values: coverage_threshold` (80 by default).
 
 Writes `proofs/epic.md`: the fingerprint, every criterion with its result, the verdict, and a demo part (how to switch to the branch and build it, what was tried for each `[epic]` criterion, what each check said, whether the review is complete). A `[manual]` criterion that the developer answered at its task carries that answer. A red result names the failures; each becomes a task of the epic (`epic update`) or is corrected.
 
@@ -179,22 +179,23 @@ Reads the plan on `develop` and says whether the release can start. Without a ve
 ### `devflow release start <version> [AI-<vendor>-<model>]`
 Cuts `release/<version>` from `develop` and checks it out, when `check` is clean. `develop` is free for the next epic; nothing new enters the release.
 - The version is three numbers (`1.2.0`) and must be higher than every tag `v<number>.<number>.<number>`. devflow does not write the version into the files of the project: the project owns its version file.
-- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. A release fix that goes into the release later adds its own part at the end: `devflow fix ship` commits it on the fix branch, so the squash brings it in. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end.
+- Writes the release notes into `docs/releases/<version>.md`: for each completed epic of the release its goal and its epic criteria. A release fix that goes into the release later adds its own part at the end: `devflow fix ship` commits it on the fix branch, so the squash brings it in. The notes are the only commit on the release branch, with the message `Release <version>: Write the release notes`; an agent gives the tag of its model at the end. The agent need not read this commit for secrets first, because devflow writes it from what is committed already; the secret scan still runs, and a finding takes the branch and the file back.
 - A release branch takes no other direct commit: the `pre-commit` hook refuses it unless devflow writes it (it sets `DEVFLOW_COMMIT=1` for its own commit). Fixes come by the pull request of a fix epic (E13). The variable stops a mistake, and the hook of an agent tool blocks a command that sets it (in front of a command, by `export` or by `env`), so an agent cannot pass for devflow that way; a command that only names it, such as `grep`, is not blocked.
 - Compares the version that the project reports on `develop` with the number first, as `check` does, and cuts no branch on a difference.
-- Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, and a working copy with changes.
+- Refuses a version that is not well formed or not higher than the last tag, a release that is not in the plan or not ready, a branch that exists already, notes of this version that are in `develop` already (devflow writes that file itself), and a working copy with changes.
 
 ### `devflow release verify`
-The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen copy of the branch.
+The full QA on the release branch (the branch must be checked out, and everything committed). It runs on a frozen [copy](#the-copies) of the branch.
 - First compares the version that the project reports (`version:`) with the number of the release, and stops on a difference.
+- Runs `setup` first, every time. When it fails, no check runs and the QA is red (`setup failed`).
 - Runs every check of `.devflow/config.yml`, none narrowed to what changed, and runs the secret scan over every file of every commit of the branch, also a secret that a later commit took out.
 - Writes the proof into the git folder (`.git/devflow/release/<version>.md`), because the release branch takes no commit of its own. It holds the fingerprint of the code, each check with its result, the scan, and `Result: verified` or `Result: not verified: <what>`.
-- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (E13), and the QA runs again after that pull request is merged.
+- A failed check names itself in the output and in the proof. Exits 0 only when every check and the scan are clean. What it finds is fixed by a fix epic (`devflow fix start <topic> --release <version>`), and the QA runs again after that pull request is merged.
 
 ### `devflow release package <version>`
 Builds the compiled files of a release from its tag `v<version>`, which `devflow release ship` sets.
 - Describes in `.devflow/config.yml`: `package:` with `name`, `files` (paths of the compiled files, separated by commas), and a build command for `macos_arm64` and `linux_x64`. `devflow setup check` reports a description with gaps, and refuses one it does not understand.
-- Each target is built in a fresh copy of the tagged code, so nothing that is not committed gets in. The build must leave every listed file.
+- Each target is built in a fresh copy of the tagged code, so nothing that is not committed gets in. `setup` runs in each copy before the build. The build must leave every listed file.
 - Writes `<name>-<version>-<target>.tar.gz` with a `.sha256` file into `.git/devflow/release/<version>/`. The archive holds only the listed files, no source. Nothing is committed. The files keep the paths they are listed with, so a project that wants its program at the root of the archive lists it by its plain name. devflow does so: `files: devflow`, put there by `scripts/build-package.sh <target>` (the Linux build runs in Docker).
 
 ### `devflow release ship`
@@ -202,10 +203,11 @@ The developer ships the verified release, in a terminal of their own. An agent i
 - Refuses unless the full QA (`devflow release verify`) is green for exactly the code of the release branch now, and the working copy is clean.
 - Compares the reported version with the number of the release once more, before anything is pushed.
 - Shows the release notes and asks `yes`; any other answer ships nothing.
-- When `package:` is described and the host has a workflow for it (`github` has), it asks next whether the packages are built `here` or on the host; Enter is `here`. A project without `package:` is not asked. With `host`, nothing is built here: after the tag is pushed the release with its notes is made, the run of the workflow for the tag is found (or started by hand when none is there) and waited for, and the release must then hold the archive and the checksum file of every target. A run that failed, none that starts, a run that does not end, or a missing file stops the command with the reason, and the tag and the merge stay: run the run again on the host and run `devflow release ship` again, which goes on from the run without a second tag or release. `DEVFLOW_RUN_WAIT=<seconds>` replaces the time that it looks for and waits for a run (30 and 1800 seconds).
+- When `package:` is described and the host has a workflow for it (`github` has), it asks next whether the packages are built `here` or on the host; Enter is `here`. A project without `package:` is not asked. With `host`, nothing is built here: after the tag is pushed the release with its notes is made, the workflow is started, the run that this started is waited for, and the release must then hold the archive and the checksum file of every target. A run that failed, none that starts, a run that does not end, or a missing file stops the command with the reason, and the tag and the merge stay. Run `devflow release ship` again: it waits for its run when that still goes on, else it starts a new one, without a second tag or release. Any other run of the tag does not count. `DEVFLOW_RUN_WAIT=<seconds>` replaces the time that it looks for and waits for its run (30 and 1800 seconds).
+- The packages come from one place: a pushed tag starts no build, and with `here` no run is started. When the host has a release for the tag that lacks a package, such as after a run that failed, `here` puts all packages that were built here into it. While a run that an earlier `ship` started still builds, `here` is refused, because the run would replace those packages.
 - When `package:` is described, it first builds every target from the release commit in a clean copy and keeps nothing. A build that fails names its target and stops the command before anything is pushed, opened, merged or tagged.
 - Needs the tracker `github`, a remote and a logged-in `gh`. It pushes the release branch, opens the pull request into `main`, merges it with a merge commit, sets the tag `v<version>` on that merge commit and pushes the tag.
-- After the merge it sets the tag only when the merge commit has the content of the release commit, otherwise it stops before the tag. Then it builds the packages from the tag here (`devflow release package`) when `package:` is described, before the tag is pushed, so a package that cannot be built leaves no tag on the remote. Then it publishes the GitHub release with the notes and every package and checksum file, unless the host already has a release for the tag: that step is skipped and the command goes on.
+- After the merge it sets the tag only when the merge commit has the content of the release commit, otherwise it stops before the tag. Then it builds the packages from the tag here (`devflow release package`) when `package:` is described, before the tag is pushed, so a package that cannot be built leaves no tag on the remote. Then it publishes the GitHub release with the notes and every package and checksum file, unless the host already has a complete release for the tag: that step is skipped and the command goes on.
 - A step that is done is not repeated: the same command goes on after a failure. The release branch stays until `devflow release finish`.
 
 ### `devflow release finish`
@@ -240,7 +242,7 @@ Brings the installed devflow to the newest release. It needs no project, changes
 Renews the kit of a project that has devflow, with the newest devflow. It runs as the program of the devflow home, also inside a project, not as the copy of that project, and it is the developer's command.
 
 - Reads the project on `develop` (the working copy may be on another branch), and renews what devflow wrote: `.devflow/version`, the part of devflow in `AGENTS.md` and `.gitignore`, the import line of each guide file of an agent tool, and the hooks of each agent tool whose hooks are in place. It puts the running program into `.devflow/bin` and switches the git hooks on.
-- Writes the files that the host named in `trackers:` needs, when they are missing: for `github` the workflow `.github/workflows/release.yml`, which builds the packages of a release on GitHub. A file that is there is the project's own and stays as it is.
+- Writes the files that the host named in `trackers:` needs, when they are missing: for `github` the workflow `.github/workflows/release.yml`, which builds the packages of a release on GitHub. One that is still as an older devflow wrote it is renewed. One that the project changed stays as it is, and the command names it.
 - Makes one commit, `Renew the kit`, on the branch `kit/devflow-update` that starts from `develop`, and stays on it. It names the pull request into `develop` that the developer merges by squash.
 - The plan, everything under `docs/`, `.devflow/config.yml`, the rights and the project part of `AGENTS.md` and of `.gitignore` are the same before and after. A kit that is current says so, and makes no branch.
 - Refuses, and changes nothing, a project without devflow on `develop` (it names `devflow init` and `devflow migrate all`), a project that a newer devflow wrote (it names `devflow update`), a working copy with changes, and a branch `kit/devflow-update` that exists. A failure while it writes takes the branch and the files back.
@@ -270,8 +272,10 @@ Opens a hotfix. Takes the next free epic ID from the plan on `develop`, cuts `ho
 
 ### `devflow fix start <topic> --release <version>`
 
-Opens a release fix, for the failures of the full QA. Reads the proof that `devflow release verify` wrote for `<version>`, cuts `hotfix/E<ID>-<topic>` from `release/<version>`, and writes one task for each failure of that proof, with a criterion that says the failure is gone. The epic goes into the release it fixes, at the end of its block, marked with `| fix: release`.
+Opens a release fix, for the failures of the full QA. Reads the proof that `devflow release verify` wrote for `<version>`, cuts `hotfix/E<ID>-<topic>` from `release/<version>`, and writes one task that lists every failure of that proof, because they often have one cause. The epic goes into the release it fixes, at the end of its block, marked with `| fix: release`.
 
+- The task has no criterion yet, and `devflow epic check` refuses it until it has one. A criterion names the cause, not the check that is red, and needs a test that carries its ID, or `[manual]`. When the failures have more than one cause, the task is split: one for each cause.
+- After the approval (`devflow epic start --approved`) the work of a fix epic, also of a hotfix, is done on its own branch: the red test, the correction, a commit, `devflow fix verify`. It has no `task start`.
 - Refuses a release with no release branch, with no proof, or with a proof that is green; and every case that `fix start <topic>` refuses, except the tag and `main`.
 
 ### `devflow fix verify`
@@ -292,13 +296,13 @@ Ships a verified hotfix: `<version>` goes into `main` with its tag and its relea
 
 Then it writes the release notes (`docs/releases/<version>.md`, from the epic) as one commit by devflow, runs the full QA on this code (with the secret scan over the whole history) and writes its proof, and shows the notes and asks `yes`. After `yes` it asks where the packages are built (when `package:` is described), as `release ship` does, and then it takes the same two ways: here, with the packages tried first, built from the tag before the tag is pushed and attached to the release; or on the host, which builds them and whose files it checks. It pushes the branch, opens the pull request into `main` and merges it with a merge commit, and sets the tag on the merge. What is done is not repeated when it runs again, also with the version whose tag is already set.
 
-For a **release fix** (`fix start --release`) it is `devflow fix ship` without a version: the fix goes into its release, and there is no tag, no packages and no full QA here, because `devflow release verify` runs the full QA again on the release branch. Refused unless the proof of `fix verify` is green for this code and the review is complete, and the release branch is on the remote. After the answer `yes` it pushes the fix branch, opens the pull request into `release/<version>` and merges it with one squash commit. Then it moves the release branch here, writes `completed` for the epic into its plan (one commit by devflow, pushed), closes the issue of the epic, deletes the fix branch here and on the remote, and says to run `devflow release verify` again. What is done is not repeated when it runs again.
+For a **release fix** (`fix start --release`) it is `devflow fix ship` without a version: the fix goes into its release, and there is no tag, no packages and no full QA here, because `devflow release verify` runs the full QA again on the release branch. Refused unless the proof of `fix verify` is green for this code and the review is complete. After the answer `yes` it pushes the release branch when the remote does not have it yet (the question says so), and the fix branch, opens the pull request into `release/<version>` and merges it with one squash commit. Then it moves the release branch here, writes `completed` for the epic into its plan (one commit by devflow, pushed), closes the issue of the epic, deletes the fix branch here and on the remote, and says to run `devflow release verify` again. What is done is not repeated when it runs again.
 
 ### `devflow fix finish`
 
 Takes a shipped hotfix back into `develop`. Run on the hotfix branch, after `devflow fix ship <version>`; refused while the tag of the version is not on a commit that holds the branch.
 
-- Writes `completed` for the epic into the plan of the branch, as one commit by devflow.
+- Writes `completed` for the epic into the plan of the branch, as one commit by devflow. Its commits carry the `AI-` and `Co-Authored-By` lines of the branch; an agent on a branch without an `AI-` line is refused before anything is changed. A commit that fails leaves the plan as it was.
 - When the plan of the branch and the plan of `develop` both changed so that git cannot merge them, it merges `develop` into the branch with the plan of `develop` plus the release of the hotfix; a conflict in any other file is named and nothing is changed.
 - Runs the checks of a task on the result of the merge into `develop`; a red check stops it before anything is pushed.
 - Pushes the branch, opens the pull request into `develop` and merges it with a merge commit, and closes the issue of the epic with that merge.
@@ -316,7 +320,7 @@ Use a private repository made for it, and delete it afterwards (`gh repo delete 
 
 ### `devflow sync status`
 
-Says whether GitHub is connected: *local only* (no tracker or no remote), *offline* (`gh` missing, not logged in, or no answer; work goes on here and what needs GitHub is recorded as pending), or *connected*. For a project with a tracker it also shows what waits and where the plan and GitHub differ (an issue closed by hand, a pull request merged on GitHub). Differences are only shown, never taken over. It changes nothing.
+Says whether GitHub is connected: *local only* (no tracker or no remote), *offline* (`gh` missing, not logged in, or no answer; work goes on here and what needs GitHub is recorded as pending), or *connected*. For a project with a tracker it also shows what waits and where the plan and GitHub differ (an issue closed by hand, a pull request merged on GitHub). Differences are only shown, never taken over. An open fix epic is named with its branch; `fix ship` carries it, so what waits for it is not listed. It changes nothing.
 
 ### `devflow sync push [AI-<vendor>-<model>]`
 
@@ -349,7 +353,7 @@ Called by git.
 
 - **Branches:** every commit and merge on `main`, `develop` and `gh-pages` is stopped; on an epic branch only `docs/plan/` and a merge of `develop` pass; a staged file that `.gitignore` names is stopped everywhere.
 - **Messages:** on a task branch `E03-T02: …`, on an epic or fix branch `E03: …`; `docs/`, `pages/`, `kit/`, `release/` branches and merges need no ID. A commit of the AI agent names its model on its own line, such as `AI-Anthropic-claude-opus-5-5`.
-- **Checks:** `format`, `lint`, `unused_imports`, `compile` on the staged files (given as `"$@"`; in a copy in `.git/devflow/staged` when other changes exist). A commit of documents only runs none.
+- **Checks:** `format`, `lint`, `unused_imports`, `compile` on the staged files (given as `"$@"`; in a [copy](#the-copies) when other changes exist). A commit of documents only runs none.
 - **Push:**
 
   | Branch | What a push needs |
@@ -366,7 +370,7 @@ Called by git.
 
 `scan` reads the whole staged content, code and documents alike: tokens of known services, private keys, secret files, passwords in addresses, values with telling names, random-looking text of 24 characters or more, card numbers, IBANs and private email addresses. A finding names file, line, column, kind and at most four characters; the secret is never shown. `${VAR}` references and examples such as `changeme` are no findings. It misses plain-word passwords and some random keys.
 
-`review` is how the agent reads its own staged changes before it commits (`secrets review`, then `secrets review <id> clean` or `finding "<file>:<line> <what>"`); the record holds for exactly this staged content. A commit made by hand needs no reading.
+`review` is how the agent reads its own staged changes before it commits (`secrets review`, then `secrets review <id> clean` or `finding "<file>:<line> <what>"`); the record holds for exactly this staged content. A commit made by hand needs no reading, and neither does one that devflow makes itself (the notes of a release).
 
 `allow <file>:<line>:<col> "<reason>"` releases a false alarm (developer); it is written to `.devflow/allowed-secrets` and staged. `allow review "<reason>"` releases a finding of the agent for what is staged now.
 
@@ -375,7 +379,7 @@ Called by git.
 `.devflow/config.yml` takes plain values only; a command that needs quotes goes into a script.
 
 ```yaml
-setup: npm ci                 # optional, runs first
+setup: npm ci                 # optional, brings what the project needs into a copy
 checks:
   lint: npx eslint .
   tests: npm test
@@ -395,7 +399,17 @@ values:
 
 The checks are `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture`, `functional`, `screen`, `end_to_end`, `coverage`, `dependency_scan`. Every check needs a command or a reason under `not_applicable`.
 
+`setup` runs in the frozen copies before their commands: in the copy of a commit when it is new or when a check fails, in the copy of `epic verify` and `fix verify` when its content changed, and every time for the full QA, for packages (here and on the host) and for the merges that `release finish` and `fix finish` try. The command of `version` runs without it, so it should need nothing that `setup` installs.
+
 `version` is one command that prints the version of the project. `release check`, `release start`, `release verify`, `release ship` (and `fix ship` through the full QA) and `fix verify` for a hotfix compare it with the version number that they are asked for, in a clean copy of the commit that is meant, and stop with both numbers when they differ. A command that fails or prints nothing stops them too, and names itself. Without the key nothing is compared and the command says so: `The version of the project was not checked: name the command that prints it in .devflow/config.yml with `version: <command>`.`
+
+### The copies
+
+Checks and packages run in copies of the project, so nothing that is only in the working copy takes part. They lie outside the project, in `~/.devflow/copies/<project>-<number>/`, one for each use (`staged`, `epic`, `release`, ...); `DEVFLOW_HOME` moves them with the installed program. A tool that looks for installed packages in the folders above does not reach those of the working copy: what a check needs is brought by `setup`.
+
+- Every project and every worktree has a folder of its own there. The copies are used again; `git worktree list` shows them.
+- The copies that an older devflow made in the git folder are removed when the next copy is needed. The proofs and packages of the releases stay in the git folder.
+- The copies of a project that was deleted or moved stay behind. `~/.devflow/copies/` can be deleted at any time; a copy that is needed is made again.
 
 ## Criteria and proofs
 

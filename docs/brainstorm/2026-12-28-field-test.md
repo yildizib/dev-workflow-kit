@@ -110,3 +110,38 @@ Five epics in release 0.4.0, one after the other. The release path comes first, 
 - **E27 any-language** (G05, G06, G07, G09, G10): reports of all kinds of tests; the list `run:`; the messages around `config.yml` and `setup:`.
 - **E28 gates** (G04, G16, G27, G29, G32, G33): criteria of the epic; the mark of an approval; `kit/` merges; code on `docs/` branches; checks that do nothing.
 - **E29 loose-ends** (G02, G08, G11, G12, G22, G25, G26, G28): the rest, and all 33 findings tried again.
+
+## Second walk: the release path with E25 (2026-12-29)
+
+The same container and the same product, with the devflow of the branch of E25-T08, which reports itself as 0.3.0. Walked: release 0.3.0 with a release fix, the hotfix 0.3.1 and the hotfix 0.3.2, both beside the open epic E10, which went on afterwards.
+
+| ID | Result | What was seen |
+|---|---|---|
+| G15 | fixed | The agent ran `release start 0.3.0`; the commit of the notes was made without a review loop. |
+| G17 | fixed | Without `node_modules` in the working copy and without the workaround of the project, `release verify` ran `setup` in a copy outside the project, and every check was green. |
+| G18 | fixed | Three red checks with one cause gave one task without a criterion; `epic check` refused it until the cause was written. |
+| G19 | fixed | The approval of the release fix was recorded at the first try, and `fix ship` squashed it into the release branch. |
+| G20 | fixed | The messages name the red test and `fix verify`, and `fix ship` pushed the release branch that the host did not have. |
+| G21 | fixed | The published packages have the checksums that the developer saw, and the pushed tag started no run. |
+| G23 | fixed | With a `main` that is not in `develop`, both hotfixes were approved beside an open epic. |
+| G24 | fixed | `yes` and `here`, typed during the full QA, answered nothing; the questions waited for new input. |
+| G30 | fixed | With existing notes `release start` says that devflow writes the file, and names the commands that move it away. |
+| G31 | fixed | After a change of `package-lock.json` the copy of `epic verify` was made without the old `node_modules`. |
+
+**A new fault, corrected in E25-T08.** The agent could not run `fix finish`: its commit had no `AI-` line, so the hook refused it, and `plan.md` stayed staged, which stopped the developer too. The hotfix 0.3.1 therefore needed one `git reset` and the corrected devflow in its last step. The hotfix 0.3.2 was then walked from start to end with the corrected devflow, without a way out by hand.
+
+**Git commands outside devflow.** Release 0.3.0, its fix and hotfix 0.3.2 needed none but the commits, pushes and switches of the daily work. Two came before that: the developer deleted an old `kit/devflow-update` on the remote (first point below), and the agent moved the notes away as G30 says.
+
+**New observations, not corrected yet.** Candidates for E29:
+
+- A `kit/devflow-update` that was squash-merged and left on the remote blocks the next `migrate kit`.
+- The hook stops the agent's `git push origin --delete <branch>` for every branch as "a push to a permanent branch".
+- `fix start` writes the release of a hotfix into `plan.md` without blank lines.
+- `epic start --approved` trusts an `Issue: github#N` that was written by hand, also when it does not exist.
+- The demo of `fix verify` says that the review is not complete, although the review comes after it.
+- `status` names `epic close` for a fix epic whose `fix finish` stopped half way.
+- `main` keeps `in_progress` for a shipped hotfix until the next release, because `completed` is written after the merge.
+- A message of `release finish` still names the epic E13 of devflow itself.
+- A second build of devflow with the same version does not renew the copy of a project; this concerns only the work on devflow.
+
+The limits of the first test hold here too: the host was a stand-in, and one person played the developer and the agent.

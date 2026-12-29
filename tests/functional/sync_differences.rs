@@ -234,3 +234,24 @@ fn e06_t05_c3_nothing_is_changed_here_or_on_github() {
     }
     assert!(calls(&dir).contains("issue|view|1|"), "{}", calls(&dir));
 }
+
+#[test]
+fn e25_t06_c5_an_open_fix_epic_is_named_beside_an_open_epic_and_without_one() -> io::Result<()> {
+    let line = "A fix epic is open on hotfix/E09-crash.";
+    let dir = project("sync-fix-epic", TRACKED, true)?;
+    let (_, before) = status(&dir, "up")?;
+    assert!(!before.contains("fix epic"), "{before}");
+    dir.git(&["branch", "hotfix/E09-crash"])?;
+    let (code, text) = status(&dir, "up")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(line), "{text}");
+    assert!(text.contains("Pending"), "{text}");
+    // No other epic is open.
+    dir.git(&["checkout", "--quiet", "hotfix/E09-crash"])?;
+    dir.git(&["branch", "-D", "epic/E02-payment"])?;
+    let (code, text) = status(&dir, "up")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains(line), "{text}");
+    assert!(!text.contains("nothing waits"), "{text}");
+    Ok(())
+}

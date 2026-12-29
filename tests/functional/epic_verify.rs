@@ -3,7 +3,8 @@
 use std::fs;
 use std::io;
 
-use crate::repository::TempDir;
+use crate::release::set_up;
+use crate::repository::{TempDir, install_a_package};
 use crate::task_finish::{finish, verify};
 use crate::task_start::{TASKS, run};
 use crate::task_verify::{CONFIG, change, read, started_with, tests};
@@ -67,7 +68,8 @@ fn e08_t02_c1_every_check_runs_on_a_frozen_copy_and_a_failure_is_named() {
     let dir = finished("epic-verify-copy").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains(".git/devflow/epic"), "{text}");
+    let copies = dir.copies().display().to_string();
+    assert!(text.contains(&copies), "{text}");
     for check in [
         "format",
         "lint",
@@ -308,6 +310,19 @@ fn e11_t03_c3_a_run_that_is_killed_writes_no_proof_and_the_next_one_starts_anew(
 }
 
 #[test]
+fn e25_t10_c2_what_a_killed_run_left_half_written_does_not_stop_the_next_one() -> io::Result<()> {
+    let dir = finished("epic-verify-half-written")?;
+    assert_eq!(epic_verify(&dir)?.0, Some(0));
+    fs::remove_file(dir.path().join(PROOF))?;
+    fs::write(folder(&dir).join("epic-setup"), "")?;
+    fs::write(folder(&dir).join("epic-setup.devflow-new"), "")?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(read(&dir, PROOF)?.contains("verified"), "{text}");
+    Ok(())
+}
+
+#[test]
 fn e11_t06_c2_an_epic_verify_inside_a_run_of_epic_verify_is_a_call_of_its_own() {
     let outer = finished("epic-verify-outer").unwrap();
     let inner = finished("epic-verify-inner").unwrap();
@@ -400,4 +415,52 @@ fn e12_t02_c3_a_result_for_older_code_is_never_called_a_proof_to_commit() {
         "{unknown}"
     );
     assert!(!unknown.contains("proof is written"), "{unknown}");
+}
+
+#[test]
+fn e25_t03_c2_the_setup_runs_again_only_when_the_copy_changed() -> io::Result<()> {
+    let dir = finished("epic-verify-setup")?;
+    let setup = "test -f wanted.txt || exit 1\necho epic >> \"$(git rev-parse --git-common-dir)/setup.log\"\n";
+    fs::write(dir.path().join("setup.sh"), setup)?;
+    fs::write(dir.path().join("wanted.txt"), "one\n")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let config = format!("setup: sh setup.sh\n{config}");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let mut runs = Vec::new();
+    for wanted in ["one\n", "one\n", "two\n", "two\n"] {
+        if read(&dir, "wanted.txt")? != wanted {
+            change(&dir, "wanted.txt", wanted)?;
+        }
+        let (code, text) = epic_verify(&dir)?;
+        assert_eq!(code, Some(0), "{text}");
+        runs.push(set_up(&dir)?.len());
+    }
+    assert_eq!(runs, [1, 0, 1, 0]);
+    // One that failed is not taken as done.
+    dir.git(&["rm", "--quiet", "wanted.txt"])?;
+    dir.commit_all()?;
+    for _ in 0..2 {
+        let (code, text) = epic_verify(&dir)?;
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("the setup command failed"), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t04_c2_epic_verify_finds_no_package_of_the_working_copy() -> io::Result<()> {
+    let dir = finished("epic-verify-packages")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let config = config.replace("lint: sh check.sh lint", "lint: sh find.sh");
+    change(&dir, ".devflow/config.yml", &config)?;
+    install_a_package(&dir)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("not verified: lint failed"), "{text}");
+    // The setup that installs the package makes the same project green.
+    let config = format!("setup: mkdir -p packages/left-pad\n{config}");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
 }

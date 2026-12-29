@@ -99,6 +99,7 @@ fn e10_t02_c1_the_kit_is_renewed_in_one_commit_on_a_branch_of_its_own() -> io::R
 fn e10_t02_c2_what_belongs_to_the_project_is_kept_and_a_current_kit_makes_no_branch()
 -> io::Result<()> {
     let dir = older("migrate-kit-own")?;
+    dir.name_the_committer()?;
     let config = fs::read_to_string(dir.path().join(".devflow/config.yml"))?;
     let run = migrate(&dir)?;
     assert_eq!(run.code, Some(0), "{}", run.said);
@@ -239,5 +240,41 @@ fn e23_t03_c1_the_workflow_is_written_for_a_named_host_and_a_changed_one_is_left
     let local = older("migrate-workflow-local")?;
     migrate(&local)?;
     assert!(!local.path().join(WORKFLOW).exists());
+    Ok(())
+}
+
+#[test]
+fn e25_t05_c5_the_workflow_of_an_older_devflow_is_renewed_and_a_changed_one_is_named()
+-> io::Result<()> {
+    let old = include_str!("release-0.3.0.yml");
+    let with = |name: &str, text: &str| -> io::Result<TempDir> {
+        let dir = older_on_github(name)?;
+        fs::create_dir_all(dir.path().join(".github/workflows"))?;
+        fs::write(dir.path().join(WORKFLOW), text)?;
+        dir.commit_all()?;
+        Ok(dir)
+    };
+    let left = format!("Left as it is: {WORKFLOW}");
+
+    let dir = with("migrate-workflow-older", old)?;
+    let run = migrate(&dir)?;
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    assert!(
+        run.said.contains(&format!("Renewed: {WORKFLOW}")),
+        "{}",
+        run.said
+    );
+    assert!(!run.said.contains(&left), "{}", run.said);
+    assert_eq!(
+        fs::read_to_string(dir.path().join(WORKFLOW))?,
+        include_str!("../../src/adapters/github/release.yml")
+    );
+
+    let changed = old.replace("macos-14", "macos-15");
+    let dir = with("migrate-workflow-changed", &changed)?;
+    let run = migrate(&dir)?;
+    assert_eq!(run.code, Some(0), "{}", run.said);
+    assert!(run.said.contains(&left), "{}", run.said);
+    assert_eq!(fs::read_to_string(dir.path().join(WORKFLOW))?, changed);
     Ok(())
 }

@@ -69,4 +69,5 @@ mod task_start;
 mod task_verify;
 mod trackers_on;
 mod trusted_copy;
+mod typed_ahead;
 mod update;

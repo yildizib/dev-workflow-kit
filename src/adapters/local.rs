@@ -155,8 +155,8 @@ mod tests {
             Err(NO_HOST.to_owned())
         );
         // The runs are the default of the contract: a host that builds nothing refuses them.
-        assert_eq!(host.start_run(dir, "v1"), Err(NO_RUNS.to_owned()));
-        assert_eq!(host.wait_for_run(dir, "v1", 0), Err(NO_RUNS.to_owned()));
+        assert_eq!(host.start_run(dir, "v1", 0), Err(NO_RUNS.to_owned()));
+        assert_eq!(host.wait_for_run(dir, "v1", 7, 0), Err(NO_RUNS.to_owned()));
         assert_eq!(host.release_files(dir, "v1"), Err(NO_RUNS.to_owned()));
     }
 }

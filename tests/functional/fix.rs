@@ -5,7 +5,7 @@ use std::io;
 
 use crate::epic_start::{PLAN, project};
 use crate::hook_branches::git;
-use crate::release::{gh_env, shippable};
+use crate::release::{gh_env, set_up, shippable, with_setup};
 use crate::repository::TempDir;
 use crate::task_start::{EPIC, TASKS, project_with, run};
 use crate::task_verify::{CONFIG, change, read, tests};
@@ -97,6 +97,7 @@ const RED: &str = "# Release 0.1.0: full QA\n\nFingerprint: abc\n\nResult: not v
 /// A project with the branch `release/0.1.0`, and `develop` one commit further.
 fn with_release_branch(name: &str, proof: Option<&str>) -> io::Result<TempDir> {
     let dir = project(name, PLAN)?;
+    dir.name_the_committer()?;
     dir.git(&["branch", "release/0.1.0"])?;
     fs::write(dir.path().join("later.txt"), "later\n")?;
     dir.commit_all()?;
@@ -109,8 +110,7 @@ fn with_release_branch(name: &str, proof: Option<&str>) -> io::Result<TempDir> {
 }
 
 #[test]
-fn e13_t02_c1_a_release_fix_is_cut_from_the_release_with_a_task_for_each_failure() -> io::Result<()>
-{
+fn e13_t02_c1_a_release_fix_is_cut_from_the_release_with_the_failures_as_work() -> io::Result<()> {
     let dir = with_release_branch("fix-release", Some(RED))?;
     let release = dir.git_answer(&["rev-parse", "release/0.1.0"])?;
     let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
@@ -131,12 +131,7 @@ fn e13_t02_c1_a_release_fix_is_cut_from_the_release_with_a_task_for_each_failure
     );
     assert_eq!(plan.matches("## Release").count(), 1, "{plan}");
     let tasks = fs::read_to_string(dir.path().join("docs/plan/E04-qa/tasks.md"))?;
-    assert!(tasks.contains("## T01 lint-failed"), "{tasks}");
-    assert!(
-        tasks.contains("## T02 the-history-holds-secrets"),
-        "{tasks}"
-    );
-    assert!(tasks.contains("E04-T02-C1"), "{tasks}");
+    assert!(tasks.contains("## T01 "), "{tasks}");
     Ok(())
 }
 
@@ -535,7 +530,11 @@ Out of scope: refunds
 /// A hotfix that is shipped, and still on its branch. With `diverged`, the plan of `develop` has
 /// changed at its end since the hotfix was cut, where the plan of the hotfix has changed too.
 fn shipped_hotfix(name: &str, diverged: bool) -> io::Result<TempDir> {
-    let dir = shippable(name, &[], "")?;
+    shipped_hotfix_of(shippable(name, &[], "")?, diverged)
+}
+
+/// The same from the project `dir`, on its release branch.
+fn shipped_hotfix_of(dir: TempDir, diverged: bool) -> io::Result<TempDir> {
     dir.git(&["checkout", "--quiet", "develop"])?;
     fs::write(dir.path().join("docs/plan/plan.md"), BASE_PLAN)?;
     dir.git(&["add", "docs/plan/plan.md"])?;
@@ -862,7 +861,7 @@ fn hotfix_ship(dir: &TempDir, typed: &str, assets: &str) -> io::Result<(Option<i
     ))
 }
 
-fn packaged_hotfix(name: &str) -> io::Result<TempDir> {
+pub fn packaged_hotfix(name: &str) -> io::Result<TempDir> {
     let dir = fix_base(name, HOTFIX_PLAN, HOTFIX_PACKAGE)?;
     dir.git(&["tag", "v1.0.0", "main"])?;
     set_version(&dir, "1.0.1")?;
@@ -893,11 +892,292 @@ fn e23_t06_c4_fix_ship_takes_the_same_two_ways_to_the_packages() -> io::Result<(
     let all = format!("{assets} tool-1.0.1-linux_x64.tar.gz tool-1.0.1-linux_x64.tar.gz.sha256");
     let state = dir.path().join(".git/gh-state");
     let release = state.join("release-v1.0.1");
-    fs::write(state.join("run-v1.0.1"), "completed success\n")?;
     let kept = fs::read_to_string(&release).unwrap_or_default();
     fs::write(&release, format!("{kept}{}\n", all.replace(' ', "\n")))?;
     let (code, text) = hotfix_ship(&dir, "yes\nhost\n", "")?;
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("Hotfix 1.0.1 is shipped"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e25_t03_c1_c3_the_full_qa_and_the_merge_of_a_hotfix_are_set_up_first() -> io::Result<()> {
+    let dir = shippable("fix-setup", &[], "")?;
+    with_setup(&dir)?;
+    let dir = shipped_hotfix_of(dir, false)?;
+    // `fix verify` works in the copy `epic`, and the full QA of `fix ship` in `release`.
+    assert_eq!(set_up(&dir)?.last().map(String::as_str), Some("release"));
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(set_up(&dir)?, ["fix-finish"], "{text}");
+    Ok(())
+}
+
+const FIX_FOLDER: &str = "docs/plan/E04-card-crash";
+
+/// Fills in the frames that `fix start` wrote, so that the epic can be approved.
+fn fill_in(dir: &TempDir, folder: &str, epic: &str) -> io::Result<()> {
+    let about = dir.path().join(folder).join("epic.md");
+    let text = fs::read_to_string(&about)?;
+    fs::write(
+        &about,
+        text.replace("## Epic criteria\n", "## Epic criteria\n\n- It is gone.\n"),
+    )?;
+    let tasks = format!(
+        "# {epic}: tasks\n\n## T01 crash\nstatus: planned | issue: | branch: | pr: | depends: none\n\
+         Goal: The crash is gone.\n- [ ] {epic}-T01-C1: The crash is gone.\nOut of scope: refunds\n\
+         Documents: none\n"
+    );
+    fs::write(dir.path().join(folder).join("tasks.md"), tasks)
+}
+
+/// A project whose release was merged into `main` as devflow does it: the merge commit on `main`
+/// never comes into `develop`.
+fn released_by_devflow(name: &str) -> io::Result<TempDir> {
+    let dir = project(name, PLAN)?;
+    dir.name_the_committer()?;
+    dir.git(&["branch", "main"])?;
+    fs::write(dir.path().join("later.txt"), "later\n")?;
+    dir.commit_all()?;
+    dir.git(&["checkout", "--quiet", "main"])?;
+    dir.git(&["merge", "--quiet", "--no-ff", "-m", "Release", "develop"])?;
+    dir.git(&["tag", "v0.1.0"])?;
+    dir.git(&["checkout", "--quiet", "develop"])?;
+    fs::write(dir.path().join("unreleased.txt"), "next\n")?;
+    dir.commit_all()?;
+    Ok(dir)
+}
+
+#[test]
+fn e25_t01_c1_a_hotfix_after_a_release_of_devflow_is_approved() -> io::Result<()> {
+    let dir = released_by_devflow("fix-approve-hotfix")?;
+    let main = dir.git_answer(&["rev-parse", "main"])?;
+    let (code, said) = fix_start(&dir, &["card-crash"])?;
+    assert_eq!(code, Some(0), "{said}");
+    fill_in(&dir, FIX_FOLDER, "E04")?;
+    let (code, said) = run(&dir, &["epic", "start", "--approved"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD~1"])?, main);
+    let about = read(&dir, &format!("{FIX_FOLDER}/epic.md"))?;
+    assert!(about.contains("Status: accepted ("), "{about}");
+    Ok(())
+}
+
+#[test]
+fn e25_t01_c2_a_release_fix_is_approved_on_top_of_the_release_notes() -> io::Result<()> {
+    let dir = with_release_branch("fix-approve-release", Some(RED))?;
+    dir.git(&["checkout", "--quiet", "release/0.1.0"])?;
+    fs::write(dir.path().join("notes.txt"), "0.1.0\n")?;
+    dir.commit_all()?;
+    let release = dir.git_answer(&["rev-parse", "HEAD"])?;
+    let (code, said) = fix_start(&dir, &["card-crash", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
+    fill_in(&dir, FIX_FOLDER, "E04")?;
+    let (code, said) = run(&dir, &["epic", "start", "--approved"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD~1"])?, release);
+    Ok(())
+}
+
+#[test]
+fn e25_t01_c3_a_branch_with_a_commit_of_its_own_is_refused_with_its_own_base() -> io::Result<()> {
+    let hotfix = released_by_devflow("fix-own-commit")?;
+    let release = with_release_branch("fix-own-commit-release", Some(RED))?;
+    let epic = project("epic-own-commit", PLAN)?;
+    epic.name_the_committer()?;
+    let release_words = ["card-crash", "--release", "0.1.0"];
+    assert_eq!(fix_start(&hotfix, &["card-crash"])?.0, Some(0));
+    assert_eq!(fix_start(&release, &release_words)?.0, Some(0));
+    assert_eq!(run(&epic, &["epic", "start", "E02"])?.0, Some(0));
+    for (dir, base) in [
+        (&hotfix, "main"),
+        (&release, "release/0.1.0"),
+        (&epic, "develop"),
+    ] {
+        fs::write(dir.path().join("own.txt"), "own\n")?;
+        dir.git(&["add", "own.txt"])?;
+        dir.git(&["commit", "--quiet", "-m", "own"])?;
+        let (code, said) = run(dir, &["epic", "start", "--approved"])?;
+        assert_eq!(code, Some(1), "{base}: {said}");
+        let advice = format!("`git reset --soft {base}`");
+        assert!(said.contains(&advice), "{base}: {said}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t01_c4_the_review_of_a_fix_names_the_changes_since_its_own_base() -> io::Result<()> {
+    let dir = fix_epic("fix-review-base", &tests(&GREEN))?;
+    let (code, said) = run(&dir, &["epic", "review"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("`git diff main...HEAD`"), "{said}");
+    let plan = read(&dir, "docs/plan/plan.md")?;
+    let release_fix = plan.replace("fix: hotfix", "fix: release");
+    change(&dir, "docs/plan/plan.md", &release_fix)?;
+    let version = plan
+        .split("## Release ")
+        .nth(1)
+        .and_then(|rest| rest.split(':').next());
+    let (code, said) = run(&dir, &["epic", "review"])?;
+    assert_eq!(code, Some(0), "{said}");
+    let expected = format!("`git diff release/{}...HEAD`", version.unwrap_or_default());
+    assert!(said.contains(&expected), "{said}");
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c1_a_release_fix_begins_with_one_task_for_every_failure() -> io::Result<()> {
+    let dir = with_release_branch("fix-one-task", Some(RED))?;
+    let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
+    let tasks = read(&dir, "docs/plan/E04-qa/tasks.md")?;
+    assert_eq!(tasks.matches("\n## T").count(), 1, "{tasks}");
+    let task = tasks.split("\n## T01 ").nth(1).unwrap_or_default();
+    for failure in ["lint failed", "the history holds secrets"] {
+        assert!(task.contains(failure), "{tasks}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c2_a_release_fix_says_that_its_criterion_names_the_cause() -> io::Result<()> {
+    let dir = with_release_branch("fix-cause", Some(RED))?;
+    let (code, said) = fix_start(&dir, &["qa", "--release", "0.1.0"])?;
+    assert_eq!(code, Some(0), "{said}");
+    for part in [
+        "name the cause",
+        "a test that carries its ID",
+        "`[manual]`",
+        "more than one cause",
+        "split the task",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    // Nobody can approve it before a criterion is written.
+    let (code, said) = run(&dir, &["epic", "check"])?;
+    assert_ne!(code, Some(0), "{said}");
+    assert!(said.contains("T01 has no criterion"), "{said}");
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c3_the_approval_of_a_fix_names_the_red_test_and_fix_verify() -> io::Result<()> {
+    let hotfix = released_by_devflow("fix-next-hotfix")?;
+    let release = with_release_branch("fix-next-release", Some(RED))?;
+    assert_eq!(fix_start(&hotfix, &["card-crash"])?.0, Some(0));
+    let words = ["card-crash", "--release", "0.1.0"];
+    assert_eq!(fix_start(&release, &words)?.0, Some(0));
+    for dir in [&hotfix, &release] {
+        fill_in(dir, FIX_FOLDER, "E04")?;
+        let (code, said) = run(dir, &["epic", "start", "--approved"])?;
+        assert_eq!(code, Some(0), "{said}");
+        assert!(said.contains("a test that fails"), "{said}");
+        assert!(said.contains("`devflow fix verify`"), "{said}");
+        assert!(!said.contains("start E04-T01"), "{said}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c4_the_ship_of_a_release_fix_pushes_a_release_branch_that_the_host_lacks()
+-> io::Result<()> {
+    let dir = release_fix("fix-ship-unpushed")?;
+    prove(&dir)?;
+    let of_host = ["branch", "--list", "release/1.0.0"];
+    dir.git(&["push", "--quiet", "origin", "--delete", "release/1.0.0"])?;
+    // Nothing goes there before the answer.
+    let (code, text) = fix_ship(&dir, "", "no\n")?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(text.contains("pushes release/1.0.0"), "{text}");
+    assert!(!text.contains("release ship"), "{text}");
+    let there = crate::task_pull_request::remote(&dir, &of_host)?;
+    assert_eq!(there.trim(), "");
+    let (code, text) = fix_ship(&dir, "", "yes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(
+        crate::task_pull_request::remote(&dir, &["rev-parse", "release/1.0.0"])?,
+        dir.git_answer(&["rev-parse", "release/1.0.0"])?
+    );
+    Ok(())
+}
+
+#[test]
+fn e25_t06_c5_the_full_qa_of_a_hotfix_names_fix_ship() -> io::Result<()> {
+    let dir = shippable_hotfix("fix-qa-next", "")?;
+    let (_, text) = fix_ship(&dir, "1.0.1", "no\n")?;
+    assert!(text.contains("is verified for the code"), "{text}");
+    assert!(text.contains("`devflow fix ship 1.0.1`"), "{text}");
+    assert!(!text.contains("release ship"), "{text}");
+    Ok(())
+}
+
+const TAG: &str = "AI-Anthropic-claude-opus-5-5";
+
+/// The last commit of the shipped hotfix names the model of an agent.
+fn name_the_agent(dir: &TempDir) -> io::Result<()> {
+    let message = format!("E02: Correct the payment\n\n{TAG}");
+    let hooks = "core.hooksPath=/dev/null";
+    let commit = ["commit", "--quiet", "--allow-empty", "--message", &message];
+    git(dir, &[&["-c", hooks][..], &commit].concat())?;
+    dir.git(&["tag", "--force", "v1.0.1"])
+}
+
+/// `fix finish` as an agent runs it, with the git hooks on.
+fn fix_finish_as_agent(dir: &TempDir) -> io::Result<(Option<i32>, String)> {
+    let mut command = dir.devflow_command(&["fix", "finish"]);
+    command.envs(gh_env(dir));
+    let output = command.env("CLAUDE_CODE_CHILD_SESSION", "1").output()?;
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    let text = String::from_utf8_lossy(&text).into_owned();
+    Ok((output.status.code(), text))
+}
+
+#[test]
+fn an_agent_finishes_a_hotfix_and_its_commits_name_the_model() -> io::Result<()> {
+    for (name, diverged) in [("fix-finish-agent", false), ("fix-finish-agent-plan", true)] {
+        let dir = shipped_hotfix(name, diverged)?;
+        name_the_agent(&dir)?;
+        let (code, text) = fix_finish_as_agent(&dir)?;
+        assert_eq!(code, Some(0), "{diverged}: {text}");
+        for subject in ["Set the epic to completed", "Merge develop into the hotfix"] {
+            let grep = format!("--grep={subject}");
+            let made = dir.git_answer(&["log", "develop", &grep, "--format=%B"])?;
+            let expected = diverged || subject.starts_with("Set");
+            assert_eq!(
+                made.contains(TAG),
+                expected,
+                "{diverged}: {subject}: {made}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hotfix_without_a_model_stops_the_agent_before_a_change() -> io::Result<()> {
+    let dir = shipped_hotfix("fix-finish-untagged", false)?;
+    let head = dir.git_answer(&["rev-parse", "HEAD"])?;
+    let (code, text) = fix_finish_as_agent(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("names its model"), "{text}");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD"])?, head);
+    assert_eq!(dir.git_answer(&["status", "--porcelain"])?, "");
+    // The developer goes on from there.
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_commit_that_fails_leaves_the_plan_as_it_was() -> io::Result<()> {
+    let dir = shipped_hotfix("fix-finish-no-commit", false)?;
+    dir.git(&["config", "commit.gpgsign", "true"])?;
+    dir.git(&["config", "gpg.program", "false"])?;
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(2), "{text}");
+    assert_eq!(dir.git_answer(&["status", "--porcelain"])?, "");
+    dir.git(&["config", "commit.gpgsign", "false"])?;
+    let (code, text) = fix_finish(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
     Ok(())
 }

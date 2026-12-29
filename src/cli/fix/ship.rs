@@ -9,18 +9,16 @@ use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, proved_and_reviewed, ready};
 use crate::cli::release::{
-    Built, Publication, Standing, ask_where_built, connection, full_qa, publish, standing,
+    Built, Next, Publication, Standing, ask_where_built, connection, full_qa, publish, standing,
 };
 use crate::cli::task::OnEpic;
 use crate::core::forge::{PullRequest, State};
-use crate::core::kit::PLAN;
+use crate::core::kit::{MAIN, PLAN};
 use crate::core::release::{self, Part};
 use crate::formats::epic as epic_file;
 use crate::formats::plan::Fix;
 use crate::formats::status_line::with_value;
 use crate::formats::terms::Status;
-
-const MAIN: &str = "main";
 
 /// Ships the hotfix that is checked out as `version`: its own full QA, a pull request into
 /// `main` with a merge commit, the tag, the packages and the release.
@@ -118,7 +116,14 @@ pub fn ship(
         return Ok(Err("there is no commit yet.".to_owned()));
     };
     writeln!(out, "The full QA of the hotfix:")?;
-    match full_qa(&repository, version, out)? {
+    let next = Next {
+        ship: format!("devflow fix ship {version}"),
+        failed: format!(
+            "correct the failures on this branch, then `devflow fix verify`, `devflow epic review` \
+             and `devflow fix ship {version}` again."
+        ),
+    };
+    match full_qa(&repository, version, &next, out)? {
         Ok(Exit::Passed) => {}
         // The QA could not start, for example because the version is not the one that is shipped.
         Err(reason) => return Ok(Err(reason)),
@@ -140,7 +145,7 @@ pub fn ship(
         "{notes}\nShip hotfix {version}? This merges {branch} into {MAIN}, sets the tag {tag} and \
          publishes the release. Type yes or no: "
     );
-    if terminal::ask(&question)? != "yes" {
+    if terminal::decide(&question)? != "yes" {
         return Ok(Err(format!(
             "hotfix {version} was not shipped: the answer was not yes."
         )));
@@ -149,13 +154,13 @@ pub fn ship(
         true => ask_where_built(forge)?,
         false => Built::Here,
     };
-    if let (Some(description), Built::Here) = (&config.package, built) {
+    if config.package.is_some() && built == Built::Here {
         writeln!(
             out,
             "The packages are tried first, before anything is pushed"
         )?;
         if let Err(reason) =
-            crate::cli::release::preflight(&repository, version, &commit, description, out)?
+            crate::cli::release::preflight(&repository, version, &commit, &config, out)?
         {
             return Ok(Err(format!(
                 "the hotfix is not shipped: {reason}. Nothing was done on {}, in the remote \
@@ -234,28 +239,31 @@ fn ship_release_fix(
         Err(reason) => return Ok(Err(reason)),
     };
     let target = release::branch(&version);
-    let Some(before) = repository.remote_commit(&remote, &target)? else {
-        return Ok(Err(format!(
-            "{target} is not on {remote}: `devflow release ship` or a push of the release branch \
-             puts it there."
-        )));
-    };
+    let before = repository.remote_commit(&remote, &target)?;
     let Some(local) = repository.commit_of(&format!("refs/heads/{target}"))? else {
         return Ok(Err(format!("there is no branch {target} here.")));
     };
-    if local != before && !repository.is_before(&local, &before)? {
+    if let Some(before) = &before
+        && local != *before
+        && !repository.is_before(&local, before)?
+    {
         return Ok(Err(format!(
             "{target} here has commits that {remote} does not have. Push it first."
         )));
     }
     let branch = crate::core::epic::branch(&on.epic);
+    // The full QA was red, so no ship of the release has pushed its branch yet.
+    let push = match before {
+        Some(_) => String::new(),
+        None => format!("pushes {target}, which {remote} does not have yet, and "),
+    };
     let question = format!(
-        "Fix {id} {name} goes into the release {version}.\nThis merges {branch} into {target} with \
+        "Fix {id} {name} goes into the release {version}.\nThis {push}merges {branch} into {target} with \
          one squash commit. Type yes or no: ",
         id = on.epic.id,
         name = on.epic.name
     );
-    if terminal::ask(&question)? != "yes" {
+    if terminal::decide(&question)? != "yes" {
         return Ok(Err(
             "the fix was not shipped: the answer was not yes.".to_owned()
         ));
@@ -273,6 +281,12 @@ fn ship_release_fix(
     // The notes of the release name the fix, in a commit that the squash brings along.
     let commit = add_to_notes(repository, on, &version, commit)?;
     let mut done: Vec<String> = Vec::new();
+    if before.is_none() {
+        if let Err(error) = repository.push_branch(&remote, &target) {
+            return stop(&done, error.to_string());
+        }
+        done.push(format!("{target} is pushed"));
+    }
     if let Err(error) = repository.push_branch(&remote, &branch) {
         return stop(&done, error.to_string());
     }

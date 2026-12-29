@@ -4,14 +4,15 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::adapters::git::Repository;
-use crate::adapters::project_files;
+use crate::adapters::{agent, project_files};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::{cleanup, newest};
 use crate::cli::release::connection;
-use crate::cli::task::run_checks;
+use crate::cli::task::{self, run_prepared};
 use crate::core::forge::State;
 use crate::core::kit::{PLAN, WORK};
+use crate::core::message::{self, is_tag};
 use crate::core::{checks, epic, fix, release};
 use crate::formats::plan::{Epic, Fix};
 use crate::formats::status_line::with_value;
@@ -70,13 +71,19 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         Ok(found) => found,
         Err(reason) => return Ok(Err(reason)),
     };
-    if let Err(reason) = set_completed(&repository, &epic)? {
-        return Ok(Err(reason));
-    }
     let develop = match newest(&repository, WORK)? {
         Ok(develop) => develop,
         Err(reason) => return Ok(Err(reason)),
     };
+    // The commits made here name the models and the authors of the branch, as every other does.
+    let trailers = task::trailers(&repository.log("%B", &develop, &head)?);
+    let commits = epic.status != Status::Completed || !repository.is_before(&head, &develop)?;
+    if commits && agent::is_running() && !trailers.lines().any(is_tag) {
+        return Ok(Err(message::Refused::Tag.to_string()));
+    }
+    if let Err(reason) = set_completed(&repository, &epic, &trailers)? {
+        return Ok(Err(reason));
+    }
     let mut done: Vec<String> = Vec::new();
     let stop = |done: &[String], reason: String| {
         let seen = match done.is_empty() {
@@ -96,7 +103,8 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
             Some(tree) => tree,
             None => {
                 // Both plans changed near the end: develop's plan with this release is the result.
-                if let Err(reason) = bring_plan(&repository, &epic, &version, &develop)? {
+                if let Err(reason) = bring_plan(&repository, &epic, &version, &develop, &trailers)?
+                {
                     return Ok(Err(reason));
                 }
                 head = repository.commit_of("HEAD")?.unwrap_or_default();
@@ -119,7 +127,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
             "The checks of a task run on the result of the merge in {}",
             folder.display()
         )?;
-        let outcome = run_checks(&folder, &checked, false, checks::of_a_task, out)?;
+        let outcome = run_prepared(&folder, &checked, checks::of_a_task, out)?;
         if !outcome.problems.is_empty() {
             return Ok(Err(format!(
                 "the merge of {on} into {WORK} does not pass its checks: {}. Nothing was changed \
@@ -163,7 +171,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
         let already = matches!(&existing, Some(found) if found.state == State::Merged);
         if !already {
             let subject = format!("{}: Merge the hotfix into {WORK}", epic.id);
-            if let Err(reason) = forge.merge_pull_request(root, pr, &head, &subject, "") {
+            if let Err(reason) = forge.merge_pull_request(root, pr, &head, &subject, &trailers) {
                 return stop(
                     &done,
                     format!("pull request #{pr} could not be merged ({reason})"),
@@ -207,10 +215,20 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
     Ok(Ok(Exit::Passed))
 }
 
-/// Writes `completed` for the epic on the fix branch, as a commit by devflow.
+/// The message of a commit with the lines that name its models and authors.
+fn with(subject: &str, trailers: &str) -> String {
+    match trailers.is_empty() {
+        true => subject.to_owned(),
+        false => format!("{subject}\n\n{trailers}"),
+    }
+}
+
+/// Writes `completed` for the epic on the fix branch, as a commit by devflow. When the commit
+/// fails, the plan is as before, so that the same command can run again.
 fn set_completed(
     repository: &Repository,
     epic: &Epic,
+    trailers: &str,
 ) -> Result<Result<(), String>, DocumentError> {
     if epic.status == Status::Completed {
         return Ok(Ok(()));
@@ -223,8 +241,12 @@ fn set_completed(
         ));
     };
     project_files::change(root, PLAN, &text)?;
-    let message = format!("{}: Set the epic to completed", epic.id);
-    repository.commit_as_devflow(&[PLAN], &message)?;
+    let message = with(&format!("{}: Set the epic to completed", epic.id), trailers);
+    if let Err(error) = repository.commit_as_devflow(&[PLAN], &message) {
+        // Nothing else was changed: the working copy was clean.
+        repository.discard_changes()?;
+        return Err(error.into());
+    }
     Ok(Ok(()))
 }
 
@@ -235,6 +257,7 @@ fn bring_plan(
     epic: &Epic,
     version: &str,
     develop: &str,
+    trailers: &str,
 ) -> Result<Result<(), String>, DocumentError> {
     let ours = project_files::text(&repository.root, PLAN)?.unwrap_or_default();
     let Some(block) = fix::release_block(&ours, version) else {
@@ -244,7 +267,10 @@ fn bring_plan(
         return Ok(Err(format!("{WORK} has no plan ({PLAN}).")));
     };
     let text = fix::plan_with_block(&theirs, version, block);
-    let message = format!("{}: Merge {WORK} into the hotfix", epic.id);
+    let message = with(
+        &format!("{}: Merge {WORK} into the hotfix", epic.id),
+        trailers,
+    );
     match repository.merge_in_resolving(develop, &message, PLAN, &text)? {
         Ok(()) => Ok(Ok(())),
         Err(files) => Ok(Err(format!(
