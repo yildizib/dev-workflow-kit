@@ -79,3 +79,9 @@ What came out:
 - coverage of the changed code: the tests reach 5075 of 5382 lines of the changed code, and the threshold is 80%
 
 The review of the epic is complete for this code.
+
+## Acceptance
+
+Accepted by the developer on 2026-12-29.
+
+Accepted code: 21b153947395d3f8f7f9b4c916222e9fa2af17ee
