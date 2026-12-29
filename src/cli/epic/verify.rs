@@ -16,6 +16,7 @@ use crate::cli::{Exit, epic::check_open};
 use crate::core::kit::{CONFIG, WORK};
 use crate::core::{criteria, release, version};
 use crate::formats::config::{Check, Config, Stage};
+use crate::formats::epic;
 use crate::formats::plan::Fix;
 use crate::formats::proof::{self, Proof, Row};
 use crate::formats::tasks::{Criterion, ProofKind, Task};
@@ -264,10 +265,13 @@ fn work(
         .iter()
         .filter(|task| is_fix || task.status == Status::Completed)
         .collect();
+    // The criteria of the epic itself; an epic from before the rule has none.
+    let (of_epic, _) = epic::read(on.epic.id, &on.epic_text);
     let needs_tests = done
         .iter()
         .flat_map(|task| &task.criteria)
-        .any(|criterion| criterion.proof != ProofKind::Manual);
+        .any(|criterion| criterion.proof != ProofKind::Manual)
+        || of_epic.iter().any(|criterion| !criterion.manual);
     // The end of an epic runs every check, whatever `when:` says.
     let stage = if is_fix { Stage::Task } else { Stage::Epic };
     // The work against `develop`: the command of `coverage` gets these files.
@@ -294,6 +298,13 @@ fn work(
             outcome.tell(&row, &id, out)?;
             rows.push(row);
         }
+    }
+
+    for criterion in &of_epic {
+        let row = epic_row(on, criterion, &outcome.tests);
+        let id = criteria::epic_id(on.epic.id, criterion.number);
+        outcome.tell(&row, &id, out)?;
+        rows.push(row);
     }
 
     // The checks may have taken a while.
@@ -410,6 +421,26 @@ fn row(
     })
 }
 
+/// The row of a criterion of the epic itself. A manual one stays open until `epic accept`.
+fn epic_row(on: &OnEpic, criterion: &epic::Criterion, tests: &[TestResult]) -> Row {
+    let label = criteria::epic_label(on.epic.id, criterion);
+    let (tests, result) = if criterion.manual {
+        (Vec::new(), "open")
+    } else {
+        match criteria::result(&criteria::epic_id(on.epic.id, criterion.number), tests) {
+            criteria::Result::Green(tests) => (tests, "green"),
+            criteria::Result::Red(tests) => (tests, "red"),
+            criteria::Result::Empty => (Vec::new(), "empty"),
+        }
+    };
+    Row {
+        criterion: label,
+        shows: criterion.text.clone(),
+        tests: tests.into_iter().map(ToOwned::to_owned).collect(),
+        result: result.to_owned(),
+    }
+}
+
 /// The part of the proof that a person follows: how to start it, what was tried and what came
 /// out.
 fn demo(
@@ -446,10 +477,11 @@ fn demo(
         }
     }
     text += "\nWhat was tried, for each criterion that shows the epic as a whole:\n\n";
+    let own = format!("{}-C", on.epic.id);
     let whole: Vec<&Row> = proof
         .criteria
         .iter()
-        .filter(|row| row.criterion.contains("[epic]"))
+        .filter(|row| row.criterion.contains("[epic]") || row.criterion.starts_with(&own))
         .collect();
     if whole.is_empty() {
         text +=
