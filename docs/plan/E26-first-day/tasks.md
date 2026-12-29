@@ -10,12 +10,12 @@ Out of scope: the names of epics
 Documents: docs/commands.md
 
 ## T02 host-at-init
-status: in_progress | issue: github#405 | branch: feature/E26-T02-host-at-init | pr: | depends: T01
+status: verified | issue: github#405 | branch: feature/E26-T02-host-at-init | pr: | depends: T01
 Goal: A new project names its host in the first command, and can change its settings before it has code.
-- [ ] E26-T02-C1: `init --tracker github` writes `trackers: github` and the release workflow in the same commit as the rest; a name that devflow does not know is refused with the known names, and nothing is written.
-- [ ] E26-T02-C2: Without the option `init` asks for the tracker in a terminal; an empty answer, or no terminal, writes what `init` writes today.
-- [ ] E26-T02-C3: While the project has no code, a commit that changes only `.devflow/config.yml` beside documents needs no check command; the secret scanner still reads it.
-- [ ] E26-T02-C4: When the project has code, the same commit is refused without the check commands, as today.
+- [x] E26-T02-C1: `init --tracker github` writes `trackers: github` and the release workflow in the same commit as the rest; a name that devflow does not know is refused with the known names, and nothing is written.
+- [x] E26-T02-C2: Without the option `init` asks for the tracker in a terminal; an empty answer, or no terminal, writes what `init` writes today.
+- [x] E26-T02-C3: While the project has no code, a commit that changes only `.devflow/config.yml` beside documents needs no check command; the secret scanner still reads it.
+- [x] E26-T02-C4: When the project has code, the same commit is refused without the check commands, as today.
 Out of scope: making the repository on the host, logging in to it
 Documents: docs/commands.md
 
