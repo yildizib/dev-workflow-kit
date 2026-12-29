@@ -23,13 +23,13 @@ Out of scope: a stage of its own for the release
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 7)
 
 ## T03 list-run
-status: in_progress | issue: github#417 | branch: feature/E27-T03-list-run | pr: | depends: none
+status: verified | issue: github#417 | branch: feature/E27-T03-list-run | pr: | depends: none
 Goal: The developer can write down which programs the agent runs without a question, and only the developer changes that list.
-- [ ] E27-T03-C1: `run:` is read as a list of commands below the key; a project without it has an empty list and works as before.
-- [ ] E27-T03-C2: An entry with `;`, `&`, `|`, `$`, a backtick, a bracket, a brace, `<`, `>`, a comment sign, a line break, a variable in front, or no words is refused, with its line.
-- [ ] E27-T03-C3: A write of `.devflow/config.yml` that adds, changes or removes an entry of `run:`, or creates the file with one, is asked to the developer; a write that changes nothing in the list is not asked for it.
-- [ ] E27-T03-C4: `setup check` names an entry whose program devflow decides by its own rules (`git`, `devflow`, a program of a host), because the entry has no effect.
-- [ ] E27-T03-C5: `init` writes `run:` into the new configuration with a comment that says what it does and that the developer changes it.
+- [x] E27-T03-C1: `run:` is read as a list of commands below the key; a project without it has an empty list and works as before.
+- [x] E27-T03-C2: An entry with `;`, `&`, `|`, `$`, a backtick, a bracket, a brace, `<`, `>`, a comment sign, a line break, a variable in front, or no words is refused, with its line.
+- [x] E27-T03-C3: A write of `.devflow/config.yml` that adds, changes or removes an entry of `run:`, or creates the file with one, is asked to the developer; a write that changes nothing in the list is not asked for it.
+- [x] E27-T03-C4: `setup check` names an entry whose program devflow decides by its own rules (`git`, `devflow`, a program of a host), because the entry has no effect.
+- [x] E27-T03-C5: `init` writes `run:` into the new configuration with a comment that says what it does and that the developer changes it.
 Out of scope: what the list lifts (T04)
 Documents: docs/commands.md, docs/devflow-product-plan.md (section 13)
 
