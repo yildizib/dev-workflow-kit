@@ -162,11 +162,11 @@ mod tests {
     fn e16_t05_c4_the_guides_of_a_new_project_come_from_the_registry() {
         let guides = super::guide_files();
         assert_eq!(guides, ["CLAUDE.md"]);
-        let written = crate::core::kit::new_project(&guides, &[]);
+        let written = crate::core::kit::new_project(&guides, &[], None);
         let paths: Vec<&str> = written.iter().map(|file| file.path).collect();
         assert!(paths.contains(&"CLAUDE.md"), "{paths:?}");
         // With no tool in the registry, no guide of a tool is written.
-        let none = crate::core::kit::new_project(&[], &[]);
+        let none = crate::core::kit::new_project(&[], &[], None);
         assert!(none.iter().all(|file| file.path != "CLAUDE.md"));
     }
 

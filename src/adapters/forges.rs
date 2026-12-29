@@ -25,6 +25,19 @@ pub fn names() -> Vec<&'static str> {
     all_adapters().iter().map(|forge| forge.name()).collect()
 }
 
+/// The names of the hosts that a project can name, without the local adapter.
+pub fn host_names() -> Vec<&'static str> {
+    let mut names = names();
+    names.retain(|name| *name != LOCAL.name());
+    names
+}
+
+/// The host with this name; `None` for the name of the local adapter.
+pub fn find_host(name: &str) -> Result<Option<&'static dyn Forge>, String> {
+    let forge = find(name)?;
+    Ok((forge.name() != LOCAL.name()).then_some(forge))
+}
+
 /// The host of a project and how it answers now. Nothing is asked of the host for a project that
 /// is local only, or has no remote.
 pub fn connect(

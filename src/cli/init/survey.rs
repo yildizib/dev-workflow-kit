@@ -171,7 +171,11 @@ fn text(
     }
     writeln!(out, "\nThe kit, on the branch {INSTALL}")?;
     let tools = Tools::as_before().map_err(InitError::Refused)?;
-    for file in kit::new_project(&tools.guides(), &crate::adapters::agents::ignored_files()) {
+    for file in kit::new_project(
+        &tools.guides(),
+        &crate::adapters::agents::ignored_files(),
+        None,
+    ) {
         let there = repository.holds(tree, file.path)?;
         let what = match (
             there,

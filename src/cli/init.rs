@@ -22,6 +22,7 @@ use crate::adapters::program::Copy;
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::written_files::WrittenFiles;
 use crate::core::adapter::Adapter;
+use crate::core::forge::{Forge, HostFile};
 use crate::core::kit::{self, BRANCHES, CONFIG, INSTALL, PAGES, PLAN, WORK};
 
 #[derive(Debug)]
@@ -145,12 +146,14 @@ impl From<fmt::Error> for InitError {
     }
 }
 
-/// The agent tools that `init` sets up: their guide files and, when the developer chose them,
-/// their hooks.
+/// What the developer chose for `init`: the agent tools with their guide files and, when they
+/// were named, their hooks; and the host of the project with its files.
 pub struct Tools {
     adapters: Vec<&'static dyn Adapter>,
     /// Whether the hooks file of each tool is written too.
     with_hooks: bool,
+    /// `None` for a project that is local only.
+    host: Option<&'static dyn Forge>,
 }
 
 impl Tools {
@@ -159,6 +162,7 @@ impl Tools {
         Ok(Self {
             adapters: vec![agents::find("claude")?],
             with_hooks: false,
+            host: None,
         })
     }
 
@@ -175,7 +179,16 @@ impl Tools {
         Ok(Self {
             adapters,
             with_hooks: true,
+            host: None,
         })
+    }
+
+    pub fn with_host(self, host: Option<&'static dyn Forge>) -> Self {
+        Self { host, ..self }
+    }
+
+    fn host_files(&self) -> Vec<HostFile> {
+        self.host.map(Forge::host_files).unwrap_or_default()
     }
 
     fn guides(&self) -> Vec<&'static str> {
@@ -204,9 +217,16 @@ impl Tools {
         }
     }
 
-    /// Every file of the kit, with the hooks of devflow written beside what a hooks file holds.
+    /// Every file of the kit and of the host, with the hooks of devflow written beside what a
+    /// hooks file holds.
     fn files(&self, root: &Path) -> Result<Vec<kit::File>, InitError> {
-        let mut files = kit::new_project(&self.guides(), &crate::adapters::agents::ignored_files());
+        let host = self.host.map(Forge::name);
+        let ignored = agents::ignored_files();
+        let mut files = kit::new_project(&self.guides(), &ignored, host);
+        files.extend(self.host_files().iter().map(|file| kit::File {
+            path: file.path,
+            text: file.text.to_owned(),
+        }));
         if !self.with_hooks {
             return Ok(files);
         }

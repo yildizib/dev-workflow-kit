@@ -42,6 +42,7 @@ mod host_steps;
 mod init;
 mod init_agents;
 mod init_existing;
+mod init_host;
 mod install;
 mod migrate_all;
 mod migrate_kit;

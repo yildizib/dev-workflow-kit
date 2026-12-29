@@ -75,7 +75,7 @@ pub fn run(repository: &Repository, tools: &Tools) -> Result<String, InitError> 
         Ok(repository.commit(&changed, "Set up devflow")?)
     });
     match result {
-        Ok(()) => report(repository, remote.as_deref(), &missing),
+        Ok(()) => report(repository, remote.as_deref(), &missing, tools),
         Err(error) => {
             let mut left = take_back(written, &copy, had_copy);
             if !made.is_empty() && repository.go_back(&before, &made).is_err() {
@@ -221,6 +221,7 @@ fn report(
     repository: &Repository,
     remote: Option<&str>,
     missing: &[Missing],
+    tools: &Tools,
 ) -> Result<String, InitError> {
     let mut out = format!(
         "devflow {} is set up in {}\n\
@@ -232,6 +233,16 @@ fn report(
         match start {
             Some(start) => writeln!(out, "New branch: {branch}, from {start}")?,
             None => writeln!(out, "New branch: {branch}, empty, for published pages only")?,
+        }
+    }
+    for file in tools.host_files() {
+        if repository.file_in("HEAD", file.path)?.as_deref() != Some(file.text) {
+            writeln!(
+                out,
+                "Left as it is: {}. The project had this file already, and it is not the one \
+                 that devflow writes.",
+                file.path
+            )?;
         }
     }
     writeln!(
