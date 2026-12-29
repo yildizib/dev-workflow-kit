@@ -58,7 +58,7 @@ Out of scope: scripts that devflow brings for a language
 Documents: docs/commands.md, docs/devflow-product-plan.md (sections 8, 13 and the list of decisions), docs/coding-standards.md
 
 ## T06 messages
-status: verified | issue: github#425 | branch: feature/E27-T06-messages | pr: | depends: T04
+status: completed | issue: github#425 | branch: feature/E27-T06-messages | pr: #426 (34b25e7) | depends: T04
 Goal: The messages around `config.yml` and `setup:` name what is wrong and what ran.
 - [x] E27-T06-C1: The question of the hook for a write of `.devflow/config.yml` that cannot be read names the line and the reason (`config.yml:3: unknown key 'x'; ...`), and says whether the old or the new text is the one.
 - [x] E27-T06-C2: The question for a command that a readable configuration would have lifted names the line of the error when the configuration cannot be read.
