@@ -199,6 +199,15 @@ pub fn set_up(root: &Path, config: &Config, out: &mut dyn Write) -> Result<bool,
     Ok(show::result(out, command, &finished)?)
 }
 
+/// The first row of the checks of a proof, when there is a `setup:`.
+pub fn add_setup_row(outcome: &mut Outcome, config: &Config, result: &str) {
+    if config.setup.is_some() {
+        outcome
+            .checks
+            .insert(0, ("setup".to_owned(), result.to_owned()));
+    }
+}
+
 /// Runs `setup:` and then the checks that run in `stage`. After a setup that failed no check
 /// would say anything about the code, so none runs and the setup is the one problem.
 pub fn run_prepared(
@@ -213,12 +222,8 @@ pub fn run_prepared(
         true => run_checks(root, config, false, stage, changed, out)?,
         false => Outcome::default(),
     };
-    if config.setup.is_some() {
-        let result = if is_set_up { "passed" } else { "failed" };
-        outcome
-            .checks
-            .insert(0, ("setup".to_owned(), result.to_owned()));
-    }
+    let result = if is_set_up { "passed" } else { "failed" };
+    add_setup_row(&mut outcome, config, result);
     if !is_set_up {
         outcome.problems.push("setup failed".to_owned());
     }

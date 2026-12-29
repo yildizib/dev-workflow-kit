@@ -36,6 +36,7 @@ fn decide_for(command: &str, granted: &[&str], base: Option<&str>) -> Decision {
         hosts: &hosts,
         checks: &[],
         run: &[],
+        unreadable: None,
     };
     decide(&Shell { command }, &context)
 }

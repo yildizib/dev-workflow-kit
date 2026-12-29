@@ -6,7 +6,7 @@ use super::adapter::Protected;
 use super::agent::{Decision, Edit};
 use crate::formats::config;
 use crate::formats::tasks::{self, Task};
-use crate::formats::terms::{EpicId, Status};
+use crate::formats::terms::{EpicId, ReadError, Status};
 
 /// One change of one file, as the file is now and as it would be.
 struct Change<'a> {
@@ -177,6 +177,19 @@ fn standards(change: &Change<'_>) -> Decision {
     }
 }
 
+/// The question for a write when the old text, the new text or both cannot be read.
+fn unreadable(old: Option<ReadError>, new: Option<ReadError>) -> Decision {
+    let said = match (old, new) {
+        (Some(old), Some(new)) => {
+            format!("neither the old text ({old}) nor the new text ({new}) can be read")
+        }
+        (Some(old), None) => format!("the old text cannot be read ({old}); the new text can"),
+        (None, Some(new)) => format!("the new text cannot be read ({new}); the old text can"),
+        (None, None) => String::new(),
+    };
+    Decision::Ask(format!("{said}, so the change is asked."))
+}
+
 /// A command that is there may not be changed or taken away; one that is missing may be filled in.
 fn config_file(change: &Change<'_>) -> Decision {
     let ask = |what: &str| {
@@ -205,14 +218,12 @@ fn config_file(change: &Change<'_>) -> Decision {
     if old == change.new {
         return Decision::Allow;
     }
-    let (Ok(before), Ok(after)) = (
+    let (before, after) = match (
         config::read(change.path, old),
         config::read(change.path, change.new),
-    ) else {
-        return Decision::Ask(format!(
-            "{} could not be read before or after the change, so it is asked.",
-            change.path
-        ));
+    ) {
+        (Ok(before), Ok(after)) => (before, after),
+        (before, after) => return unreadable(before.err(), after.err()),
     };
     if before.raise_version != after.raise_version {
         return ask(raises);
@@ -511,6 +522,33 @@ Documents: none
                 "{old:?}\n{new}\n{decision:?}"
             );
         }
+    }
+
+    #[test]
+    fn e27_t06_c1_a_text_that_cannot_be_read_is_asked_with_its_line_and_which_text_it_is() {
+        let good = "checks:\n  lint: cargo clippy\n";
+        let bad = "checks:\n  lint: cargo clippy\nx: 1\n";
+        let ask = |old: &str, new: &str| match decide_edit(".devflow/config.yml", Some(old), new) {
+            Decision::Ask(why) => why,
+            other => panic!("{other:?}"),
+        };
+        let after = ask(good, bad);
+        assert!(
+            after.contains(".devflow/config.yml:3: unknown key"),
+            "{after}"
+        );
+        assert!(after.contains("the new text cannot be read"), "{after}");
+        assert!(!after.contains("the old text cannot"), "{after}");
+        let before = ask(bad, good);
+        assert!(
+            before.contains(".devflow/config.yml:3: unknown key"),
+            "{before}"
+        );
+        assert!(before.contains("the old text cannot be read"), "{before}");
+        assert!(!before.contains("the new text cannot"), "{before}");
+        let both = ask(bad, "checks:\ny: 2\n");
+        assert!(both.starts_with("neither the old text"), "{both}");
+        assert!(both.contains(".devflow/config.yml:2:"), "{both}");
     }
 
     #[test]

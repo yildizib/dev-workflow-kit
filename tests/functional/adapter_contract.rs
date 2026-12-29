@@ -134,6 +134,7 @@ fn decide(
         hosts: &[],
         checks: &[],
         run: &[],
+        unreadable: None,
     };
     let Some(request) = event.request else {
         return Ok(None);
