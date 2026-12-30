@@ -81,7 +81,7 @@ Out of scope: stopping the developer in their own terminal
 Documents: docs/commands.md, docs/devflow-product-plan.md (5.1)
 
 ## T08 empty-checks
-status: verified | issue: github#445 | branch: feature/E28-T08-empty-checks | pr: | depends: none
+status: completed | issue: github#445 | branch: feature/E28-T08-empty-checks | pr: #446 (f9d6e42) | depends: none
 Goal: A check that does nothing is not green, and no agent fills in a check without a question.
 - [x] E28-T08-C1: `true`, `:`, `exit`, `exit 0` and a lone `echo` or `printf` count as no command wherever a check runs; they write no green row, and the message names `not_applicable` with its reason.
 - [x] E28-T08-C2: A real command that only starts with these words (`true && cargo test`, `echo x | sh x.sh`) is a command.
