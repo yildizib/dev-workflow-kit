@@ -183,7 +183,7 @@ Out of scope: adapters for languages; rules for the tools of a language in the p
 Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G05, G06, G07, G09, G10. New settings: `when:`, which says in which stage a check runs first, and the list `run:`. The commands of the project write one line for each test, `passed`, `failed` or `skipped`, and the command for the coverage decides itself; the program knows no language, no test tool and no report format, Rust included.
 
 ### E28 gates
-status: in_progress | depends: E27
+status: completed | depends: E27
 Goal: The gates that the product document describes hold: criteria of an epic, approvals, `kit/` and `docs/` branches, and checks that check something.
 Out of scope: an agent that forges the mark of an approval on purpose
 Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G04, G16, G27, G29, G32, G33. It needs the reports of E27. Epics that are approved already stay valid.
