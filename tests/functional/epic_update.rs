@@ -320,3 +320,37 @@ fn e28_t03_c4_an_epic_approved_without_ids_has_no_lock() {
     assert_eq!(code, Some(0), "{text}");
     assert!(text.starts_with("Nothing differs"), "{text}");
 }
+
+#[test]
+fn e28_c4_e28_t09_c1_a_changed_added_or_removed_criterion_is_refused_until_the_approval_records_it()
+{
+    let dir = locked("e28-c4").unwrap();
+    assert_checked(&dir).unwrap();
+    let epic = format!(
+        "{}- E02-C3: A refund is not made.\n",
+        with_ids()
+            .replace("A card is accepted.", "A card is taken.")
+            .replace(" [manual]", "")
+    );
+    change(&dir, ABOUT, &epic).unwrap();
+    check_says(
+        &dir,
+        &[
+            "E02-C1 said 'A card is accepted.'",
+            "E02-C2 was [manual] and is without a mark",
+            "E02-C3 is new",
+        ],
+    )
+    .unwrap();
+    let args = ["epic", "update", "--approved", "the developer agreed"];
+    let (code, text) = run(&dir, &args).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert_checked(&dir).unwrap();
+    dir.commit_all().unwrap();
+    assert_checked(&dir).unwrap();
+    let gone = read(&dir, ABOUT)
+        .unwrap()
+        .replace("- E02-C3: A refund is not made.\n", "");
+    change(&dir, ABOUT, &gone).unwrap();
+    check_says(&dir, &["E02-C3 was removed"]).unwrap();
+}

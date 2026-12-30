@@ -241,3 +241,28 @@ fn e26_t01_c2_a_name_that_gives_no_branch_is_refused() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn e28_c1_e28_t09_c1_epic_check_names_every_wrong_criterion_and_an_old_epic_still_passes() {
+    let broken = DRAFT
+        .replace("- E02-C1: A card is accepted.", "- A card is accepted.")
+        .replace(
+            "- E02-C2 [manual]: The developer likes it.",
+            "- E01-C1: One.\n- E02-C4: Four.\n- E02-C4: Five.",
+        );
+    let (code, text) = check_epic("e28-c1-draft", &broken).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    for expected in [
+        "epic.md:11: the criterion 'A card is accepted.' has no ID",
+        "epic.md:12: the criterion E01-C1 does not belong to E02",
+        "epic.md:14: the criterion E02-C4 stands twice (line 13)",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+    let old = EPIC.replace(
+        "# E02 payment\n",
+        "# E02 payment\n\nStatus: accepted (2026-12-21)\n",
+    );
+    let (code, text) = check_epic("e28-c1-old", &old).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+}
