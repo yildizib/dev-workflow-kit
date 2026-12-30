@@ -44,15 +44,15 @@ Out of scope: what a program of `run:` or of a check does itself
 Documents: docs/commands.md
 
 ## T05 approval-mark
-status: in_progress | issue: github#437 | branch: feature/E28-T05-approval-mark | pr: | depends: T04
+status: verified | issue: github#437 | branch: feature/E28-T05-approval-mark | pr: | depends: T04
 Goal: The command of an approval works for an agent only after the hook asked the developer, and no approval is written by hand.
-- [ ] E28-T05-C1: The commands with `--approved` of `product check`, `plan check`, `plan change`, `epic start`, `epic update` and `epic cancel` are refused for a marked agent or without a terminal when no valid mark is there; in the terminal of the developer they run as before.
-- [ ] E28-T05-C2: When the hook of a tool that can ask asks for such a command, it leaves a mark for this command and this content, and the command runs with it.
-- [ ] E28-T05-C3: A mark counts only for the same words and reason, the same content and a short time; anything else is refused, and the hook asks again.
-- [ ] E28-T05-C4: A success uses the mark up; a command that stops half way keeps it, and its second run is not asked again while the content is the same.
-- [ ] E28-T05-C5: After a no, the same command is asked again.
-- [ ] E28-T05-C6: A tool that cannot ask is refused with the advice to run the command in a terminal, and an approval command that stands as a check or in `run:` is still asked.
-- [ ] E28-T05-C7: An edit or a redirection of an agent that turns the status of `product.md`, `plan.md` or `epic.md` from draft into accepted is blocked; every other edit of these files is as before.
+- [x] E28-T05-C1: The commands with `--approved` of `product check`, `plan check`, `plan change`, `epic start`, `epic update` and `epic cancel` are refused for a marked agent or without a terminal when no valid mark is there; in the terminal of the developer they run as before.
+- [x] E28-T05-C2: When the hook of a tool that can ask asks for such a command, it leaves a mark for this command and this content, and the command runs with it.
+- [x] E28-T05-C3: A mark counts only for the same words and reason, the same content and a short time; anything else is refused, and the hook asks again.
+- [x] E28-T05-C4: A success uses the mark up; a command that stops half way keeps it, and its second run is not asked again while the content is the same.
+- [x] E28-T05-C5: After a no, the same command is asked again.
+- [x] E28-T05-C6: A tool that cannot ask is refused with the advice to run the command in a terminal, and an approval command that stands as a check or in `run:` is still asked.
+- [x] E28-T05-C7: An edit or a redirection of an agent that turns the status of `product.md`, `plan.md` or `epic.md` from draft into accepted is blocked; every other edit of these files is as before.
 Out of scope: an agent that writes the mark on purpose
 Documents: docs/commands.md, docs/agent-adapters.md, docs/devflow-product-plan.md (section 9)
 
