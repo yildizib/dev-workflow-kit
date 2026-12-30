@@ -68,7 +68,7 @@ Out of scope: a change of the table of rights; finding changes of the kit by pat
 Documents: docs/forge-adapters.md (no change: it already names `pull_request_ends`, written with E28-T05), docs/devflow-product-plan.md (section 9) (no change: it already describes the merge of a `kit/` branch, written with E28-T05)
 
 ## T07 docs-branch-code
-status: verified | issue: github#443 | branch: feature/E28-T07-docs-branch-code | pr: | depends: none
+status: completed | issue: github#443 | branch: feature/E28-T07-docs-branch-code | pr: #444 (fc20926) | depends: none
 Goal: A `docs/` branch brings no code into `develop`, and an agent does not move a permanent branch with git.
 - [x] E28-T07-C1: A commit on a `docs/` branch with a file that is not under `docs/`, not Markdown and not `.gitignore` is refused; the files are named with the advice to move the code to an epic; a commit of documents only and a merge commit pass as before.
 - [x] E28-T07-C2: A `docs/` branch may change `.devflow/config.yml` in a project without code, or when the configuration of `develop` cannot be read; otherwise it is refused.
