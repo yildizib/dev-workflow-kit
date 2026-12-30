@@ -84,6 +84,11 @@ fn written_by_a_command(
 /// What is written into a file by a redirection of the shell (`>` and `>>`). The content cannot
 /// be seen, so a file that a command writes is refused, and a file whose content decides is asked.
 pub fn redirect(path: &str, protected: &[Protected]) -> Decision {
+    written_into(path, "a redirection into", protected)
+}
+
+/// The same for a file that a command creates itself, such as `touch`: `how` starts the message.
+pub fn written_into(path: &str, how: &str, protected: &[Protected]) -> Decision {
     if path.starts_with("/dev/") {
         return Decision::Allow;
     }
@@ -109,7 +114,7 @@ pub fn redirect(path: &str, protected: &[Protected]) -> Decision {
     for at in &starts {
         if let Some(what) = written_by_a_command(&parts[*at..], from_anywhere, protected) {
             return Decision::Block(format!(
-                "a redirection into {path} is refused: it is {what}; it is not edited by hand. A command of \
+                "{how} {path} is refused: it is {what}; it is not edited by hand. A command of \
                  devflow writes it, or the developer does."
             ));
         }
@@ -123,7 +128,7 @@ pub fn redirect(path: &str, protected: &[Protected]) -> Decision {
         };
         if decides {
             return Decision::Ask(format!(
-                "a redirection into {path} changes a file whose content decides, and a redirection \
+                "{how} {path} changes a file whose content decides, and the shell \
                  hides the content; use the editor of the agent, so that the change can be seen."
             ));
         }

@@ -57,7 +57,7 @@ struct Step {
 
 /// Decides for a whole command line: the most careful answer of its parts counts.
 pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
-    let (segments, targets) = match split(shell.command) {
+    let (segments, mut targets) = match split(shell.command) {
         Ok(parsed) => parsed,
         Err(why) => {
             return Decision::Ask(format!(
@@ -95,10 +95,91 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
             branch = next;
         }
     }
+    for segment in &segments {
+        targets.extend(creates(segment));
+    }
     for target in &targets {
-        answer = worse(answer, edits::redirect(target, context.protected));
+        answer = worse(answer, written(target, context.protected));
     }
     answer
+}
+
+/// What a command writes, and in which folder it is read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Dir {
+    /// The folder where the command line starts.
+    Here,
+    /// The folder that the `cd` in front leads to, from where the command line starts.
+    At(String),
+    /// A `cd` whose folder cannot be told.
+    Unknown,
+}
+
+/// A file that a command line writes: by a redirection, or by `touch` and `mkdir`.
+#[derive(Debug)]
+struct Target {
+    path: String,
+    dir: Dir,
+    /// Starts the message, such as `a redirection into`.
+    how: &'static str,
+}
+
+/// The decision for one file that is written.
+fn written(target: &Target, protected: &[Protected]) -> Decision {
+    let path = match (&target.dir, target.path.starts_with('/')) {
+        (_, true) | (Dir::Here, _) => target.path.clone(),
+        (Dir::At(folder), false) => format!("{folder}/{}", target.path),
+        (Dir::Unknown, false) => {
+            return Decision::Ask(format!(
+                "{} {} cannot be placed: a `cd` in front leads to a folder that is not known.",
+                target.how, target.path
+            ));
+        }
+    };
+    edits::written_into(&path, target.how, protected)
+}
+
+/// The files that `touch` and `mkdir` make: each word that is no option.
+fn creates(segment: &Segment) -> Vec<Target> {
+    let Some(first) = segment.words.first() else {
+        return Vec::new();
+    };
+    let how = match program(first) {
+        "touch" => "touch of",
+        "mkdir" => "mkdir of",
+        _ => return Vec::new(),
+    };
+    segment.words[1..]
+        .iter()
+        .filter(|word| !word.starts_with('-'))
+        .map(|word| Target {
+            path: word.clone(),
+            dir: segment.dir.clone(),
+            how,
+        })
+        .collect()
+}
+
+/// The folder after a simple command: `sequential` when the next command only runs after it, in
+/// the same shell.
+fn dir_after(dir: &Dir, words: &[String], sequential: bool) -> Dir {
+    let Some(first) = words.first() else {
+        return dir.clone();
+    };
+    match program(first) {
+        "cd" => match (&words[1..], sequential) {
+            ([to], true) if !to.starts_with('-') && !to.contains('~') && !to.is_empty() => {
+                match (dir, to.starts_with('/')) {
+                    (_, true) | (Dir::Here, _) => Dir::At(to.clone()),
+                    (Dir::At(folder), false) => Dir::At(format!("{folder}/{to}")),
+                    (Dir::Unknown, false) => Dir::Unknown,
+                }
+            }
+            _ => Dir::Unknown,
+        },
+        "pushd" | "popd" => Dir::Unknown,
+        _ => dir.clone(),
+    }
 }
 
 /// The branch that a `git switch` or `git checkout` leads to: `Some(None)` for one that is not
@@ -178,10 +259,13 @@ type Apart = &'static str;
 
 /// The simple commands of a command line, each as its words. Quotes are taken off, redirections
 /// and assignments in front are dropped.
-fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
+fn split(command: &str) -> Result<(Vec<Segment>, Vec<Target>), Apart> {
     // Each simple command with whether a single `&` sends it to the background.
     let mut segments: Vec<(Vec<String>, bool)> = Vec::new();
-    let mut targets: Vec<String> = Vec::new();
+    // Whether the command after each one runs in the same shell, once it is over.
+    let mut sequential: Vec<bool> = Vec::new();
+    // The files that are written, with the command that they belong to.
+    let mut targets: Vec<(String, usize)> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut has_word = false;
@@ -236,6 +320,7 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
             '\n' | ';' => {
                 end_word(&mut words, &mut word, &mut has_word);
                 segments.push((std::mem::take(&mut words), false));
+                sequential.push(true);
             }
             '&' | '|' => {
                 // `2>&1` and `&>` are redirections, not the end of a command.
@@ -246,6 +331,7 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
                 }
                 end_word(&mut words, &mut word, &mut has_word);
                 let background = c == '&' && chars.peek() != Some(&'&');
+                sequential.push(c == '&' && !background);
                 if chars.peek() == Some(&c) {
                     chars.next();
                 }
@@ -258,24 +344,31 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
                 if chars.peek() == Some(&'(') {
                     return Err("it substitutes a process");
                 }
-                // The word that is being read may be a number, such as the 2 of `2>`.
-                if !(has_word && word.chars().all(|d| d.is_ascii_digit())) {
+                // `&>` writes both outputs: the `&` was put on the word by the branch above.
+                if c == '>' && word.ends_with('&') {
+                    word.pop();
+                    has_word = !word.is_empty();
+                    end_word(&mut words, &mut word, &mut has_word);
+                } else if !(has_word && word.chars().all(|d| d.is_ascii_digit())) {
+                    // The word that is being read may be a number, such as the 2 of `2>`.
                     end_word(&mut words, &mut word, &mut has_word);
                 }
                 word.clear();
                 has_word = false;
-                if chars.peek() == Some(&'>') {
-                    chars.next();
-                }
-                if chars.peek() == Some(&'&') {
-                    chars.next();
-                    while chars
-                        .peek()
-                        .is_some_and(|d| d.is_ascii_digit() || *d == '-')
-                    {
+                let mut writes = c == '>';
+                match (c, chars.peek()) {
+                    ('>', Some('>' | '|')) => {
                         chars.next();
                     }
-                    continue;
+                    ('<', Some('>')) => {
+                        chars.next();
+                        writes = true;
+                    }
+                    _ => {}
+                }
+                let copies = chars.peek() == Some(&'&');
+                if copies {
+                    chars.next();
                 }
                 // The target of a redirection is not a word of the command.
                 while chars.peek().is_some_and(|d| *d == ' ' || *d == '\t') {
@@ -285,7 +378,7 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
                 let mut target = String::new();
                 while let Some(&d) = chars.peek() {
                     match (quote, d) {
-                        (None, ' ' | '\t' | '\n' | ';' | '&' | '|') => break,
+                        (None, ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>') => break,
                         (None, '\'' | '"') => quote = Some(d),
                         (Some(q), d) if d == q => quote = None,
                         (_, '$' | '`') => return Err("a redirection expands something"),
@@ -293,9 +386,10 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
                     }
                     chars.next();
                 }
-                // Only what is written to counts; what is read changes nothing.
-                if c == '>' && !target.is_empty() {
-                    targets.push(target);
+                // Only what is written to counts; what is read changes nothing. A copy of a
+                // descriptor (`2>&1`, `>&-`) has no file.
+                if writes && !target.is_empty() && !(copies && is_descriptor(&target)) {
+                    targets.push((target, segments.len()));
                 }
             }
             other => {
@@ -306,16 +400,40 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<String>), Apart> {
     }
     end_word(&mut words, &mut word, &mut has_word);
     segments.push((words, false));
-    segments.retain(|(words, _)| !words.is_empty());
+    sequential.push(true);
+    let mut dirs = Vec::with_capacity(segments.len());
+    let mut dir = Dir::Here;
+    for (index, (words, _)) in segments.iter().enumerate() {
+        dirs.push(dir.clone());
+        dir = dir_after(&dir, words, sequential[index]);
+    }
+    let targets = targets
+        .into_iter()
+        .map(|(path, index)| Target {
+            path,
+            dir: dirs[index].clone(),
+            how: "a redirection into",
+        })
+        .collect();
     let parsed: Result<Vec<Segment>, Apart> = segments
         .into_iter()
-        .map(|(words, background)| strip_wrappers(words, background))
+        .zip(dirs)
+        .filter(|((words, _), _)| !words.is_empty())
+        .map(|((words, background), dir)| {
+            strip_wrappers(words, background).map(|segment| Segment { dir, ..segment })
+        })
         .collect();
     Ok((parsed?, targets))
 }
 
+/// A number, with a `-` after it or the `-` alone: what `>&` copies or closes.
+fn is_descriptor(word: &str) -> bool {
+    let number = word.strip_suffix('-').unwrap_or(word);
+    word == "-" || (!number.is_empty() && number.chars().all(|d| d.is_ascii_digit()))
+}
+
 /// One simple command: what it sets in the environment, and its words.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Segment {
     /// The names of the variables that stand in front of the program.
     env: Vec<String>,
@@ -324,6 +442,8 @@ struct Segment {
     wrapped: bool,
     /// A single `&` ends the command: it runs in the background.
     background: bool,
+    /// The folder it runs in.
+    dir: Dir,
 }
 
 /// Takes away the assignments in front and the programs that only start another one.
@@ -337,6 +457,7 @@ fn strip_wrappers(mut words: Vec<String>, background: bool) -> Result<Segment, A
                 words,
                 wrapped,
                 background,
+                dir: Dir::Here,
             })
         };
         let Some(first) = words.first() else {
@@ -791,24 +912,186 @@ const HARMLESS: [&str; 32] = [
 fn other(program: &str, rest: &[&str]) -> Step {
     let name = program.to_owned();
     match program {
-        "sed" | "awk" | "find" | "rm" | "cp" | "mv" | "tee" | "bd" => {
-            let writes = rest.iter().any(|arg| {
-                *arg == "-i"
-                    || arg.starts_with("-i") && program == "sed"
-                    || *arg == "--in-place"
-                    || ["-delete", "-exec", "-execdir", "-ok", "-fprint"].contains(arg)
-            });
-            if program == "sed" || program == "find" || program == "awk" {
-                return match writes || rest.iter().any(|arg| arg.contains("system(")) {
-                    true => unknown(&name, "it can write or run something"),
-                    false => step(&name),
-                };
-            }
-            unknown(&name, "it changes files or a tracker")
-        }
-        _ if HARMLESS.contains(&program) => step(&name),
+        "sed" | "awk" | "find" => match can_write_or_run(program, rest) {
+            true => unknown(&name, "it can write or run something"),
+            false => step(&name),
+        },
+        "rm" | "cp" | "mv" | "tee" | "bd" => unknown(&name, "it changes files or a tracker"),
+        _ if HARMLESS.contains(&program) => match writing_option(program, rest) {
+            Some(why) => unknown(&name, why),
+            None => step(&name),
+        },
         _ => unknown(&name, NO_KIND_OF_STEP),
     }
+}
+
+/// A short option (`-o`, also in a cluster such as `-no`) that has this letter.
+fn has_short(arg: &str, letter: char) -> bool {
+    arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains(letter)
+}
+
+/// An option or an argument of a harmless program that writes a file or starts a program.
+fn writing_option(program: &str, rest: &[&str]) -> Option<&'static str> {
+    let long = |name: &str| {
+        rest.iter()
+            .any(|arg| *arg == name || arg.starts_with(&format!("{name}=")))
+    };
+    match program {
+        "sort" if rest.iter().any(|arg| has_short(arg, 'o')) || long("--output") => {
+            Some("its option writes the result into a file")
+        }
+        "sort" if long("--compress-program") => Some("its option starts a program"),
+        "tree" if rest.iter().any(|arg| has_short(arg, 'o')) => {
+            Some("its option writes the result into a file")
+        }
+        "rg" if long("--pre") || long("--hostname-bin") => Some("its option starts a program"),
+        "file" if rest.iter().any(|arg| has_short(arg, 'C')) => Some("its option writes a file"),
+        "uniq" => {
+            // The second file of `uniq IN OUT` is written to; the value of `-f`, `-s` and `-w`
+            // is no file.
+            let mut files = 0;
+            let mut skip = false;
+            for arg in rest {
+                match (skip, *arg) {
+                    (true, _) => skip = false,
+                    (_, "-f" | "-s" | "-w") => skip = true,
+                    (_, arg) if arg.starts_with('-') && arg != "-" => {}
+                    _ => files += 1,
+                }
+            }
+            (files >= 2).then_some("its second file is written to")
+        }
+        _ => None,
+    }
+}
+
+/// Whether `sed`, `awk` or `find` can write a file or start a program with these arguments.
+fn can_write_or_run(program: &str, rest: &[&str]) -> bool {
+    match program {
+        "find" => rest.iter().any(|arg| {
+            [
+                "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf",
+                "-fls",
+            ]
+            .contains(arg)
+        }),
+        "awk" => rest.iter().any(|arg| {
+            *arg == "-i"
+                || *arg == "-f"
+                || arg.starts_with("--file")
+                || arg.contains("system(")
+                || arg.contains("getline") && arg.contains('|')
+                || arg
+                    .find("print")
+                    .is_some_and(|at| arg[at..].contains(['>', '|']))
+        }),
+        _ => sed_can_write_or_run(rest),
+    }
+}
+
+/// `sed` writes with `-i`, with the commands `w`, `W` and `e`, and with the flags `w` and `e` of
+/// `s`. A script that is read from a file cannot be seen.
+fn sed_can_write_or_run(rest: &[&str]) -> bool {
+    let mut scripts: Vec<&str> = Vec::new();
+    let mut named = false;
+    let mut words = rest.iter().copied();
+    while let Some(arg) = words.next() {
+        match arg {
+            "--in-place" | "-f" => return true,
+            _ if arg.starts_with("--in-place") || arg.starts_with("--file") => return true,
+            _ if arg.starts_with("--expression=") => {
+                named = true;
+                scripts.push(&arg["--expression=".len()..]);
+            }
+            "--expression" => {
+                named = true;
+                scripts.extend(words.next());
+            }
+            _ if arg.starts_with("--") || arg == "-" => {}
+            _ if arg.starts_with('-') => {
+                let flags = &arg[1..];
+                if flags.starts_with('i') || flags.contains('i') || flags.ends_with('f') {
+                    return true;
+                }
+                if let Some(at) = flags.find('e') {
+                    named = true;
+                    match flags[at + 1..].is_empty() {
+                        true => scripts.extend(words.next()),
+                        false => scripts.push(&flags[at + 1..]),
+                    }
+                }
+            }
+            _ if !named && scripts.is_empty() => scripts.push(arg),
+            _ => {}
+        }
+    }
+    scripts.iter().any(|script| script_can_write_or_run(script))
+}
+
+/// Walks the commands of a script of `sed` for `w`, `W` and `e`. What it cannot read, it asks.
+fn script_can_write_or_run(script: &str) -> bool {
+    let chars: Vec<char> = script.chars().collect();
+    let mut at = 0;
+    // Skips to the closing `delimiter`, past what a backslash escapes.
+    let skip_to = |at: &mut usize, delimiter: char| -> bool {
+        while *at < chars.len() {
+            let c = chars[*at];
+            *at += 1;
+            match c {
+                '\\' => *at += 1,
+                _ if c == delimiter => return true,
+                _ => {}
+            }
+        }
+        false
+    };
+    while at < chars.len() {
+        let c = chars[at];
+        at += 1;
+        match c {
+            ' ' | '\t' | '\n' | ';' | '{' | '}' | '!' | ',' | '$' | '~' | '+' => {}
+            _ if c.is_ascii_digit() => {}
+            '/' => {
+                if !skip_to(&mut at, '/') {
+                    return true;
+                }
+            }
+            '\\' => match chars.get(at) {
+                Some(&delimiter) => {
+                    at += 1;
+                    if !skip_to(&mut at, delimiter) {
+                        return true;
+                    }
+                }
+                None => return true,
+            },
+            'w' | 'W' | 'e' => return true,
+            's' | 'y' => {
+                let Some(&delimiter) = chars.get(at) else {
+                    return true;
+                };
+                at += 1;
+                if !skip_to(&mut at, delimiter) || !skip_to(&mut at, delimiter) {
+                    return true;
+                }
+                // The flags of `s` end at the next `;`, `}` or end of a line.
+                while at < chars.len() && !matches!(chars[at], ';' | '}' | '\n') {
+                    if matches!(chars[at], 'w' | 'e') && c == 's' {
+                        return true;
+                    }
+                    at += 1;
+                }
+            }
+            // The text of these runs to the end of the line.
+            'a' | 'i' | 'c' | 'r' | 'R' | ':' | 'b' | 't' | 'T' => {
+                while at < chars.len() && chars[at] != '\n' {
+                    at += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -1315,6 +1598,155 @@ mod tests {
             decide_with("git push origin HEAD", &all(), feature, Proof::Complete),
             Decision::Allow
         );
+    }
+
+    fn refused(command: &str) -> bool {
+        let decision = decide_with(command, &all(), Some("feature/E28-T04-x"), Proof::Complete);
+        is_deny(&decision)
+    }
+
+    fn passes_plain(command: &str) -> bool {
+        let decision = decide_with(command, &all(), Some("feature/E28-T04-x"), Proof::Complete);
+        decision == Decision::Allow
+    }
+
+    #[test]
+    fn e28_t04_c1_every_redirection_that_writes_has_its_file_as_a_target() {
+        for command in [
+            "echo x >| .devflow/version",
+            "echo x >& .devflow/version",
+            "echo x >&.devflow/version",
+            "echo x &> .devflow/version",
+            "echo x &>> .devflow/version",
+            "echo x<> .devflow/version",
+            "echo x 1<> .devflow/version",
+            "echo x 2>| .devflow/version",
+            "echo x 1> .devflow/version",
+            "echo x >a >.devflow/version",
+        ] {
+            assert!(refused(command), "{command}");
+        }
+        for command in [
+            "echo x 2>&1",
+            "echo x >&2",
+            "echo x >&-",
+            "echo x 2>&1 > out.txt",
+            "echo x >&1-",
+            "cat < .devflow/version",
+            "cat <&0",
+            "echo x >| out.txt",
+            "echo x &> out.txt",
+        ] {
+            assert!(passes_plain(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn e28_t04_c2_the_target_is_read_from_the_folder_after_a_cd() {
+        for command in [
+            "cd .devflow && echo x > version",
+            "cd .git/hooks && echo x > pre-commit",
+            "cd docs/plan/E01-a/proofs; echo x > T01.md",
+            "cd .git && cd devflow && echo x > rights",
+            "cd .git && echo x > ./devflow/rights",
+            "cd src && cd .. && cd .devflow && echo x > version",
+        ] {
+            assert!(refused(command), "{command}");
+        }
+        for command in [
+            "cd somewhere && echo x > version",
+            "cd src && echo x > out.txt",
+            "cd /tmp && echo x > version",
+        ] {
+            assert!(passes_plain(command), "{command}");
+        }
+        // A folder that is not known: a relative file is asked, an absolute one is not.
+        for command in [
+            "cd - && echo x > out.txt",
+            "cd && echo x > out.txt",
+            "cd ~ && echo x > out.txt",
+            "cd a b && echo x > out.txt",
+            "cd a | echo x > out.txt",
+            "cd a || echo x > out.txt",
+            "pushd a && echo x > out.txt",
+        ] {
+            let decision = decide_with(command, &all(), Some("feature/E28-T04-x"), Proof::Complete);
+            assert!(is_ask(&decision), "{command}: {decision:?}");
+        }
+        assert!(passes_plain("cd - && echo x > /tmp/out.txt"));
+    }
+
+    #[test]
+    fn e28_t04_c3_a_harmless_program_that_writes_or_runs_something_is_asked() {
+        for command in [
+            "sort -o out.txt in.txt",
+            "sort -no out.txt in.txt",
+            "sort --output=out.txt in.txt",
+            "sort --output out.txt in.txt",
+            "sort --compress-program=sh in.txt",
+            "uniq in.txt out.txt",
+            "uniq -f 1 in.txt out.txt",
+            "tree -o out.txt",
+            "rg --pre ./x pattern",
+            "rg --pre=./x pattern",
+            "rg --hostname-bin ./x pattern",
+            "file -C -m magic",
+        ] {
+            let decision = decide_with(command, &all(), Some("feature/E28-T04-x"), Proof::Complete);
+            assert!(is_ask(&decision), "{command}: {decision:?}");
+        }
+        for command in [
+            "sort in.txt",
+            "sort -u -k2 in.txt",
+            "uniq in.txt",
+            "uniq -f 1 in.txt",
+            "uniq",
+            "tree -L 2",
+            "rg pattern src",
+            "file in.txt",
+        ] {
+            assert!(passes_plain(command), "{command}");
+        }
+        for command in [
+            "touch .devflow/version",
+            "touch a .git/hooks/pre-commit",
+            "mkdir -p .git/devflow/x",
+            "cd .devflow && touch version",
+            "mkdir docs/plan/E01-a/proofs/T01.md",
+        ] {
+            assert!(refused(command), "{command}");
+        }
+        assert!(passes_plain("touch out.txt"));
+        assert!(passes_plain("mkdir -p build/out"));
+    }
+
+    #[test]
+    fn e28_t04_c4_sed_awk_and_find_are_asked_when_they_can_write_or_run() {
+        for command in [
+            "sed -i s/a/b/ f",
+            "sed -ibak s/a/b/ f",
+            "sed --in-place s/a/b/ f",
+            "sed -n 'w out.txt' f",
+            "sed 's/a/b/w out.txt' f",
+            "sed -e 's/a/b/e' f",
+            "awk 'BEGIN{system(\"x\")}' f",
+            "awk '{print > \"out.txt\"}' f",
+            "awk '{print | \"sh\"}' f",
+            "awk -f prog.awk f",
+            "find . -delete",
+            "find . -exec x {} +",
+            "find . -fprint out.txt",
+            "find . -fprintf out.txt x",
+            "find . -fls out.txt",
+        ] {
+            let decision = decide_with(command, &all(), Some("feature/E28-T04-x"), Proof::Complete);
+            assert!(is_ask(&decision), "{command}: {decision:?}");
+        }
+        assert!(passes_plain("awk '{print $1}' f"));
+        assert!(passes_plain("sed -n 5p f"));
+        assert!(passes_plain("sed s/a/b/ f"));
+        assert!(passes_plain("find . -name '*.rs'"));
+        assert!(passes_plain("find src -type f -print"));
     }
 
     #[test]

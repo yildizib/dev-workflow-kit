@@ -34,12 +34,12 @@ Out of scope: the words around the criteria (goal, decisions)
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.5, 6.7)
 
 ## T04 protected-writes
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#435 | branch: feature/E28-T04-protected-writes | pr: | depends: none
 Goal: No command that passes without a question writes a file that only devflow or the developer writes.
-- [ ] E28-T04-C1: Every redirection that writes (`>`, `>>`, `>|`, `>&`, `&>`, `<>`, with a number in front too) has its file as a target, and a copy of a descriptor (`2>&1`, `>&-`) has none.
-- [ ] E28-T04-C2: The target is read from the folder that a `cd` in front leads to; when that folder is not known, the redirection is asked.
-- [ ] E28-T04-C3: A harmless program with an option or an argument that writes a file or starts a program (`sort -o`, `uniq IN OUT`, `tree -o`, `rg --pre`) is asked, and `touch` or `mkdir` of a protected path is refused.
-- [ ] E28-T04-C4: `sed`, `awk` and `find` are asked when their program can write or run something, and a use that only reads passes as before.
+- [x] E28-T04-C1: Every redirection that writes (`>`, `>>`, `>|`, `>&`, `&>`, `<>`, with a number in front too) has its file as a target, and a copy of a descriptor (`2>&1`, `>&-`) has none.
+- [x] E28-T04-C2: The target is read from the folder that a `cd` in front leads to; when that folder is not known, the redirection is asked.
+- [x] E28-T04-C3: A harmless program with an option or an argument that writes a file or starts a program (`sort -o`, `uniq IN OUT`, `tree -o`, `rg --pre`) is asked, and `touch` or `mkdir` of a protected path is refused.
+- [x] E28-T04-C4: `sed`, `awk` and `find` are asked when their program can write or run something, and a use that only reads passes as before.
 Out of scope: what a program of `run:` or of a check does itself
 Documents: docs/commands.md
 
