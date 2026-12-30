@@ -369,3 +369,64 @@ fn e27_t02_c5_a_functional_check_moved_to_task_proves_the_criteria_of_the_task()
     assert!(proof.contains("| e02_t01_c1_refuses | green |"), "{proof}");
     Ok(())
 }
+
+#[test]
+fn e28_t08_c1_a_check_that_does_nothing_writes_no_green_row_and_names_not_applicable()
+-> io::Result<()> {
+    for nothing in ["true", "exit 0", "echo ok", "printf ok"] {
+        let dir = started("verify-nothing", &tests(&GREEN))?;
+        let config = read(&dir, ".devflow/config.yml")?;
+        let changed = config.replace("lint: sh check.sh lint", &format!("lint: {nothing}"));
+        change(&dir, ".devflow/config.yml", &changed)?;
+        let (code, text) = run(&dir, &["task", "verify"])?;
+        assert_eq!(code, Some(1), "{nothing}: {text}");
+        assert!(text.contains("not_applicable"), "{nothing}: {text}");
+        assert!(text.contains("does nothing"), "{nothing}: {text}");
+        let proof = read(&dir, PROOF)?;
+        assert!(
+            proof.contains("| lint | without a command |"),
+            "{nothing}: {proof}"
+        );
+        assert!(!proof.contains("| lint | passed |"), "{nothing}: {proof}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c2_a_real_command_that_starts_with_these_words_is_a_command() -> io::Result<()> {
+    let dir = started("verify-real", &tests(&GREEN))?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let changed = config.replace("lint: sh check.sh lint", "lint: true && sh check.sh lint");
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &changed.replace(
+            "format: sh check.sh format",
+            "format: echo x | sh check.sh format",
+        ),
+    )?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = read(&dir, ".git/checks.log")?;
+    assert!(log.starts_with("format\nlint\n"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c4_an_empty_a_missing_and_a_not_applicable_check_behave_as_before() -> io::Result<()> {
+    let dir = started("verify-as-before", &tests(&GREEN))?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let changed = config
+        .replace("  lint: sh check.sh lint\n", "  lint:\n")
+        .replace("  build: sh check.sh build\n", "")
+        .replace("  compile: sh check.sh compile\n", "")
+        .replace("not_applicable:\n", "not_applicable:\n  compile: none\n");
+    change(&dir, ".devflow/config.yml", &changed)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("lint without a command"), "{text}");
+    assert!(text.contains("build without a command"), "{text}");
+    assert!(text.contains("not applicable: none"), "{text}");
+    assert!(!text.contains("does nothing"), "{text}");
+    Ok(())
+}

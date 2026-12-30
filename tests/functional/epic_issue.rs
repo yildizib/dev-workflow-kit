@@ -45,6 +45,7 @@ fn filled(name: &str, config: &str) -> io::Result<TempDir> {
 /// `devflow epic start --approved` with `gh` in the state `mode`.
 fn approve(dir: &TempDir, mode: &str) -> io::Result<(Option<i32>, String)> {
     let bin = dir.path().join("bin");
+    dir.ask_for(&["epic", "start", "--approved", TAG])?;
     let mut command = dir.command(env!("CARGO_BIN_EXE_devflow"), dir.path());
     for who in ["AUTHOR", "COMMITTER"] {
         command

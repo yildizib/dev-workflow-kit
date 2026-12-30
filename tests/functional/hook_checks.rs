@@ -95,7 +95,7 @@ fn e03_t03_c1_a_failed_quick_check_stops_the_commit_and_no_test_runs() {
 
 #[test]
 fn e03_t03_c1_a_check_without_a_command_stops_the_commit() {
-    let dir = project_with("checks-empty", ["true", "", "true", ""]).unwrap();
+    let dir = project_with("checks-empty", ["test -d .", "", "test -d .", ""]).unwrap();
     dir.git(&["checkout", "--quiet", "-b", "feature/E01-T01-code"])
         .unwrap();
     let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
@@ -287,4 +287,44 @@ fn e27_t02_c1_a_commit_runs_the_checks_that_when_moved_to_it_and_not_the_ones_mo
         assert!(logged.contains(name), "{name}: {logged}");
     }
     assert!(!logged.contains("lint"), "{logged}");
+}
+
+#[test]
+fn e28_t08_c1_a_check_that_does_nothing_stops_the_commit_and_names_not_applicable() {
+    let dir = project_with(
+        "checks-nothing",
+        ["true", "test -d .", "echo ok", "test -d ."],
+    )
+    .unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "feature/E01-T01-code"])
+        .unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    dir.write_code("code.txt", "good").unwrap();
+    let output = dir.commit(&[]).unwrap();
+    assert_stopped(
+        &dir,
+        &output,
+        "no command for: format (`true` does nothing), unused_imports (`echo ok` does nothing)",
+        &head,
+    )
+    .unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not_applicable"));
+}
+
+#[test]
+fn e28_t08_c2_a_real_command_that_starts_with_these_words_lets_the_commit_through() {
+    let dir = project_with(
+        "checks-real",
+        [
+            "true && test -d .",
+            "echo x | cat",
+            "test -d .",
+            "echo x && test -d .",
+        ],
+    )
+    .unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "feature/E01-T01-code"])
+        .unwrap();
+    dir.write_code("code.txt", "good").unwrap();
+    assert_passed(&dir.commit(&[]).unwrap());
 }

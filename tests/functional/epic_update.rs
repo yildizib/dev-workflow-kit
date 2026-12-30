@@ -217,3 +217,106 @@ fn e05_t10_c3_a_task_is_cancelled_only_with_a_reason() {
         "{text}"
     );
 }
+
+/// An epic whose criteria have IDs, approved with the tasks.
+fn with_ids() -> String {
+    let points = "- E02-C1: A card is accepted.\n- E02-C2 [manual]: The developer likes it.\n";
+    EPIC.replace("- A card is accepted.\n", points)
+}
+
+fn locked(name: &str) -> io::Result<TempDir> {
+    project(name, &with_ids())
+}
+
+fn check_says(dir: &TempDir, parts: &[&str]) -> io::Result<()> {
+    let (code, text) = run(dir, &["epic", "check"])?;
+    assert_eq!(code, Some(1), "{text}");
+    for part in parts {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e28_t03_c1_check_refuses_a_changed_gone_or_relabelled_criterion() {
+    let dir = locked("update-locked").unwrap();
+    assert_checked(&dir).unwrap();
+    for (from, to, what) in [
+        (
+            "A card is accepted.",
+            "A card.",
+            "E02-C1 said 'A card is accepted.'",
+        ),
+        ("- E02-C1: A card is accepted.\n", "", "E02-C1 was removed"),
+        (" [manual]", "", "E02-C2 was [manual] and is without a mark"),
+        (
+            "E02-C1:",
+            "E02-C1 [manual]:",
+            "E02-C1 was without a mark and is [manual]",
+        ),
+    ] {
+        let epic = with_ids().replace(from, to);
+        change(&dir, ABOUT, &epic).unwrap();
+        check_says(&dir, &[what, "devflow epic update"]).unwrap();
+        change(&dir, ABOUT, &with_ids()).unwrap();
+        assert_checked(&dir).unwrap();
+    }
+}
+
+#[test]
+fn e28_t03_c2_update_shows_the_epic_criterion_and_records_it_with_the_approval() {
+    let dir = locked("update-epic-record").unwrap();
+    let epic = with_ids().replace("A card is accepted.", "A card is taken.");
+    change(&dir, ABOUT, &epic).unwrap();
+    let (code, text) = run(&dir, &["epic", "update"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let shown =
+        "\nE02\n  criterion E02-C1 said 'A card is accepted.' and says 'A card is taken.'\n";
+    assert!(text.contains(shown), "{text}");
+    assert!(text.contains("show this to the developer"), "{text}");
+    check_says(&dir, &["E02-C1"]).unwrap();
+
+    let args = ["epic", "update", "--approved", "the word was wrong"];
+    let (code, text) = run(&dir, &args).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let log = read(&dir, ABOUT).unwrap();
+    assert!(record(&log, ": E02: the word was wrong").is_some(), "{log}");
+    let (_, text) = run(&dir, &["epic", "update"]).unwrap();
+    assert!(text.contains("Next step: commit it"), "{text}");
+    assert_checked(&dir).unwrap();
+    dir.commit_all().unwrap();
+    assert_checked(&dir).unwrap();
+    let (_, text) = run(&dir, &["epic", "update"]).unwrap();
+    assert!(text.starts_with("Nothing differs"), "{text}");
+}
+
+#[test]
+fn e28_t03_c3_a_criterion_added_after_the_approval_needs_the_approval_too() {
+    let dir = locked("update-epic-new").unwrap();
+    let epic = format!("{}- E02-C3: A refund is not made.\n", with_ids());
+    change(&dir, ABOUT, &epic).unwrap();
+    check_says(&dir, &["E02-C3 is new", "--approved"]).unwrap();
+    let args = ["epic", "update", "--approved", "one more"];
+    let (code, text) = run(&dir, &args).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("E02-C3 is new"), "{text}");
+    assert_checked(&dir).unwrap();
+    dir.commit_all().unwrap();
+    assert_checked(&dir).unwrap();
+}
+
+#[test]
+fn e28_t03_c4_an_epic_approved_without_ids_has_no_lock() {
+    let dir = project("update-epic-old", EPIC).unwrap();
+    assert_checked(&dir).unwrap();
+    change(
+        &dir,
+        ABOUT,
+        &EPIC.replace("A card is accepted.", "Nothing."),
+    )
+    .unwrap();
+    assert_checked(&dir).unwrap();
+    let (code, text) = run(&dir, &["epic", "update"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.starts_with("Nothing differs"), "{text}");
+}

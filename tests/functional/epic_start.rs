@@ -248,6 +248,16 @@ fn e05_t04_c3_a_stopped_commit_can_be_repeated() {
     start(&dir, &["E02"]).unwrap();
     fill(&dir).unwrap();
     let approve = |words: &[&str]| {
+        // The hook asks first, as it does for an agent.
+        dir.asked_when_approving(
+            &["epic", "start", "--approved"]
+                .map(|w| w)
+                .iter()
+                .chain(words)
+                .copied()
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
         let mut command = dir.command(env!("CARGO_BIN_EXE_devflow"), dir.path());
         for who in ["AUTHOR", "COMMITTER"] {
             command

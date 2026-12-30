@@ -107,7 +107,7 @@ fn e07_t04_c1_what_a_command_writes_is_denied_to_a_hand() {
 fn e07_t04_c2_a_change_of_a_check_or_of_what_was_approved_is_asked() {
     let dir = project("edit-ask").unwrap();
     let config = ".devflow/config.yml";
-    let (word, why) = edit(&dir, config, "lint: sh check.sh lint", "lint: true").unwrap();
+    let (word, why) = edit(&dir, config, "lint: sh check.sh lint", "lint: sh other.sh").unwrap();
     assert_eq!(word, "ask", "{why}");
     assert!(
         why.contains("the command of `lint` changes or goes"),
@@ -157,11 +157,11 @@ fn e27_t03_c3_a_change_of_the_list_run_is_asked_through_the_hook_and_a_free_one_
     assert!(why.contains("`run`"), "{why}");
     // The file is created with an entry: asked as well.
     fs::remove_file(dir.path().join(config)).unwrap();
-    let (word, why) = write(&dir, config, "checks:\n  lint: true\nrun:\n  - ls\n").unwrap();
+    let (word, why) = write(&dir, config, "checks:\n  lint:\nrun:\n  - ls\n").unwrap();
     assert_eq!(word, "ask", "{why}");
     assert!(why.contains("`run`"), "{why}");
     // Without an entry, a new file is free.
-    let (word, why) = write(&dir, config, "checks:\n  lint: true\nrun:\n").unwrap();
+    let (word, why) = write(&dir, config, "checks:\n  lint:\nrun:\n").unwrap();
     assert_eq!(word, "none", "{why}");
 }
 
@@ -272,4 +272,41 @@ fn e27_t02_c4_a_change_of_when_is_asked_and_a_write_that_keeps_it_is_not() -> io
     )?;
     assert_eq!(word, "none", "{why}");
     Ok(())
+}
+
+#[test]
+fn e28_t08_c3_an_edit_that_sets_a_check_to_a_command_that_does_nothing_is_blocked() {
+    let dir = project("edit-nothing").unwrap();
+    let config = ".devflow/config.yml";
+    for to in ["lint: true", "lint: exit 0", "lint: echo ok"] {
+        let (word, why) = edit(&dir, config, "lint: sh check.sh lint", to).unwrap();
+        assert_eq!(word, "deny", "{to}: {why}");
+        assert!(why.contains("does nothing"), "{why}");
+    }
+    // A real command that starts with these words is only asked, as every change of a command.
+    let (word, why) = edit(
+        &dir,
+        config,
+        "lint: sh check.sh lint",
+        "lint: true && sh check.sh",
+    )
+    .unwrap();
+    assert_eq!(word, "ask", "{why}");
+}
+
+#[test]
+fn e28_t08_c5_a_first_command_is_asked_once_and_a_write_with_nothing_new_is_not() {
+    let dir = project("edit-first").unwrap();
+    let config = ".devflow/config.yml";
+    for first in ["version: sh v.sh\nchecks:\n", "setup: make\nchecks:\n"] {
+        let (word, why) = edit(&dir, config, "checks:\n", first).unwrap();
+        assert_eq!(word, "ask", "{why}");
+        assert!(why.contains("first time"), "{why}");
+    }
+    let (word, why) = edit(&dir, config, "checks:\n", "# a note\nchecks:\n").unwrap();
+    assert_eq!(word, "none", "{why}");
+    fs::remove_file(dir.path().join(config)).unwrap();
+    let (word, why) = write(&dir, config, "checks:\n  lint: sh check.sh lint\n").unwrap();
+    assert_eq!(word, "ask", "{why}");
+    assert!(why.contains("first time"), "{why}");
 }

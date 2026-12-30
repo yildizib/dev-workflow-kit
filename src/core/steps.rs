@@ -4,8 +4,11 @@
 
 use super::adapter::Protected;
 use super::agent::{Decision, Shell};
+use super::approvals;
 use super::edits;
 use super::forge::{Effect, HostProgram};
+use super::harmless;
+use super::kit::BRANCH_PREFIX;
 use super::rights::{Right, Rights};
 
 /// Whether the proof that a step needs is complete.
@@ -23,6 +26,8 @@ pub struct Context<'a> {
     pub branch: Option<&'a str>,
     /// The branch that a pull request merges into, when it is known.
     pub pull_request_base: Option<&'a str>,
+    /// The branch that a pull request comes from, when it is known.
+    pub pull_request_head: Option<&'a str>,
     /// Asked only for a step that needs a proof.
     pub proof: &'a dyn Fn() -> Proof,
     /// The files that no hand and no redirection of the shell writes: the ones of every tool.
@@ -57,7 +62,7 @@ struct Step {
 
 /// Decides for a whole command line: the most careful answer of its parts counts.
 pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
-    let (segments, mut targets) = match split(shell.command) {
+    let (segments, targets) = match split(shell.command) {
         Ok(parsed) => parsed,
         Err(why) => {
             return Decision::Ask(format!(
@@ -82,6 +87,7 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
             rights: context.rights,
             branch: branch.as_deref(),
             pull_request_base: context.pull_request_base,
+            pull_request_head: context.pull_request_head,
             proof: context.proof,
             protected: context.protected,
             hosts: context.hosts,
@@ -95,91 +101,35 @@ pub fn decide(shell: &Shell<'_>, context: &Context<'_>) -> Decision {
             branch = next;
         }
     }
-    for segment in &segments {
-        targets.extend(creates(segment));
-    }
     for target in &targets {
-        answer = worse(answer, written(target, context.protected));
+        let decision = match target.unknown {
+            Some(why) => Decision::Ask(format!("{} {} is asked: {why}.", target.how, target.path)),
+            None => edits::write_to(&target.path, context.protected, target.how),
+        };
+        answer = worse(answer, decision);
     }
     answer
 }
 
-/// What a command writes, and in which folder it is read from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Dir {
-    /// The folder where the command line starts.
-    Here,
-    /// The folder that the `cd` in front leads to, from where the command line starts.
-    At(String),
-    /// A `cd` whose folder cannot be told.
-    Unknown,
-}
-
-/// A file that a command line writes: by a redirection, or by `touch` and `mkdir`.
-#[derive(Debug)]
-struct Target {
-    path: String,
-    dir: Dir,
-    /// Starts the message, such as `a redirection into`.
-    how: &'static str,
-}
-
-/// The decision for one file that is written.
-fn written(target: &Target, protected: &[Protected]) -> Decision {
-    let path = match (&target.dir, target.path.starts_with('/')) {
-        (_, true) | (Dir::Here, _) => target.path.clone(),
-        (Dir::At(folder), false) => format!("{folder}/{}", target.path),
-        (Dir::Unknown, false) => {
-            return Decision::Ask(format!(
-                "{} {} cannot be placed: a `cd` in front leads to a folder that is not known.",
-                target.how, target.path
-            ));
-        }
+/// The commands of a line that record an approval, such as `devflow epic start --approved`, each
+/// as its words after `devflow`; and whether the line is only one such command and nothing else.
+pub fn approval_commands(command: &str) -> (Vec<Vec<String>>, bool) {
+    let Ok((segments, targets)) = split(command) else {
+        return (Vec::new(), false);
     };
-    edits::written_into(&path, target.how, protected)
-}
-
-/// The files that `touch` and `mkdir` make: each word that is no option.
-fn creates(segment: &Segment) -> Vec<Target> {
-    let Some(first) = segment.words.first() else {
-        return Vec::new();
-    };
-    let how = match program(first) {
-        "touch" => "touch of",
-        "mkdir" => "mkdir of",
-        _ => return Vec::new(),
-    };
-    segment.words[1..]
+    let found = segments
         .iter()
-        .filter(|word| !word.starts_with('-'))
-        .map(|word| Target {
-            path: word.clone(),
-            dir: segment.dir.clone(),
-            how,
+        .filter_map(|segment| {
+            let (first, rest) = segment.words.split_first()?;
+            let words = approvals::words(rest.iter().map(String::as_str));
+            (program(first) == "devflow" && approvals::is_approval(&words)).then_some(words)
         })
-        .collect()
-}
-
-/// The folder after a simple command: `sequential` when the next command only runs after it, in
-/// the same shell.
-fn dir_after(dir: &Dir, words: &[String], sequential: bool) -> Dir {
-    let Some(first) = words.first() else {
-        return dir.clone();
+        .collect();
+    let alone = match &segments[..] {
+        [one] => targets.is_empty() && one.env.is_empty() && !one.wrapped && !one.background,
+        _ => false,
     };
-    match program(first) {
-        "cd" => match (&words[1..], sequential) {
-            ([to], true) if !to.starts_with('-') && !to.contains('~') && !to.is_empty() => {
-                match (dir, to.starts_with('/')) {
-                    (_, true) | (Dir::Here, _) => Dir::At(to.clone()),
-                    (Dir::At(folder), false) => Dir::At(format!("{folder}/{to}")),
-                    (Dir::Unknown, false) => Dir::Unknown,
-                }
-            }
-            _ => Dir::Unknown,
-        },
-        "pushd" | "popd" => Dir::Unknown,
-        _ => dir.clone(),
-    }
+    (found, alone)
 }
 
 /// The branch that a `git switch` or `git checkout` leads to: `Some(None)` for one that is not
@@ -257,15 +207,176 @@ fn decide_step(step: &Step, context: &Context<'_>) -> Decision {
 /// Why a command line cannot be taken apart.
 type Apart = &'static str;
 
-/// The simple commands of a command line, each as its words. Quotes are taken off, redirections
-/// and assignments in front are dropped.
+/// A file that a command writes, as the command line shows it.
+#[derive(Debug, PartialEq, Eq)]
+struct Target {
+    /// What writes it, for the message: `a redirection into`.
+    how: &'static str,
+    /// From the folder where the line starts, or absolute.
+    path: String,
+    /// Why the place is not known: the name has a pattern, or a `cd` leads to a folder that is
+    /// not known. Such a target is asked.
+    unknown: Option<&'static str>,
+}
+
+/// The state while a command line is read.
+struct Parse {
+    segments: Vec<Segment>,
+    targets: Vec<Target>,
+    /// The folders that the next command can run in, as paths from the start: `cd` may fail, so
+    /// the folder before it stays possible. `None` is a folder that is not known.
+    folders: Vec<Option<String>>,
+    /// What the simple command that is being read writes: how, and the path.
+    pending: Vec<(&'static str, String)>,
+}
+
+const REDIRECTION: &str = "a redirection into";
+
+/// The most folders that are followed; beyond it none is known.
+const MOST_FOLDERS: usize = 8;
+
+fn joined(folder: &str, path: &str) -> String {
+    match (path.starts_with('/'), folder.is_empty()) {
+        (true, _) | (_, true) => path.to_owned(),
+        _ => format!("{folder}/{path}"),
+    }
+}
+
+impl Parse {
+    /// A simple command is complete: its redirections and the files that `touch` and `mkdir`
+    /// name are written from the folders as they were before it; then a `cd` moves them.
+    fn close(&mut self, words: Vec<String>, background: bool) -> Result<(), Apart> {
+        let segment = match words.is_empty() {
+            true => None,
+            false => Some(strip_wrappers(words, background)?),
+        };
+        let name = segment
+            .as_ref()
+            .and_then(|found| found.words.first())
+            .map(|first| program(first));
+        if let (Some(segment), Some(name @ ("touch" | "mkdir"))) = (&segment, name) {
+            let how = if name == "touch" {
+                "`touch` of"
+            } else {
+                "`mkdir` of"
+            };
+            let mut ended = false;
+            for word in &segment.words[1..] {
+                if ended || !word.starts_with('-') {
+                    self.pending.push((how, word.clone()));
+                } else if word == "--" {
+                    ended = true;
+                }
+            }
+        }
+        for (how, path) in std::mem::take(&mut self.pending) {
+            self.resolve(how, path);
+        }
+        if let (Some(segment), Some("cd")) = (&segment, name) {
+            self.change_folder(segment);
+        }
+        self.segments.extend(segment);
+        Ok(())
+    }
+
+    fn resolve(&mut self, how: &'static str, path: String) {
+        let mut put = |path: String, unknown| {
+            self.targets.push(Target { how, path, unknown });
+        };
+        if path.contains(['*', '?', '[']) {
+            put(path, Some("its name has a pattern, which cannot be read"));
+        } else if path.starts_with('/') {
+            put(path, None);
+        } else {
+            for folder in self.folders.clone() {
+                match folder {
+                    Some(folder) => put(joined(&folder, &path), None),
+                    None => put(
+                        path.clone(),
+                        Some(
+                            "it is written from a folder that `cd` leads to, and that folder is not known",
+                        ),
+                    ),
+                }
+            }
+        }
+    }
+
+    fn change_folder(&mut self, segment: &Segment) {
+        let named = segment
+            .words
+            .iter()
+            .skip(1)
+            .find(|word| word.as_str() == "-" || !word.starts_with('-'))
+            .filter(|word| {
+                word.as_str() != "-"
+                    && !word.starts_with('~')
+                    && !word.contains(['*', '?', '['])
+                    && !segment.env.iter().any(|name| name == "CDPATH")
+            });
+        let mut folders = self.folders.clone();
+        for folder in &self.folders {
+            let moved = match (folder, named) {
+                (Some(folder), Some(to)) => Some(joined(folder, to)),
+                _ => None,
+            };
+            if !folders.contains(&moved) {
+                folders.push(moved);
+            }
+        }
+        if folders.len() > MOST_FOLDERS {
+            folders = vec![None];
+        }
+        self.folders = folders;
+    }
+}
+
+/// What a redirection reads after its sign: the file, or a descriptor to copy or to close.
+fn read_target(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Result<String, Apart> {
+    while chars.peek().is_some_and(|d| *d == ' ' || *d == '\t') {
+        chars.next();
+    }
+    let mut quote = None;
+    let mut target = String::new();
+    while let Some(&d) = chars.peek() {
+        match (quote, d) {
+            (None, ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>') => break,
+            (None, '\'' | '"') => quote = Some(d),
+            (Some(q), d) if d == q => quote = None,
+            (_, '$' | '`') => return Err("a redirection expands something"),
+            (None | Some('"'), '\\') => {
+                chars.next();
+                match chars.next() {
+                    Some(next) => target.push(next),
+                    None => return Err("it ends with a backslash"),
+                }
+                continue;
+            }
+            _ => target.push(d),
+        }
+        chars.next();
+    }
+    match quote {
+        Some(_) => Err("a quote is not closed"),
+        None => Ok(target),
+    }
+}
+
+/// The `1` of `2>&1`, the `-` of `>&-`: not a file.
+fn is_descriptor(target: &str) -> bool {
+    let digits = target.strip_suffix('-').unwrap_or(target);
+    target == "-" || (!digits.is_empty() && digits.chars().all(|d| d.is_ascii_digit()))
+}
+
+/// The simple commands of a command line, each as its words, and the files that it writes.
+/// Quotes are taken off, redirections and assignments in front are dropped.
 fn split(command: &str) -> Result<(Vec<Segment>, Vec<Target>), Apart> {
-    // Each simple command with whether a single `&` sends it to the background.
-    let mut segments: Vec<(Vec<String>, bool)> = Vec::new();
-    // Whether the command after each one runs in the same shell, once it is over.
-    let mut sequential: Vec<bool> = Vec::new();
-    // The files that are written, with the command that they belong to.
-    let mut targets: Vec<(String, usize)> = Vec::new();
+    let mut parse = Parse {
+        segments: Vec::new(),
+        targets: Vec::new(),
+        folders: vec![Some(String::new())],
+        pending: Vec::new(),
+    };
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut has_word = false;
@@ -319,23 +430,20 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<Target>), Apart> {
             c if c.is_whitespace() && c != '\n' => end_word(&mut words, &mut word, &mut has_word),
             '\n' | ';' => {
                 end_word(&mut words, &mut word, &mut has_word);
-                segments.push((std::mem::take(&mut words), false));
-                sequential.push(true);
+                parse.close(std::mem::take(&mut words), false)?;
             }
             '&' | '|' => {
-                // `2>&1` and `&>` are redirections, not the end of a command.
-                if c == '&' && (word.ends_with('>') || chars.peek() == Some(&'>')) {
-                    word.push(c);
-                    has_word = true;
+                // `&>` is a redirection, not the end of a command.
+                if c == '&' && chars.peek() == Some(&'>') {
+                    end_word(&mut words, &mut word, &mut has_word);
                     continue;
                 }
                 end_word(&mut words, &mut word, &mut has_word);
                 let background = c == '&' && chars.peek() != Some(&'&');
-                sequential.push(c == '&' && !background);
                 if chars.peek() == Some(&c) {
                     chars.next();
                 }
-                segments.push((std::mem::take(&mut words), background));
+                parse.close(std::mem::take(&mut words), background)?;
             }
             '<' | '>' => {
                 if c == '<' && chars.peek() == Some(&'<') {
@@ -355,41 +463,28 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<Target>), Apart> {
                 }
                 word.clear();
                 has_word = false;
+                // `>`, `>>`, `>|`, `&>` and `<>` write; `<` reads.
                 let mut writes = c == '>';
-                match (c, chars.peek()) {
-                    ('>', Some('>' | '|')) => {
-                        chars.next();
-                    }
-                    ('<', Some('>')) => {
-                        chars.next();
-                        writes = true;
-                    }
-                    _ => {}
+                if chars.peek() == Some(&'>') {
+                    chars.next();
+                    writes = true;
+                } else if c == '>' && chars.peek() == Some(&'|') {
+                    chars.next();
                 }
                 let copies = chars.peek() == Some(&'&');
                 if copies {
                     chars.next();
                 }
-                // The target of a redirection is not a word of the command.
-                while chars.peek().is_some_and(|d| *d == ' ' || *d == '\t') {
-                    chars.next();
+                let target = read_target(&mut chars)?;
+                if copies && is_descriptor(&target) {
+                    continue;
                 }
-                let mut quote = None;
-                let mut target = String::new();
-                while let Some(&d) = chars.peek() {
-                    match (quote, d) {
-                        (None, ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>') => break,
-                        (None, '\'' | '"') => quote = Some(d),
-                        (Some(q), d) if d == q => quote = None,
-                        (_, '$' | '`') => return Err("a redirection expands something"),
-                        _ => target.push(d),
-                    }
-                    chars.next();
+                // Only what is written to counts; what is read changes nothing.
+                if writes && target.is_empty() {
+                    return Err("a redirection has no file");
                 }
-                // Only what is written to counts; what is read changes nothing. A copy of a
-                // descriptor (`2>&1`, `>&-`) has no file.
-                if writes && !target.is_empty() && !(copies && is_descriptor(&target)) {
-                    targets.push((target, segments.len()));
+                if writes && !(c == '<' && copies) {
+                    parse.pending.push((REDIRECTION, target));
                 }
             }
             other => {
@@ -399,37 +494,8 @@ fn split(command: &str) -> Result<(Vec<Segment>, Vec<Target>), Apart> {
         }
     }
     end_word(&mut words, &mut word, &mut has_word);
-    segments.push((words, false));
-    sequential.push(true);
-    let mut dirs = Vec::with_capacity(segments.len());
-    let mut dir = Dir::Here;
-    for (index, (words, _)) in segments.iter().enumerate() {
-        dirs.push(dir.clone());
-        dir = dir_after(&dir, words, sequential[index]);
-    }
-    let targets = targets
-        .into_iter()
-        .map(|(path, index)| Target {
-            path,
-            dir: dirs[index].clone(),
-            how: "a redirection into",
-        })
-        .collect();
-    let parsed: Result<Vec<Segment>, Apart> = segments
-        .into_iter()
-        .zip(dirs)
-        .filter(|((words, _), _)| !words.is_empty())
-        .map(|((words, background), dir)| {
-            strip_wrappers(words, background).map(|segment| Segment { dir, ..segment })
-        })
-        .collect();
-    Ok((parsed?, targets))
-}
-
-/// A number, with a `-` after it or the `-` alone: what `>&` copies or closes.
-fn is_descriptor(word: &str) -> bool {
-    let number = word.strip_suffix('-').unwrap_or(word);
-    word == "-" || (!number.is_empty() && number.chars().all(|d| d.is_ascii_digit()))
+    parse.close(words, false)?;
+    Ok((parse.segments, parse.targets))
 }
 
 /// One simple command: what it sets in the environment, and its words.
@@ -442,8 +508,6 @@ struct Segment {
     wrapped: bool,
     /// A single `&` ends the command: it runs in the background.
     background: bool,
-    /// The folder it runs in.
-    dir: Dir,
 }
 
 /// Takes away the assignments in front and the programs that only start another one.
@@ -457,7 +521,6 @@ fn strip_wrappers(mut words: Vec<String>, background: bool) -> Result<Segment, A
                 words,
                 wrapped,
                 background,
-                dir: Dir::Here,
             })
         };
         let Some(first) = words.first() else {
@@ -526,7 +589,7 @@ fn classify(segment: &Segment, context: &Context<'_>, is_check: bool) -> Step {
         _ => match context.hosts.iter().find(|host| host.program() == program) {
             Some(host) => host_step(*host, &rest, context),
             None => {
-                let mut found = other(program, &rest);
+                let mut found = other(program, &rest, &segment.env);
                 // Only the question for an unknown program is lifted; every other question and
                 // every refusal stays.
                 if found.unknown.as_deref() == Some(NO_KIND_OF_STEP)
@@ -656,6 +719,27 @@ fn switches_hooks_off(rest: &[&str], sub: &str, args: &[&str]) -> bool {
     by_option || (sub == "config" && args.iter().any(|arg| names_it(arg)))
 }
 
+/// Whether an argument of `git merge` or `git pull` names a branch of the kit: `kit/x`, in a
+/// remote (`origin/kit/x`, any name of a remote), or with its full name (`refs/heads/kit/x`,
+/// `refs/remotes/origin/kit/x`), also as the source of a refspec (`+kit/x:y`) or with a suffix
+/// such as `~1`. It is asked too when a branch of that name is in a folder (`a/kit/x`).
+fn names_a_kit_branch(arg: &str) -> bool {
+    if arg.starts_with('-') {
+        return false;
+    }
+    let name = arg.trim_start_matches('+');
+    let name = name.split(':').next().unwrap_or(name);
+    let name = name.strip_prefix("refs/").unwrap_or(name);
+    let name = name
+        .strip_prefix("heads/")
+        .or_else(|| name.strip_prefix("remotes/"))
+        .unwrap_or(name);
+    name.starts_with(BRANCH_PREFIX)
+        || name
+            .split_once('/')
+            .is_some_and(|(_, rest)| rest.starts_with(BRANCH_PREFIX))
+}
+
 fn is_permanent(branch: &str) -> bool {
     PERMANENT.contains(&branch)
 }
@@ -729,6 +813,16 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
         "pull" => {
             let mut found = step(&name);
             found.rights = vec![Right::GitPull];
+            if args.iter().any(|arg| names_a_kit_branch(arg)) {
+                found.developer = Some("merging a `kit/` branch");
+            }
+            found
+        }
+        "merge" => {
+            let mut found = step(&name);
+            if args.iter().any(|arg| names_a_kit_branch(arg)) {
+                found.developer = Some("merging a `kit/` branch");
+            }
             found
         }
         "config" => {
@@ -763,12 +857,11 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
             found
         }
         "status" | "diff" | "log" | "show" | "branch" | "switch" | "checkout" | "add"
-        | "restore" | "stash" | "merge" | "rebase" | "rev-parse" | "ls-files" | "remote"
-        | "fetch" | "cherry-pick" | "reset" | "blame" | "grep" | "describe" | "rev-list"
-        | "ls-remote" | "show-ref" | "for-each-ref" | "worktree" | "mv" | "rm" | "clean"
-        | "revert" | "cat-file" | "ls-tree" | "merge-base" | "shortlog" | "symbolic-ref"
-        | "update-ref" | "hash-object" | "commit-tree" | "read-tree" | "write-tree" | "bisect"
-        | "reflog" => {
+        | "restore" | "stash" | "rebase" | "rev-parse" | "ls-files" | "remote" | "fetch"
+        | "cherry-pick" | "reset" | "blame" | "grep" | "describe" | "rev-list" | "ls-remote"
+        | "show-ref" | "for-each-ref" | "worktree" | "mv" | "rm" | "clean" | "revert"
+        | "cat-file" | "ls-tree" | "merge-base" | "shortlog" | "symbolic-ref" | "update-ref"
+        | "hash-object" | "commit-tree" | "read-tree" | "write-tree" | "bisect" | "reflog" => {
             let mut found = step(&name);
             if sub == "rebase" && skips_hooks {
                 found.blocked = Some("skipping hooks");
@@ -804,14 +897,21 @@ fn host_step(host: &dyn HostProgram, rest: &[&str], context: &Context<'_>) -> St
         } => {
             found.rights = vec![right];
             found.needs_proof = true;
-            match context.pull_request_base {
-                Some(base) if permanent.contains(&base) => found.developer = Some(said),
-                // What it merges into must be known, or it could be one of them.
-                None => {
-                    found.developer =
-                        Some("the branch that the pull request merges into is not known");
+            match (context.pull_request_base, context.pull_request_head) {
+                (Some(base), _) if permanent.contains(&base) => found.developer = Some(said),
+                // Whatever it merges into, a change of the kit is the developer's.
+                (_, Some(head)) if head.starts_with(BRANCH_PREFIX) => {
+                    found.developer = Some("merging a `kit/` branch");
                 }
-                Some(_) => {}
+                // What it merges into and where it comes from must be known, or it could be
+                // one of them.
+                (None, _) | (_, None) => {
+                    found.developer = Some(
+                        "the branches of the pull request are not known, so a merge into \
+                         `main`, `gh-pages` or of a `kit/` branch cannot be ruled out",
+                    );
+                }
+                _ => {}
             }
         }
         Effect::Developer(what) => found.developer = Some(what),
@@ -909,189 +1009,20 @@ const HARMLESS: [&str; 32] = [
     "tr", "jq", "basename", "dirname", "realpath", "stat", "file", "tree",
 ];
 
-fn other(program: &str, rest: &[&str]) -> Step {
+fn other(program: &str, rest: &[&str], env: &[String]) -> Step {
     let name = program.to_owned();
     match program {
-        "sed" | "awk" | "find" => match can_write_or_run(program, rest) {
-            true => unknown(&name, "it can write or run something"),
-            false => step(&name),
-        },
         "rm" | "cp" | "mv" | "tee" | "bd" => unknown(&name, "it changes files or a tracker"),
-        _ if HARMLESS.contains(&program) => match writing_option(program, rest) {
+        "sed" | "awk" | "find" => match harmless::acts(program, rest, env) {
+            Some(why) => unknown(&name, why),
+            None => step(&name),
+        },
+        _ if HARMLESS.contains(&program) => match harmless::acts(program, rest, env) {
             Some(why) => unknown(&name, why),
             None => step(&name),
         },
         _ => unknown(&name, NO_KIND_OF_STEP),
     }
-}
-
-/// A short option (`-o`, also in a cluster such as `-no`) that has this letter.
-fn has_short(arg: &str, letter: char) -> bool {
-    arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains(letter)
-}
-
-/// An option or an argument of a harmless program that writes a file or starts a program.
-fn writing_option(program: &str, rest: &[&str]) -> Option<&'static str> {
-    let long = |name: &str| {
-        rest.iter()
-            .any(|arg| *arg == name || arg.starts_with(&format!("{name}=")))
-    };
-    match program {
-        "sort" if rest.iter().any(|arg| has_short(arg, 'o')) || long("--output") => {
-            Some("its option writes the result into a file")
-        }
-        "sort" if long("--compress-program") => Some("its option starts a program"),
-        "tree" if rest.iter().any(|arg| has_short(arg, 'o')) => {
-            Some("its option writes the result into a file")
-        }
-        "rg" if long("--pre") || long("--hostname-bin") => Some("its option starts a program"),
-        "file" if rest.iter().any(|arg| has_short(arg, 'C')) => Some("its option writes a file"),
-        "uniq" => {
-            // The second file of `uniq IN OUT` is written to; the value of `-f`, `-s` and `-w`
-            // is no file.
-            let mut files = 0;
-            let mut skip = false;
-            for arg in rest {
-                match (skip, *arg) {
-                    (true, _) => skip = false,
-                    (_, "-f" | "-s" | "-w") => skip = true,
-                    (_, arg) if arg.starts_with('-') && arg != "-" => {}
-                    _ => files += 1,
-                }
-            }
-            (files >= 2).then_some("its second file is written to")
-        }
-        _ => None,
-    }
-}
-
-/// Whether `sed`, `awk` or `find` can write a file or start a program with these arguments.
-fn can_write_or_run(program: &str, rest: &[&str]) -> bool {
-    match program {
-        "find" => rest.iter().any(|arg| {
-            [
-                "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf",
-                "-fls",
-            ]
-            .contains(arg)
-        }),
-        "awk" => rest.iter().any(|arg| {
-            *arg == "-i"
-                || *arg == "-f"
-                || arg.starts_with("--file")
-                || arg.contains("system(")
-                || arg.contains("getline") && arg.contains('|')
-                || arg
-                    .find("print")
-                    .is_some_and(|at| arg[at..].contains(['>', '|']))
-        }),
-        _ => sed_can_write_or_run(rest),
-    }
-}
-
-/// `sed` writes with `-i`, with the commands `w`, `W` and `e`, and with the flags `w` and `e` of
-/// `s`. A script that is read from a file cannot be seen.
-fn sed_can_write_or_run(rest: &[&str]) -> bool {
-    let mut scripts: Vec<&str> = Vec::new();
-    let mut named = false;
-    let mut words = rest.iter().copied();
-    while let Some(arg) = words.next() {
-        match arg {
-            "--in-place" | "-f" => return true,
-            _ if arg.starts_with("--in-place") || arg.starts_with("--file") => return true,
-            _ if arg.starts_with("--expression=") => {
-                named = true;
-                scripts.push(&arg["--expression=".len()..]);
-            }
-            "--expression" => {
-                named = true;
-                scripts.extend(words.next());
-            }
-            _ if arg.starts_with("--") || arg == "-" => {}
-            _ if arg.starts_with('-') => {
-                let flags = &arg[1..];
-                if flags.starts_with('i') || flags.contains('i') || flags.ends_with('f') {
-                    return true;
-                }
-                if let Some(at) = flags.find('e') {
-                    named = true;
-                    match flags[at + 1..].is_empty() {
-                        true => scripts.extend(words.next()),
-                        false => scripts.push(&flags[at + 1..]),
-                    }
-                }
-            }
-            _ if !named && scripts.is_empty() => scripts.push(arg),
-            _ => {}
-        }
-    }
-    scripts.iter().any(|script| script_can_write_or_run(script))
-}
-
-/// Walks the commands of a script of `sed` for `w`, `W` and `e`. What it cannot read, it asks.
-fn script_can_write_or_run(script: &str) -> bool {
-    let chars: Vec<char> = script.chars().collect();
-    let mut at = 0;
-    // Skips to the closing `delimiter`, past what a backslash escapes.
-    let skip_to = |at: &mut usize, delimiter: char| -> bool {
-        while *at < chars.len() {
-            let c = chars[*at];
-            *at += 1;
-            match c {
-                '\\' => *at += 1,
-                _ if c == delimiter => return true,
-                _ => {}
-            }
-        }
-        false
-    };
-    while at < chars.len() {
-        let c = chars[at];
-        at += 1;
-        match c {
-            ' ' | '\t' | '\n' | ';' | '{' | '}' | '!' | ',' | '$' | '~' | '+' => {}
-            _ if c.is_ascii_digit() => {}
-            '/' => {
-                if !skip_to(&mut at, '/') {
-                    return true;
-                }
-            }
-            '\\' => match chars.get(at) {
-                Some(&delimiter) => {
-                    at += 1;
-                    if !skip_to(&mut at, delimiter) {
-                        return true;
-                    }
-                }
-                None => return true,
-            },
-            'w' | 'W' | 'e' => return true,
-            's' | 'y' => {
-                let Some(&delimiter) = chars.get(at) else {
-                    return true;
-                };
-                at += 1;
-                if !skip_to(&mut at, delimiter) || !skip_to(&mut at, delimiter) {
-                    return true;
-                }
-                // The flags of `s` end at the next `;`, `}` or end of a line.
-                while at < chars.len() && !matches!(chars[at], ';' | '}' | '\n') {
-                    if matches!(chars[at], 'w' | 'e') && c == 's' {
-                        return true;
-                    }
-                    at += 1;
-                }
-            }
-            // The text of these runs to the end of the line.
-            'a' | 'i' | 'c' | 'r' | 'R' | ':' | 'b' | 't' | 'T' => {
-                while at < chars.len() && chars[at] != '\n' {
-                    at += 1;
-                }
-            }
-            _ => {}
-        }
-    }
-    false
 }
 
 #[cfg(test)]
@@ -1138,6 +1069,7 @@ mod tests {
             rights: &rights,
             branch,
             pull_request_base: None,
+            pull_request_head: None,
             proof: &proven,
             protected: &FILES_OF_A_TOOL,
             hosts: &[],
@@ -1665,9 +1597,6 @@ mod tests {
             "cd - && echo x > out.txt",
             "cd && echo x > out.txt",
             "cd ~ && echo x > out.txt",
-            "cd a b && echo x > out.txt",
-            "cd a | echo x > out.txt",
-            "cd a || echo x > out.txt",
             "pushd a && echo x > out.txt",
         ] {
             let decision = decide_with(command, &all(), Some("feature/E28-T04-x"), Proof::Complete);
@@ -1790,7 +1719,7 @@ mod tests {
             "ls 2>/dev/null",
             "echo x > src/docs/plan/E01-a/proofs/T01.md",
             "echo x > sub/TOOL.md",
-            "echo x > ../outside/.devflow/version",
+            "echo x > ../outside/notes.txt",
             "echo x > /home/me/shop/sub/AGENTS.md",
             "cat < .devflow/version",
             "grep a .devflow/version | sort",
@@ -1809,6 +1738,209 @@ mod tests {
             feature,
             Proof::Complete
         )));
+    }
+
+    fn answers(commands: &[&str]) -> Vec<(String, Decision)> {
+        let feature = Some("feature/E28-T04-x");
+        commands
+            .iter()
+            .map(|command| {
+                (
+                    (*command).to_owned(),
+                    decide_with(command, &all(), feature, Proof::Complete),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn e28_t04_c1_every_form_of_a_redirection_that_writes_has_its_file() {
+        for command in [
+            "echo x >& .git/devflow/rights",
+            "echo x 2>& .git/devflow/rights",
+            "echo x 1<> .git/devflow/rights",
+            "echo x <> .git/devflow/rights",
+            "echo x >| .git/devflow/rights",
+            "echo x &> .git/devflow/rights",
+            "echo x &>> .git/devflow/rights",
+            "echo x >>.git/devflow/rights",
+            "echo x >.git/devflow/rights",
+            "echo x 2>.git/devflow/rights",
+            "echo x > a>.git/devflow/rights",
+            "echo x > '.git/devflow/rights'",
+            "echo x > .git/dev\\flow/rights",
+            "echo x > .GIT/Devflow/Rights",
+            "echo x > .git//devflow/./rights",
+            "echo x > /dev/../tmp/../.git/devflow/rights",
+            "echo x>&.git/devflow/rights",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert!(is_deny(&decision), "{command}: {decision:?}");
+            }
+        }
+        // A copy of a descriptor has no file.
+        for command in [
+            "ls 2>&1",
+            "ls >&2",
+            "ls >&-",
+            "ls 2>&1 | head",
+            "ls 1>&2",
+            "ls >& 2",
+            "ls 2>&1-",
+            "ls <&0",
+            "ls < a",
+            "ls 2> /dev/null",
+            "ls &> /dev/null",
+            "ls >| /dev/null",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert_eq!(decision, Decision::Allow, "{command}");
+            }
+        }
+        // A redirection without a file cannot be read.
+        for command in ["echo x >", "echo x >&", "echo x > ; ls"] {
+            for (command, decision) in answers(&[command]) {
+                assert!(is_ask(&decision), "{command}: {decision:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn e28_t04_c2_the_file_is_read_from_the_folder_that_cd_leads_to() {
+        for command in [
+            "cd .git/devflow && echo x > rights",
+            "cd .git && echo x > devflow/rights",
+            "cd .git; cd devflow; echo x > rights",
+            "cd .git/devflow || echo x > rights",
+            "cd nowhere; echo x > .git/devflow/rights",
+            "cd .git/devflow | echo x > rights",
+            "cd .git/devflow & echo x > rights",
+            "cd .git/devflow && cd .. && cd .. && echo x > .devflow/version",
+            "cd .devflow && touch version",
+            "cd .git && mkdir devflow/approvals",
+            "cd /tmp && echo x > /x/.git/devflow/rights",
+            "cd .. && cd project && echo x > .git/devflow/rights",
+            "echo x > ../project/.git/devflow/rights",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert!(is_deny(&decision), "{command}: {decision:?}");
+            }
+        }
+        // A folder that is not known: the redirection is asked.
+        for command in [
+            "cd && echo x > notes.txt",
+            "cd ~ && echo x > notes.txt",
+            "cd - && echo x > notes.txt",
+            "cd s* && echo x > notes.txt",
+            "CDPATH=a cd b && echo x > notes.txt",
+            "echo x > .git/devfl*/rights",
+            "echo x > .git/devflow/righ?",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert!(is_ask(&decision), "{command}: {decision:?}");
+            }
+        }
+        for command in [
+            "cd src && echo x > out.txt",
+            "cd src && ls > /dev/null",
+            "cd - && ls 2>/dev/null",
+            "cd src && cd .. && echo x > notes.txt",
+            "cd -P src && echo x > out.txt",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert_eq!(decision, Decision::Allow, "{command}");
+            }
+        }
+    }
+
+    #[test]
+    fn e28_t04_c3_a_harmless_program_that_writes_or_runs_is_asked() {
+        for command in [
+            "sort -o a b",
+            "sort a --output=b",
+            "sort --compress-program=sh a",
+            "uniq a b",
+            "tree -o out.txt",
+            "rg --pre sh x",
+            "rg --pre=sh x",
+            "file -C",
+            "date -s 12:00",
+            "RIPGREP_CONFIG_PATH=a.conf rg x",
+            "PATH=. ls",
+            "LC_ALL=C PATH=. sort a",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert!(is_ask(&decision), "{command}: {decision:?}");
+            }
+        }
+        for command in [
+            "touch .git/devflow/rights",
+            "mkdir .git/devflow/approvals",
+            "mkdir -p .git/hooks/x",
+            "touch -- .devflow/version",
+            "touch a .devflow/version",
+            "touch docs/plan/E01-a/proofs/T01.md",
+            "touch /home/me/shop/.devflow/version",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert!(
+                    matches!(&decision, Decision::Block(text) if text.contains("is refused")),
+                    "{command}: {decision:?}"
+                );
+            }
+        }
+        for command in [
+            "touch notes.txt",
+            "mkdir -p out/x",
+            "mkdir -m 755 out",
+            "sort a | uniq -c",
+            "uniq -c a",
+            "LC_ALL=C sort a | uniq -c",
+            "tree -L 2",
+            "rg x src",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert_eq!(decision, Decision::Allow, "{command}");
+            }
+        }
+    }
+
+    #[test]
+    fn e28_t04_c4_sed_awk_and_find_are_asked_only_when_they_can_write_or_run() {
+        for command in [
+            "sed -n 'w out.txt' a",
+            "sed 's/a/b/w out.txt' a",
+            "sed -n '1e id' a",
+            "awk 'BEGIN{print 1 > \"out.txt\"}'",
+            "awk 'BEGIN{print 1 | \"sh\"}'",
+            "awk 'BEGIN{system(\"id\")}'",
+            "find . -fprintf out.txt x",
+            "find . -fls out.txt",
+            "find . -okdir sh {} ;",
+            "sed -i s/a/b/ a",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert!(is_ask(&decision), "{command}: {decision:?}");
+            }
+        }
+        for command in [
+            "grep x 2>&1",
+            "sort a | uniq -c",
+            "sed -n 1,5p f",
+            "awk '{print $1}' f",
+            "find . -name x",
+            "cd src && ls > /dev/null",
+            "ls 2>/dev/null",
+            "awk -F: '$3 > 100 {print $1}' f",
+            "awk '/a|b/' f",
+            "sed -E 's/(a|b)+/x/g' f",
+            "find . -type f -name '*.rs' | sort | head",
+            "grep -rn x . | sort | uniq -c | sort -rn | head",
+        ] {
+            for (command, decision) in answers(&[command]) {
+                assert_eq!(decision, Decision::Allow, "{command}");
+            }
+        }
     }
 
     #[test]
@@ -1833,6 +1965,7 @@ mod tests {
             rights: &rights,
             branch: Some("feature/E01-T01-x"),
             pull_request_base: None,
+            pull_request_head: None,
             proof: &proven,
             protected: &FILES_OF_A_TOOL,
             hosts: &[],
@@ -1925,6 +2058,7 @@ mod tests {
             rights: &rights,
             branch: Some("feature/E07-T02-x"),
             pull_request_base: None,
+            pull_request_head: None,
             proof: &proven,
             protected: &FILES_OF_A_TOOL,
             hosts: &hosts,
@@ -1933,6 +2067,75 @@ mod tests {
             unreadable,
         };
         decide(&Shell { command }, &context)
+    }
+
+    #[test]
+    fn e28_t06_c5_a_local_merge_or_pull_that_names_a_kit_branch_is_asked_on_any_branch() {
+        let named = [
+            "kit/devflow-update",
+            "origin/kit/devflow-update",
+            "upstream/kit/x",
+            "refs/heads/kit/x",
+            "refs/remotes/origin/kit/x",
+            "remotes/origin/kit/x",
+            "kit/x~1",
+            "--no-ff kit/x",
+            "--no-edit -m message -- kit/x",
+            "origin kit/x",
+            "--rebase origin kit/x",
+            "origin +kit/x:kit/x",
+            "origin refs/heads/kit/x:refs/remotes/origin/kit/x",
+            "-s ours --no-ff origin kit/x --no-commit",
+        ];
+        for branch in [
+            "develop",
+            "main",
+            "feature/E01-T01-x",
+            "epic/E01-x",
+            "kit/y",
+        ] {
+            for names in named {
+                for sub in ["merge", "pull"] {
+                    let command = format!("git {sub} {names}");
+                    let all = ["git", "git:pull", "git:commit", "git:push"];
+                    let decision = decide_with(&command, &all, Some(branch), Proof::Complete);
+                    assert!(
+                        matches!(&decision, Decision::Ask(text) if text.contains("`kit/` branch")),
+                        "{branch}: {command}: {decision:?}"
+                    );
+                }
+            }
+        }
+        // Options of git itself in front are no cover.
+        let decision = decide_with(
+            "git -C sub merge origin/kit/x",
+            &["git"],
+            Some("feature/E01-T01-x"),
+            Proof::Complete,
+        );
+        assert!(matches!(decision, Decision::Ask(_)), "{decision:?}");
+    }
+
+    #[test]
+    fn e28_t06_c5_other_merges_and_pulls_are_not_asked_for_it() {
+        for command in [
+            "git merge develop",
+            "git merge origin/develop",
+            "git merge --no-ff feature/kit-x",
+            "git merge kitchen/x",
+            "git merge fix/kit",
+            "git pull",
+            "git pull origin develop",
+            "git pull --rebase origin feature/x",
+        ] {
+            let decision = decide_with(
+                command,
+                &["git", "git:pull"],
+                Some("feature/E01-T01-x"),
+                Proof::Complete,
+            );
+            assert_eq!(decision, Decision::Allow, "{command}");
+        }
     }
 
     #[test]

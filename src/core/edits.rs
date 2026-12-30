@@ -4,7 +4,9 @@
 
 use super::adapter::Protected;
 use super::agent::{Decision, Edit};
-use crate::formats::config;
+use super::checks;
+use crate::formats::approval;
+use crate::formats::config::{self, Config};
 use crate::formats::tasks::{self, Task};
 use crate::formats::terms::{EpicId, ReadError, Status};
 
@@ -37,13 +39,20 @@ fn judge(change: &Change<'_>, protected: &[Protected]) -> Decision {
             change.path, "A command of devflow writes it, or the developer does."
         ))
     };
-    let parts: Vec<&str> = change.path.split('/').collect();
-    if let Some(what) = written_by_a_command(&parts, false, protected) {
+    // A file system that ignores the case (macOS) gives the same file for `.Devflow/Config.yml`.
+    let lower: Vec<String> = change
+        .path
+        .split('/')
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let key: Vec<&str> = lower.iter().map(String::as_str).collect();
+    if let Some(what) = written_by_a_command(&key, false, protected) {
         return deny(what);
     }
-    match parts.as_slice() {
+    let parts: Vec<&str> = change.path.split('/').collect();
+    match key.as_slice() {
         [".devflow", "config.yml"] => config_file(change),
-        ["AGENTS.md"] => shared(
+        ["agents.md"] => shared(
             change,
             "<!-- devflow:start",
             "<!-- devflow:end",
@@ -56,7 +65,24 @@ fn judge(change: &Change<'_>, protected: &[Protected]) -> Decision {
             "the part of .gitignore that the developer owns",
         ),
         ["docs", "coding-standards.md"] => standards(change),
-        ["docs", "plan", folder, "tasks.md"] => tasks_file(change, folder),
+        ["docs", "plan", _, "tasks.md"] => tasks_file(change, parts[2]),
+        ["docs", "product.md"] | ["docs", "plan", "plan.md"] | ["docs", "plan", _, "epic.md"] => {
+            approved_by_hand(change)
+        }
+        _ => Decision::Allow,
+    }
+}
+
+/// A document that the developer approves is never turned from a draft into approved by a hand:
+/// `devflow ... --approved` records the approval, after the developer gave it.
+fn approved_by_hand(change: &Change<'_>) -> Decision {
+    let status = |text: &str| approval::read(text).ok().map(|date| date.is_some());
+    match (change.old.and_then(status), status(change.new)) {
+        (Some(false), Some(true)) => Decision::Block(format!(
+            "{} is a draft, and a hand turns it into approved; only the developer approves a \
+             document, and `devflow` records it with `--approved` after they did.",
+            change.path
+        )),
         _ => Decision::Allow,
     }
 }
@@ -69,7 +95,13 @@ fn written_by_a_command(
     protected: &[Protected],
 ) -> Option<&'static str> {
     let of_a_tool = protected.iter().find(|file| {
-        (!from_anywhere || file.from_anywhere) && file.path.split('/').eq(parts.iter().copied())
+        (!from_anywhere || file.from_anywhere)
+            && file.path.split('/').count() == parts.len()
+            && file
+                .path
+                .split('/')
+                .zip(parts)
+                .all(|(a, b)| a.eq_ignore_ascii_case(b))
     });
     match parts {
         [".git", "hooks", ..] => Some("a git hook of devflow"),
@@ -84,28 +116,34 @@ fn written_by_a_command(
 /// What is written into a file by a redirection of the shell (`>` and `>>`). The content cannot
 /// be seen, so a file that a command writes is refused, and a file whose content decides is asked.
 pub fn redirect(path: &str, protected: &[Protected]) -> Decision {
-    written_into(path, "a redirection into", protected)
+    write_to(path, protected, "a redirection into")
 }
 
-/// The same for a file that a command creates itself, such as `touch`: `how` starts the message.
-pub fn written_into(path: &str, how: &str, protected: &[Protected]) -> Decision {
-    if path.starts_with("/dev/") {
-        return Decision::Allow;
-    }
-    let from_anywhere = path.starts_with('/');
-    let mut parts: Vec<&str> = Vec::new();
+/// The same for any command that writes `path` without its content being seen; `how` names the
+/// way in the message, such as `a redirection into`.
+pub fn write_to(path: &str, protected: &[Protected], how: &str) -> Decision {
+    let absolute = path.starts_with('/');
+    let mut escaped = false;
+    let mut lower: Vec<String> = Vec::new();
     for part in path.split('/') {
         match part {
             "" | "." => {}
             ".." => {
-                // Above the place where it starts, a relative path leaves the project.
-                if parts.pop().is_none() && !from_anywhere {
-                    return Decision::Allow;
+                // Above the place where it starts, a relative path can lead back into the
+                // project by its name, as an absolute path can.
+                if lower.pop().is_none() && !absolute {
+                    escaped = true;
                 }
             }
-            other => parts.push(other),
+            other => lower.push(other.to_ascii_lowercase()),
         }
     }
+    let parts: Vec<&str> = lower.iter().map(String::as_str).collect();
+    // A stream, judged after the path is cleaned: `/dev/../home/me/x` is not one.
+    if absolute && parts.first() == Some(&"dev") {
+        return Decision::Allow;
+    }
+    let from_anywhere = absolute || escaped;
     // An absolute path can lead to the project from any depth.
     let starts: Vec<usize> = match from_anywhere {
         true => (0..parts.len()).collect(),
@@ -120,16 +158,26 @@ pub fn written_into(path: &str, how: &str, protected: &[Protected]) -> Decision 
         }
     }
     for at in &starts {
+        if matches!(
+            &parts[*at..],
+            ["docs", "product.md"] | ["docs", "plan", "plan.md"] | ["docs", "plan", _, "epic.md"]
+        ) {
+            return Decision::Block(format!(
+                "{how} {path} is refused: it could turn a draft into an approved document, and a \
+                 command hides the content; only the developer approves a document. Use the \
+                 editor of the agent for any other change."
+            ));
+        }
         let decides = match &parts[*at..] {
             [".devflow", "config.yml"] | ["docs", "coding-standards.md"] => true,
             ["docs", "plan", _, "tasks.md"] => true,
-            ["AGENTS.md" | ".gitignore"] => !from_anywhere,
+            ["agents.md" | ".gitignore"] => !from_anywhere,
             _ => false,
         };
         if decides {
             return Decision::Ask(format!(
-                "{how} {path} changes a file whose content decides, and the shell \
-                 hides the content; use the editor of the agent, so that the change can be seen."
+                "{how} {path} changes a file whose content decides, and a command hides the \
+                 content; use the editor of the agent, so that the change can be seen."
             ));
         }
     }
@@ -195,7 +243,8 @@ fn unreadable(old: Option<ReadError>, new: Option<ReadError>) -> Decision {
     Decision::Ask(format!("{said}, so the change is asked."))
 }
 
-/// A command that is there may not be changed or taken away; one that is missing may be filled in.
+/// A command that is there may not be changed or taken away. One that is missing may be filled
+/// in, but that is asked too, once for the whole write. A command that does nothing is refused.
 fn config_file(change: &Change<'_>) -> Decision {
     let ask = |what: &str| {
         Decision::Ask(format!(
@@ -214,10 +263,22 @@ fn config_file(change: &Change<'_>) -> Decision {
     let moves = "`when` moves the stage in which a check first runs";
     let Some(old) = change.old else {
         return match config::read(change.path, change.new) {
-            Ok(new) if new.raise_version.is_some() => ask(raises),
-            Ok(new) if !new.run.is_empty() => runs,
-            Ok(new) if !new.when.is_empty() => ask(moves),
-            _ => Decision::Allow,
+            Ok(new) => {
+                if let Some(refused) = does_nothing(change, None, &new) {
+                    refused
+                } else if new.raise_version.is_some() {
+                    ask(raises)
+                } else if !new.run.is_empty() {
+                    runs
+                } else if !new.when.is_empty() {
+                    ask(moves)
+                } else if fills(&Config::default(), &new) {
+                    ask(FILLS)
+                } else {
+                    Decision::Allow
+                }
+            }
+            Err(_) => Decision::Allow,
         };
     };
     if old == change.new {
@@ -230,6 +291,9 @@ fn config_file(change: &Change<'_>) -> Decision {
         (Ok(before), Ok(after)) => (before, after),
         (before, after) => return unreadable(before.err(), after.err()),
     };
+    if let Some(refused) = does_nothing(change, Some(&before), &after) {
+        return refused;
+    }
     if before.raise_version != after.raise_version {
         return ask(raises);
     }
@@ -262,7 +326,41 @@ fn config_file(change: &Change<'_>) -> Decision {
     if before.values != after.values {
         return ask("a value that a project may change is changed");
     }
+    if fills(&before, &after) {
+        return ask(FILLS);
+    }
     Decision::Allow
+}
+
+const FILLS: &str = "a command of a check, `setup` or `version` is filled in for the first time; \
+    a command that devflow runs is asked, so the developer sees what runs";
+
+/// The first command of a check that is new or changed and does nothing: the check would be green
+/// and prove nothing.
+fn does_nothing(change: &Change<'_>, before: Option<&Config>, after: &Config) -> Option<Decision> {
+    let (check, command) = after.commands.iter().find(|(check, command)| {
+        checks::does_nothing(command)
+            && before.is_none_or(|before| before.commands.get(*check) != Some(*command))
+    })?;
+    Some(Decision::Block(format!(
+        "{}: the command of `{}` would be `{command}`, which does nothing, so the check would be \
+         green and prove nothing. Write a real command; only the developer gives a reason under \
+         'not_applicable'.",
+        change.path,
+        check.name()
+    )))
+}
+
+/// Whether a command of a check, `setup` or `version` is set where there was none (or an empty one).
+fn fills(before: &Config, after: &Config) -> bool {
+    let set = |text: Option<&String>| text.is_some_and(|text| !text.is_empty());
+    let new_check = after
+        .commands
+        .iter()
+        .any(|(check, command)| !command.is_empty() && !set(before.commands.get(check)));
+    new_check
+        || (set(after.setup.as_ref()) && !set(before.setup.as_ref()))
+        || (set(after.version.as_ref()) && !set(before.version.as_ref()))
 }
 
 /// The statuses and the numbers of a task are written by commands, and the criteria of a task
@@ -499,7 +597,7 @@ Documents: none
         for (old, new) in [
             (Some(with.as_str()), reworded.as_str()),
             (Some(without), "checks:\n  lint: lint it\nrun:\n"),
-            (None, without),
+            (None, "checks:\n"),
             (None, "run:\n"),
         ] {
             assert_eq!(
@@ -567,11 +665,96 @@ Documents: none
     }
 
     #[test]
+    fn e28_t08_c3_a_command_that_does_nothing_is_refused_when_it_is_set_or_changed() {
+        let config = "checks:\n  lint: cargo clippy\n  tests: cargo test\n  build:\n";
+        for (old, new) in [
+            (Some(config), config.replace("cargo clippy", "true")),
+            (
+                Some(config),
+                config.replace("  build:\n", "  build: echo ok\n"),
+            ),
+            (Some(config), config.replace("cargo test", "exit 0")),
+            (None, config.replace("cargo test", "true")),
+            (Some(config), "checks:\n  lint: true\n".to_owned()),
+        ] {
+            let decision = decide_edit(".devflow/config.yml", old, &new);
+            assert!(
+                matches!(&decision, Decision::Block(why) if why.contains("does nothing")),
+                "{new}\n{decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn e28_t08_c3_a_command_that_did_nothing_before_and_stays_is_not_refused() {
+        let old = "checks:\n  lint: true\n  tests: cargo test\n";
+        let decision = decide_edit(
+            ".devflow/config.yml",
+            Some(old),
+            &old.replace("cargo test", "cargo test --all"),
+        );
+        assert!(matches!(decision, Decision::Ask(_)), "{decision:?}");
+        let decision = decide_edit(
+            ".devflow/config.yml",
+            Some(old),
+            &format!("{old}temporary:\n  - tmp/\n"),
+        );
+        assert_eq!(decision, Decision::Allow);
+    }
+
+    #[test]
+    fn e28_t08_c5_a_first_command_is_asked_once_for_the_whole_write() {
+        let config = "checks:\n  lint: cargo clippy\n  build:\n  tests:\n";
+        for (old, new) in [
+            (
+                Some(config),
+                config.replace("  build:\n", "  build: cargo build\n"),
+            ),
+            (
+                Some(config),
+                config.replace("checks:\n", "setup: make\nchecks:\n"),
+            ),
+            (
+                Some(config),
+                config.replace("checks:\n", "version: sh v.sh\nchecks:\n"),
+            ),
+            (
+                Some(config),
+                config.replace("  build:\n  tests:\n", "  build: a\n  tests: b\n"),
+            ),
+            (None, config.replace("  build:\n", "  build: cargo build\n")),
+        ] {
+            let decision = decide_edit(".devflow/config.yml", old, &new);
+            assert!(
+                matches!(&decision, Decision::Ask(why) if why.contains("first time")),
+                "{new}\n{decision:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn e28_t08_c5_a_write_that_fills_in_nothing_new_is_not_asked() {
+        let config = "setup: make\nchecks:\n  lint: cargo clippy\n  build:\n";
+        for (old, new) in [
+            (Some(config), format!("# note\n{config}")),
+            (Some(config), format!("{config}temporary:\n  - tmp/\n")),
+            (
+                Some(config),
+                config.replace("  build:\n", "  build:\n  tests:\n"),
+            ),
+            (None, "checks:\n  lint:\n".to_owned()),
+        ] {
+            let decision = decide_edit(".devflow/config.yml", old, &new);
+            assert_eq!(decision, Decision::Allow, "{new}");
+        }
+    }
+
+    #[test]
     fn e07_t04_c2_what_changes_the_checks_or_what_was_approved_is_asked() {
         let config = "checks:\n  lint: cargo clippy\n  tests: cargo test\n  build:\nnot_applicable:\n  screen: no screens\nvalues:\n  coverage_threshold: 80\n";
         let edit = |to: &str| decide_edit(".devflow/config.yml", Some(config), to);
         for changed in [
-            config.replace("cargo clippy", "true"),
+            config.replace("cargo clippy", "cargo clippy --all"),
             config.replace("  lint: cargo clippy\n", ""),
             config.replace("not_applicable:\n", "not_applicable:\n  coverage: none\n"),
             config.replace("coverage_threshold: 80", "coverage_threshold: 81"),
@@ -580,22 +763,13 @@ Documents: none
             let decision = edit(&changed);
             assert!(is_ask(&decision), "{changed}\n{decision:?}");
         }
-        // A setup that is new is a command that is filled in.
-        assert_eq!(
-            edit(&config.replace("checks:\n", "setup: make\nchecks:\n")),
-            Decision::Allow
-        );
-        // A command may be filled in where there is none, and other lines are free.
-        assert_eq!(
-            edit(&config.replace("  build:\n", "  build: cargo build\n")),
-            Decision::Allow
-        );
+        // Other lines are free.
         assert_eq!(
             edit(&format!("{config}temporary:\n  - tmp/\n")),
             Decision::Allow
         );
         assert_eq!(
-            decide_edit(".devflow/config.yml", None, config),
+            decide_edit(".devflow/config.yml", None, "checks:\n  lint:\n"),
             Decision::Allow
         );
 

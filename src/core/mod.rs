@@ -2,6 +2,7 @@
 
 pub mod adapter;
 pub mod agent;
+pub mod approvals;
 pub mod changes;
 pub mod checks;
 pub mod commit;
@@ -15,6 +16,7 @@ mod entries;
 pub mod epic;
 pub mod fix;
 pub mod forge;
+mod harmless;
 pub mod kit;
 pub mod message;
 pub mod migrate;

@@ -81,7 +81,7 @@ fn e27_t04_c1_a_check_command_runs_without_a_question_and_only_as_a_whole_line()
     let dir = project("lift-c1", GOOD).unwrap();
     assert_all(&dir, &["acme test", "acme prepare && acme lint"], "allow");
     // Another project without the configuration asks the same commands.
-    let plain = project("lift-c1-plain", "checks:\n  format: true\n").unwrap();
+    let plain = project("lift-c1-plain", "checks:\n  format: test -d .\n").unwrap();
     assert_all(&plain, &["acme test", "acme prepare && acme lint"], "ask");
     assert_all(
         &dir,
@@ -165,7 +165,7 @@ fn e27_t04_c4_a_command_that_cannot_be_taken_apart_is_asked_with_an_entry() {
         "ask",
     );
     // A redirection into a protected file is judged as before, with the entry or without.
-    let plain = project("lift-c4-plain", "checks:\n  format: true\n").unwrap();
+    let plain = project("lift-c4-plain", "checks:\n  format: test -d .\n").unwrap();
     for command in [
         "acme run > .claude/settings.json",
         "acme run >> .claude/settings.json",
@@ -207,7 +207,7 @@ fn e27_t04_c5_a_variable_or_a_wrapper_in_front_makes_the_part_not_match() {
 fn e27_t04_c6_an_entry_lifts_only_the_question_for_an_unknown_program() {
     let config = "checks:\n  tests: git push --force\nrun:\n  - git\n  - devflow\n  - rm\n  - gh\n";
     let dir = project("lift-c6", config).unwrap();
-    let plain = project("lift-c6-plain", "checks:\n  format: true\n").unwrap();
+    let plain = project("lift-c6-plain", "checks:\n  format: test -d .\n").unwrap();
     let commands = [
         "git push --force origin work",
         "git push origin main",
@@ -232,7 +232,7 @@ fn e27_t05_c2_the_commands_of_every_language_follow_one_rule() {
     let config = "checks:\n  tests: cargo test --lib\n  lint: npm run lint\n\
                   run:\n  - go test\n  - cargo build\n";
     let dir = project("lift-c5-rule", config).unwrap();
-    let plain = project("lift-c5-plain", "checks:\n  format: true\n").unwrap();
+    let plain = project("lift-c5-plain", "checks:\n  format: test -d .\n").unwrap();
     assert_all(
         &dir,
         &[
@@ -307,7 +307,7 @@ fn e27_t06_c2_the_question_for_an_unknown_program_names_the_error_of_the_configu
 #[test]
 fn e27_t04_c7_the_configuration_read_is_the_one_of_the_project_of_the_command() {
     let with = project("lift-c7-with", GOOD).unwrap();
-    let without = project("lift-c7-without", "checks:\n  format: true\n").unwrap();
+    let without = project("lift-c7-without", "checks:\n  format: test -d .\n").unwrap();
     // The hook runs in one project and the event comes from the other.
     for (runs_in, command_of, expected) in [(&without, &with, "allow"), (&with, &without, "ask")] {
         let input = event(command_of, "Bash", "{\"command\":\"acme run\"}", Some("m"));

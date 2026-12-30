@@ -43,6 +43,9 @@ pub const WORK: &str = "develop";
 /// The branch that holds the released versions.
 pub const MAIN: &str = "main";
 
+/// The start of the name of every branch that changes the kit of a project.
+pub const BRANCH_PREFIX: &str = "kit/";
+
 /// The branch on which devflow enters a project that has commits already.
 pub const INSTALL: &str = "kit/devflow-install";
 

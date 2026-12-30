@@ -26,7 +26,7 @@ The contract is four traits. An adapter implements each method; the line says wh
 - `squash_pull_request` merges it as one commit, only while its head is the commit that was checked.
 - `merge_pull_request` merges it with a merge commit, under the same condition.
 - `pull_state` says whether it is open, merged or closed.
-- `pull_request_base` gives the branch that it merges into.
+- `pull_request_ends` gives the branch that a pull request merges into and the branch that it comes from, by one operation. The hook of the agent uses it to ask for a merge into `main` or `gh-pages` and for a merge of a `kit/` branch; when it fails, the merge is asked.
 - `create_release` publishes the release of a tag with its notes and files.
 - `add_release_files` adds files to the release of a tag and replaces those with the same name. The default refuses it.
 - `start_run` starts the run that builds the release of a tag, looks for it up to a number of seconds and gives its number. It never gives the number of an older run; it gives none when the new one did not show up.
