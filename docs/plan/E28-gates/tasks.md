@@ -34,7 +34,7 @@ Out of scope: the words around the criteria (goal, decisions)
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.5, 6.7)
 
 ## T04 protected-writes
-status: verified | issue: github#435 | branch: feature/E28-T04-protected-writes | pr: | depends: none
+status: completed | issue: github#435 | branch: feature/E28-T04-protected-writes | pr: #436 (e16c6c2) | depends: none
 Goal: No command that passes without a question writes a file that only devflow or the developer writes.
 - [x] E28-T04-C1: Every redirection that writes (`>`, `>>`, `>|`, `>&`, `&>`, `<>`, with a number in front too) has its file as a target, and a copy of a descriptor (`2>&1`, `>&-`) has none.
 - [x] E28-T04-C2: The target is read from the folder that a `cd` in front leads to; when that folder is not known, the redirection is asked.
