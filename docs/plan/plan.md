@@ -190,9 +190,9 @@ Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G04, G16, G27, G2
 
 ### E29 loose-ends
 status: planned | depends: E28
-Goal: The remaining findings are fixed, the developer can allow sub-agents, and all 33 findings are tried again.
-Out of scope: other new features
-Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G02, G08, G11, G12, G22, G25, G26, G28. The last task repeats every finding in the container of the field test and writes down the result of each. Asked by the developer on 2026-12-29: the rule "one agent, no sub-agents" gives way to a number of sub-agents that the developer allows.
+Goal: The remaining findings are fixed, the documents say what the code does, and all 33 findings are tried again.
+Out of scope: other new features; sub-agents, because the rule of one agent stays
+Notes: Findings of `docs/brainstorm/2026-12-28-field-test.md`: G02, G08, G11, G12, G22, G25, G26, G28. The last task repeats every finding in the container of the field test and writes down the result of each. The documents that drift from the code are brought back in line: the head of `docs/devflow-product-plan.md` still says it is a draft and that nothing is built; debts in `docs/plan/debts.md` that look paid but are not marked, such as the `sh -c` of E24 and the runs against the real GitHub of E23, are checked and marked or kept. The debts of the review of E28 (2026-12-31) come in too: a new accepted document written by the editor, `Status: accepted` without a date, `devflow status` after a failed `epic verify` and after the proof is committed, and the demo that `epic accept` does not write again.
 
 ## Not planned yet
 
@@ -219,3 +219,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-28: 0.4.0, E25, E26, E27, E28, E29: The developer approved release 0.4.0 with the epics E25 to E29, which fix the 33 findings of the field test of 0.3.0, instead of a hotfix 0.3.1
 - 2026-12-29: E29: Asked by the developer: E29 also replaces the rule that one agent works alone with a number of sub-agents that the developer allows
 - 2026-12-29: E27: Approved by the developer: the program knows no language, no test tool and no report format; results are plain lines, and when: sets the stage of a check
+- 2026-12-31: E29: Decided by the developer on 2026-12-30 and 2026-12-31: the sub-agents leave E29 and the rule of one agent stays; E29 also brings the documents in line with the code and takes the debts of the review of E28
