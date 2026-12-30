@@ -68,15 +68,15 @@ Out of scope: a change of the table of rights; finding changes of the kit by pat
 Documents: docs/forge-adapters.md (no change: it already names `pull_request_ends`, written with E28-T05), docs/devflow-product-plan.md (section 9) (no change: it already describes the merge of a `kit/` branch, written with E28-T05)
 
 ## T07 docs-branch-code
-status: in_progress | issue: github#443 | branch: feature/E28-T07-docs-branch-code | pr: | depends: none
+status: verified | issue: github#443 | branch: feature/E28-T07-docs-branch-code | pr: | depends: none
 Goal: A `docs/` branch brings no code into `develop`, and an agent does not move a permanent branch with git.
-- [ ] E28-T07-C1: A commit on a `docs/` branch with a file that is not under `docs/`, not Markdown and not `.gitignore` is refused; the files are named with the advice to move the code to an epic; a commit of documents only and a merge commit pass as before.
-- [ ] E28-T07-C2: A `docs/` branch may change `.devflow/config.yml` in a project without code, or when the configuration of `develop` cannot be read; otherwise it is refused.
-- [ ] E28-T07-C3: A push of a `docs/` branch whose changes against `develop` hold such a file is refused.
-- [ ] E28-T07-C4: On `main`, `develop` or `gh-pages`, `git merge`, `rebase`, `reset`, `cherry-pick`, `revert` and `am` of an agent are blocked, and `git pull` when it names another branch than the one it follows.
-- [ ] E28-T07-C5: A command of an agent that moves a permanent branch from another branch (`update-ref`, `branch -f`, `checkout -B`, `switch -C`, `fetch <remote> <ref>:develop`) is blocked.
-- [ ] E28-T07-C6: `git switch develop`, `git pull`, commands that read, and `git merge develop` on an epic branch pass as before.
-- [ ] E28-T07-C7: When a task cannot start because the configuration of an open epic cannot be read, the message names the way over a `docs/` branch.
+- [x] E28-T07-C1: A commit on a `docs/` branch with a file that is not under `docs/`, not Markdown and not `.gitignore` is refused; the files are named with the advice to move the code to an epic; a commit of documents only and a merge commit pass as before.
+- [x] E28-T07-C2: A `docs/` branch may change `.devflow/config.yml` in a project without code, or when the configuration of `develop` cannot be read; otherwise it is refused.
+- [x] E28-T07-C3: A push of a `docs/` branch whose changes against `develop` hold such a file is refused.
+- [x] E28-T07-C4: On `main`, `develop` or `gh-pages`, `git merge`, `rebase`, `reset`, `cherry-pick`, `revert` and `am` of an agent are blocked, and `git pull` when it names another branch than the one it follows.
+- [x] E28-T07-C5: A command of an agent that moves a permanent branch from another branch (`update-ref`, `branch -f`, `checkout -B`, `switch -C`, `fetch <remote> <ref>:develop`) is blocked.
+- [x] E28-T07-C6: `git switch develop`, `git pull`, commands that read, and `git merge develop` on an epic branch pass as before.
+- [x] E28-T07-C7: When a task cannot start because the configuration of an open epic cannot be read, the message names the way over a `docs/` branch.
 Out of scope: stopping the developer in their own terminal
 Documents: docs/commands.md, docs/devflow-product-plan.md (5.1)
 
