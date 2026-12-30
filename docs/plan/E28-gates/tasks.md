@@ -31,7 +31,7 @@ Goal: What the developer approved as the criteria of the epic changes only with 
 - [x] E28-T03-C3: A criterion added to the epic after the approval needs `epic update --approved` too.
 - [x] E28-T03-C4: An epic that was approved without IDs has no such lock.
 Out of scope: the words around the criteria (goal, decisions)
-Documents: docs/commands.md, docs/devflow-product-plan.md (6.5, 6.7)
+Documents: docs/commands.md (no change: it already describes the lock, written with E28-T05), docs/devflow-product-plan.md (6.5, 6.7) (no change: it already describes the lock, written with E28-T05)
 
 ## T04 protected-writes
 status: completed | issue: github#435 | branch: feature/E28-T04-protected-writes | pr: #436 (e16c6c2) | depends: none
