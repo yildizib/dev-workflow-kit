@@ -24,7 +24,7 @@ Out of scope: the check of the form (T01); the lock (T03)
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.8)
 
 ## T03 epic-criteria-locked
-status: verified | issue: github#439 | branch: feature/E28-T03-epic-criteria-locked | pr: | depends: T01
+status: completed | issue: github#439 | branch: feature/E28-T03-epic-criteria-locked | pr: #440 (df04032) | depends: T01
 Goal: What the developer approved as the criteria of the epic changes only with the developer.
 - [x] E28-T03-C1: `epic check` refuses a criterion of the approved epic that is gone, changed or relabelled, and names it and `devflow epic update`.
 - [x] E28-T03-C2: `epic update` shows a changed criterion of the epic beside those of the tasks, and `epic update --approved "<reason>"` records it in the change log.
