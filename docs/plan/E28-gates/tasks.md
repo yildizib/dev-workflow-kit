@@ -57,15 +57,15 @@ Out of scope: an agent that writes the mark on purpose
 Documents: docs/commands.md, docs/agent-adapters.md, docs/devflow-product-plan.md (section 9)
 
 ## T06 kit-merge-asked
-status: planned | issue: | branch: | pr: | depends: none
+status: verified | issue: github#441 | branch: feature/E28-T06-kit-merge-asked | pr: | depends: none
 Goal: A merge of a `kit/` branch is always the developer's.
-- [ ] E28-T06-C1: The merge of a pull request whose head is a `kit/` branch is asked, whatever its base, also when the right for merges is granted.
-- [ ] E28-T06-C2: The merge of a pull request from another head into `develop` is asked no more than before.
-- [ ] E28-T06-C3: When the head cannot be found, the merge is asked.
-- [ ] E28-T06-C4: The contract of the host gives base and head by one operation; the adapters, the list of operations and docs/forge-adapters.md agree, and the core names no host.
-- [ ] E28-T06-C5: A local `git merge` or `git pull` that names a `kit/` branch, here or on a remote, is asked on any branch.
+- [x] E28-T06-C1: The merge of a pull request whose head is a `kit/` branch is asked, whatever its base, also when the right for merges is granted.
+- [x] E28-T06-C2: The merge of a pull request from another head into `develop` is asked no more than before.
+- [x] E28-T06-C3: When the head cannot be found, the merge is asked.
+- [x] E28-T06-C4: The contract of the host gives base and head by one operation; the adapters, the list of operations and docs/forge-adapters.md agree, and the core names no host.
+- [x] E28-T06-C5: A local `git merge` or `git pull` that names a `kit/` branch, here or on a remote, is asked on any branch.
 Out of scope: a change of the table of rights; finding changes of the kit by path
-Documents: docs/forge-adapters.md, docs/devflow-product-plan.md (section 9)
+Documents: docs/forge-adapters.md (no change: it already names `pull_request_ends`, written with E28-T05), docs/devflow-product-plan.md (section 9) (no change: it already describes the merge of a `kit/` branch, written with E28-T05)
 
 ## T07 docs-branch-code
 status: planned | issue: | branch: | pr: | depends: none
