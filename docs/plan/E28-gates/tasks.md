@@ -92,7 +92,7 @@ Out of scope: judging whether a real command is a good test
 Documents: docs/commands.md (no change: written with E28-T05), docs/devflow-product-plan.md (no change: written with E28-T05)
 
 ## T09 close-the-gates
-status: planned | issue: | branch: | pr: | depends: T01, T02, T03, T04, T05, T06, T07, T08
+status: in_progress | issue: github#447 | branch: feature/E28-T09-close-the-gates | pr: | depends: T01, T02, T03, T04, T05, T06, T07, T08
 Goal: Each criterion of the epic has its test, and the findings are tried again.
 - [ ] E28-T09-C1: For each criterion E28-C1 to E28-C9 a functional test of the real program that carries its ID passes.
 - [ ] E28-T09-C2 [manual]: In the container of the field test, G04, G16, G27, G29, G32 and G33 are tried again with a Node project, and the result of each is written into the field test note; the log is shown to the developer.

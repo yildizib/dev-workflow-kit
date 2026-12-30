@@ -259,3 +259,34 @@ fn e28_t02_c6_an_epic_without_ids_is_accepted_as_before() -> io::Result<()> {
     assert!(!read(&dir, PROOF)?.contains("| E02-C"));
     Ok(())
 }
+
+#[test]
+fn e28_c3_epic_accept_asks_for_the_open_criterion_and_the_demo_lists_the_criteria() -> io::Result<()>
+{
+    let dir = ready_with_own_criteria("e28-c3")?;
+    let proof = read(&dir, PROOF)?;
+    let demo = proof.split("## Demo").nth(1).unwrap_or_default();
+    for line in [
+        "- E02-C1 [epic]: A card is accepted.: green",
+        "- E02-C3 [manual]: The payment looks right.: open",
+    ] {
+        assert!(demo.lines().any(|other| other == line), "{line}\n{demo}");
+    }
+    let (code, text) = accept(&dir, "no\n")?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("E02-C3 [manual]: The payment looks right."),
+        "{text}"
+    );
+    let (code, text) = accept(&dir, "yes\nyes\n")?;
+    assert_eq!(code, Some(0), "{text}");
+    let row = "| E02-C3 [manual] | The payment looks right. | answer of the developer on ";
+    let proof = read(&dir, PROOF)?;
+    assert!(
+        proof
+            .lines()
+            .any(|line| line.starts_with(row) && line.ends_with(" | yes |")),
+        "{proof}"
+    );
+    Ok(())
+}

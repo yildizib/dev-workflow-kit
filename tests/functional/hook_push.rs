@@ -348,3 +348,42 @@ fn e28_t07_c3_a_documents_branch_with_code_against_develop_is_not_pushed() {
     // The history still holds it, but the changes against develop are documents.
     assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
 }
+
+#[test]
+fn e28_c8_a_documents_branch_with_code_is_refused_and_develop_cannot_be_moved() {
+    let (dir, remote) = with_remote("e28-c8").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
+        .unwrap();
+    fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+    dir.git(&["add", "main.rs"]).unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    let output = git(&dir, &["commit", "--quiet", "--message=Code"]).unwrap();
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("takes documents only"), "{message}");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD"]).unwrap(), head);
+    // Committed past the hook, it is refused on the way out.
+    commit(&dir, "Code").unwrap();
+    let output = push(&dir, &["origin", "HEAD"]).unwrap();
+    assert_refused(&remote, &output, "takes documents only").unwrap();
+
+    let answer = |command: &str| {
+        let input = crate::hook_tool::shell(&dir, command);
+        crate::hook_tool::try_answer(&dir, &input).unwrap()
+    };
+    for command in [
+        "git update-ref refs/heads/develop HEAD",
+        "git branch -f develop HEAD",
+        "git checkout -B develop",
+        "git switch -C develop",
+        "git fetch . HEAD:develop",
+    ] {
+        let (word, why) = answer(command);
+        assert_eq!(word, "deny", "{command}: {why}");
+    }
+    dir.git(&["checkout", "--quiet", "develop"]).unwrap();
+    for command in ["git merge docs/idea", "git reset --hard docs/idea"] {
+        let (word, why) = answer(command);
+        assert_eq!(word, "deny", "{command}: {why}");
+    }
+}

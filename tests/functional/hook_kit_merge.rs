@@ -148,3 +148,26 @@ fn e28_t06_c5_a_local_merge_or_pull_of_a_kit_branch_is_asked_with_the_rights_gra
         assert_eq!(word, "allow", "{command}: {why}");
     }
 }
+
+#[test]
+fn e28_c7_a_merge_of_a_kit_branch_is_always_asked_by_a_pull_request_and_by_git() {
+    let dir = project("e28-c7").unwrap();
+    for command in ["gh pr merge 2 --squash", "gh pr merge 3 --merge"] {
+        let (word, text) = answer(&dir, command).unwrap();
+        assert_eq!(word, "ask", "{command}: {text}");
+    }
+    let (word, text) = answer(&dir, "gh pr merge 1 --squash").unwrap();
+    assert_eq!(word, "allow", "{text}");
+    for branch in ["epic/E01-x", "develop"] {
+        if branch == "develop" {
+            dir.git(&["checkout", "--quiet", "-b", "develop"]).unwrap();
+        }
+        for command in [
+            "git merge kit/devflow-update",
+            "git pull origin kit/devflow-update",
+        ] {
+            let (word, why) = try_answer(&dir, &shell(&dir, command)).unwrap();
+            assert_eq!(word, "ask", "{branch}: {command}: {why}");
+        }
+    }
+}

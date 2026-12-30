@@ -32,7 +32,7 @@ fn assert_passed(output: &Output) {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
-trait Code {
+pub trait Code {
     fn log(&self) -> std::path::PathBuf;
     fn logged(&self) -> io::Result<String>;
     fn write_code(&self, file: &str, text: &str) -> io::Result<()>;

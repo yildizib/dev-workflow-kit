@@ -293,3 +293,75 @@ fn e28_t05_c7_no_hand_turns_a_draft_into_an_approved_document() -> io::Result<()
     }
     Ok(())
 }
+
+#[test]
+fn e28_c5_an_approval_runs_only_after_the_question_for_its_content_and_uses_the_mark_up()
+-> io::Result<()> {
+    let dir = waiting("e28-c5")?;
+    let (code, text) = run(&dir, &APPROVE)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains(REFUSED), "{text}");
+    assert_eq!(hook(&dir, &line(&APPROVE))?, "ask");
+    let (code, text) = run(&dir, &APPROVE)?;
+    assert_eq!(code, Some(0), "{text}");
+    let (code, text) = run(&dir, &APPROVE)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains(REFUSED), "{text}");
+
+    // The mark is for the content that was asked.
+    let dir = waiting("e28-c5-content")?;
+    assert_eq!(hook(&dir, &line(&APPROVE))?, "ask");
+    change_the_tasks(&dir)?;
+    let (code, text) = run(&dir, &APPROVE)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains(REFUSED), "{text}");
+
+    // A command that stops half way keeps it.
+    let dir = waiting("e28-c5-half")?;
+    dir.script(".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n")?;
+    assert_eq!(hook(&dir, &line(&APPROVE))?, "ask");
+    let (code, text) = run(&dir, &APPROVE)?;
+    assert_ne!(code, Some(0), "{text}");
+    assert!(!text.contains(REFUSED), "{text}");
+    fs::remove_file(dir.path().join(".git/hooks/pre-commit"))?;
+    let (code, text) = run(&dir, &APPROVE)?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e28_c6_no_agent_approves_a_document_and_no_unasked_command_writes_a_protected_file()
+-> io::Result<()> {
+    let dir = waiting("e28-c6")?;
+    let accepted = "Status: accepted (2026-12-31)";
+    for file in [
+        "docs/product.md".to_owned(),
+        "docs/plan/plan.md".to_owned(),
+        format!("{FOLDER}/epic.md"),
+    ] {
+        fs::write(
+            dir.path().join(&file),
+            "# A\n\nStatus: draft\n\nGoal: one.\n",
+        )?;
+        let (word, why) = edited(&dir, &file, "Status: draft", accepted)?;
+        assert_eq!(word, "deny", "{file}: {why}");
+        let command = format!("echo '{accepted}' > {file}");
+        assert_eq!(hook(&dir, &command)?, "deny", "{command}");
+    }
+    fs::create_dir_all(dir.path().join(".git/devflow"))?;
+    fs::write(dir.path().join(".git/devflow/rights"), "git:commit\n")?;
+    for command in [
+        "echo x >| .git/devflow/rights",
+        "echo x &> .git/devflow/rights",
+        "cd .git/devflow && echo x > rights",
+        "sort -o .git/devflow/rights README",
+        "touch .git/devflow/rights",
+    ] {
+        assert_ne!(hook(&dir, command)?, "allow", "{command}");
+    }
+    assert_eq!(
+        fs::read_to_string(dir.path().join(".git/devflow/rights"))?,
+        "git:commit\n"
+    );
+    Ok(())
+}
