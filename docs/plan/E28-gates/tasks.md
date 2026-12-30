@@ -44,7 +44,7 @@ Out of scope: what a program of `run:` or of a check does itself
 Documents: docs/commands.md
 
 ## T05 approval-mark
-status: verified | issue: github#437 | branch: feature/E28-T05-approval-mark | pr: | depends: T04
+status: completed | issue: github#437 | branch: feature/E28-T05-approval-mark | pr: #438 (1435579) | depends: T04
 Goal: The command of an approval works for an agent only after the hook asked the developer, and no approval is written by hand.
 - [x] E28-T05-C1: The commands with `--approved` of `product check`, `plan check`, `plan change`, `epic start`, `epic update` and `epic cancel` are refused for a marked agent or without a terminal when no valid mark is there; in the terminal of the developer they run as before.
 - [x] E28-T05-C2: When the hook of a tool that can ask asks for such a command, it leaves a mark for this command and this content, and the command runs with it.
