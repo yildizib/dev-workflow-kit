@@ -24,14 +24,14 @@ Out of scope: the check of the form (T01); the lock (T03)
 Documents: docs/commands.md, docs/devflow-product-plan.md (6.8)
 
 ## T03 epic-criteria-locked
-status: planned | issue: | branch: | pr: | depends: T01
+status: verified | issue: github#439 | branch: feature/E28-T03-epic-criteria-locked | pr: | depends: T01
 Goal: What the developer approved as the criteria of the epic changes only with the developer.
-- [ ] E28-T03-C1: `epic check` refuses a criterion of the approved epic that is gone, changed or relabelled, and names it and `devflow epic update`.
-- [ ] E28-T03-C2: `epic update` shows a changed criterion of the epic beside those of the tasks, and `epic update --approved "<reason>"` records it in the change log.
-- [ ] E28-T03-C3: A criterion added to the epic after the approval needs `epic update --approved` too.
-- [ ] E28-T03-C4: An epic that was approved without IDs has no such lock.
+- [x] E28-T03-C1: `epic check` refuses a criterion of the approved epic that is gone, changed or relabelled, and names it and `devflow epic update`.
+- [x] E28-T03-C2: `epic update` shows a changed criterion of the epic beside those of the tasks, and `epic update --approved "<reason>"` records it in the change log.
+- [x] E28-T03-C3: A criterion added to the epic after the approval needs `epic update --approved` too.
+- [x] E28-T03-C4: An epic that was approved without IDs has no such lock.
 Out of scope: the words around the criteria (goal, decisions)
-Documents: docs/commands.md, docs/devflow-product-plan.md (6.5, 6.7)
+Documents: docs/commands.md (no change: it already describes the lock, written with E28-T05), docs/devflow-product-plan.md (6.5, 6.7) (no change: it already describes the lock, written with E28-T05)
 
 ## T04 protected-writes
 status: completed | issue: github#435 | branch: feature/E28-T04-protected-writes | pr: #436 (e16c6c2) | depends: none
