@@ -260,3 +260,16 @@ fn e26_t01_c3_an_open_task_keeps_the_branch_of_its_status_line() -> io::Result<(
     assert!(tasks(&dir)?.contains(&format!("branch: {old} |")));
     Ok(())
 }
+
+#[test]
+fn e28_t07_c7_a_configuration_that_cannot_be_read_names_the_way_over_a_docs_branch() {
+    let dir = project("task-start-config", EPIC).unwrap();
+    fs::create_dir_all(dir.path().join(".devflow")).unwrap();
+    fs::write(dir.path().join(".devflow/config.yml"), "{ not: [valid\n").unwrap();
+    dir.commit_all().unwrap();
+    let (code, text) = run(&dir, &["task", "start", "E02-T01"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains(".devflow/config.yml"), "{text}");
+    assert!(text.contains("docs/<topic>"), "{text}");
+    assert!(text.contains("pull request into develop"), "{text}");
+}

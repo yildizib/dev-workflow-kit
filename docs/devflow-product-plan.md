@@ -77,7 +77,7 @@ The journey is a loop: stage 11 feeds stages 1 to 3.
 | `gh-pages` | (own history) | pull request from a `pages/` branch | squash | always |
 | `epic/E03-payment` | `develop` | pull requests of its tasks; commits that touch only the plan folder; merges from `develop` | squash per task | until the epic is in `develop` |
 | `feature/E03-T02-...` | the epic branch | commits | | until merged |
-| `docs/<topic>` | `develop` | commits (plan and documents only, `AGENTS.md` included) | | until merged |
+| `docs/<topic>` | `develop` | commits (plan and documents only, `AGENTS.md` included; never code, and `.devflow/config.yml` only while `develop` has no code or its configuration cannot be read) | | until merged |
 | `pages/<topic>` | `gh-pages` | commits (published pages only) | | until merged |
 | `kit/<topic>` | `develop` | commits made by `devflow init` and `devflow migrate` (kit, hooks, configuration) | | until merged |
 | `release/<version>` | `develop` | pull requests of fix epics; the version commit written by devflow | squash per fix | until merged into `main` and back into `develop` |
