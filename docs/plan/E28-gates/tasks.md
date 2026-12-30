@@ -57,7 +57,7 @@ Out of scope: an agent that writes the mark on purpose
 Documents: docs/commands.md, docs/agent-adapters.md, docs/devflow-product-plan.md (section 9)
 
 ## T06 kit-merge-asked
-status: verified | issue: github#441 | branch: feature/E28-T06-kit-merge-asked | pr: | depends: none
+status: completed | issue: github#441 | branch: feature/E28-T06-kit-merge-asked | pr: #442 (81b36db) | depends: none
 Goal: A merge of a `kit/` branch is always the developer's.
 - [x] E28-T06-C1: The merge of a pull request whose head is a `kit/` branch is asked, whatever its base, also when the right for merges is granted.
 - [x] E28-T06-C2: The merge of a pull request from another head into `develop` is asked no more than before.
