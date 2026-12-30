@@ -17,6 +17,15 @@ pub struct PullRequest {
     pub merge_commit: Option<String>,
 }
 
+/// The two branches of a pull request, by their names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullEnds {
+    /// The branch that it merges into.
+    pub base: String,
+    /// The branch that it comes from.
+    pub head: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Open,
@@ -38,7 +47,7 @@ pub const OPERATIONS: [&str; 16] = [
     "squash_pull_request",
     "merge_pull_request",
     "pull_state",
-    "pull_request_base",
+    "pull_request_ends",
     "create_release",
     "add_release_files",
     "start_run",
@@ -120,8 +129,8 @@ pub trait CodeHost {
 
     fn pull_state(&self, dir: &Path, number: u64) -> Result<Pull, String>;
 
-    /// The branch that a pull request merges into.
-    fn pull_request_base(&self, dir: &Path, number: u64) -> Result<String, String>;
+    /// The branch that a pull request merges into and the branch that it comes from.
+    fn pull_request_ends(&self, dir: &Path, number: u64) -> Result<PullEnds, String>;
 
     /// Publishes the release of an existing tag with its notes and the files that go with it.
     fn create_release(
@@ -351,9 +360,12 @@ mod tests {
             self.note(&format!("pull_state {number}"));
             Ok(Pull::Merged)
         }
-        fn pull_request_base(&self, _: &Path, number: u64) -> Result<String, String> {
-            self.note(&format!("pull_request_base {number}"));
-            Ok("develop".to_owned())
+        fn pull_request_ends(&self, _: &Path, number: u64) -> Result<PullEnds, String> {
+            self.note(&format!("pull_request_ends {number}"));
+            Ok(PullEnds {
+                base: "develop".to_owned(),
+                head: "feature/x".to_owned(),
+            })
         }
         fn create_release(
             &self,
@@ -420,7 +432,13 @@ mod tests {
         assert_eq!(host.squash_pull_request(dir, 3, "abc", "s", "b"), Ok(()));
         assert_eq!(host.merge_pull_request(dir, 3, "abc", "s", "b"), Ok(()));
         assert_eq!(host.pull_state(dir, 3), Ok(Pull::Merged));
-        assert_eq!(host.pull_request_base(dir, 3), Ok("develop".to_owned()));
+        assert_eq!(
+            host.pull_request_ends(dir, 3),
+            Ok(PullEnds {
+                base: "develop".to_owned(),
+                head: "feature/x".to_owned()
+            })
+        );
         assert_eq!(
             host.create_release(dir, "v1.0.0", "t", Path::new("n.md"), &[]),
             Ok(())
@@ -515,8 +533,11 @@ mod tests {
             fn pull_state(&self, _: &Path, _: u64) -> Result<Pull, String> {
                 Ok(Pull::Open)
             }
-            fn pull_request_base(&self, _: &Path, _: u64) -> Result<String, String> {
-                Ok("develop".to_owned())
+            fn pull_request_ends(&self, _: &Path, _: u64) -> Result<PullEnds, String> {
+                Ok(PullEnds {
+                    base: "develop".to_owned(),
+                    head: "feature/x".to_owned(),
+                })
             }
             fn create_release(
                 &self,

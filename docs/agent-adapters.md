@@ -24,6 +24,12 @@ An adapter fills the trait `Adapter` in `src/core/adapter.rs`. The trait has no 
 | `terminal_proof` | what a real session showed about the commands of a tool with no mark: that they do not come from an interactive terminal. `setup check` prints it, or a warning when it is `None` (the default) |
 | `hooks_note` | what the developer must know once the hooks are set up, when the tool does not run them at once (a review, a trust); `status` says it. The default is nothing |
 
+## The mark of an approval
+
+The commands that record an approval (`product check`, `plan check`, `plan change`, `epic start`, `epic update` and `epic cancel` with `--approved`) run for an agent only with a **mark of approval**. No adapter has to write it: the hook of a tool that `can_ask` leaves it when it asks the developer for that command, and the command that follows finds it. The mark is for the same words, the same reason, the same content of the documents and a short time. A success uses it up; a command that stopped half way keeps it, so its second run is not asked again while the content is the same. After a no the hook asks again.
+
+A tool that cannot ask (Codex, OpenCode) has the ask turned into a block, so it leaves no mark and the command is refused with the advice to run it in a terminal. An approval command that stands as a check or in `run:` is still asked, so the question reaches the developer.
+
 ## How to add one
 
 1. Write `src/adapters/agents/<name>.rs` with a struct that fills the trait. Keep everything of the tool there: its JSON or text, its tool names, its settings file, its version check.

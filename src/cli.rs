@@ -1,6 +1,7 @@
 //! The command line: finds the command, runs it and gives the exit code.
 
 mod agents;
+mod approvals;
 mod brainstorm;
 mod documents;
 mod epic;
@@ -190,8 +191,23 @@ pub fn start(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exi
 
 /// Runs the command in `args` (without the program name).
 pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Exit {
+    let words: Vec<String> = args
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let mark = match approvals::enter(&words) {
+        Ok(mark) => mark,
+        Err(why) => {
+            let _ = writeln!(err, "devflow: {why}");
+            return Exit::Refused;
+        }
+    };
     // Output that cannot be written is an error: a result nobody saw is not a pass.
-    dispatch(args, out, err).unwrap_or(Exit::Error)
+    let exit = dispatch(args, out, err).unwrap_or(Exit::Error);
+    if exit == Exit::Passed {
+        mark.used_up();
+    }
+    exit
 }
 
 /// The names of the agent tools that devflow knows, joined.

@@ -24,6 +24,17 @@ fn all() -> [&'static str; 4] {
 }
 
 fn decide_for(command: &str, granted: &[&str], base: Option<&str>) -> Decision {
+    // A pull request that is known comes from an ordinary branch.
+    let head = base.map(|_| "feature/x");
+    decide_ends(command, granted, base, head)
+}
+
+fn decide_ends(
+    command: &str,
+    granted: &[&str],
+    base: Option<&str>,
+    head: Option<&str>,
+) -> Decision {
     let rights = rights(granted);
     let complete = || Proof::Complete;
     let hosts = forges::programs();
@@ -31,6 +42,7 @@ fn decide_for(command: &str, granted: &[&str], base: Option<&str>) -> Decision {
         rights: &rights,
         branch: FEATURE,
         pull_request_base: base,
+        pull_request_head: head,
         proof: &complete,
         protected: &[],
         hosts: &hosts,
@@ -88,6 +100,50 @@ fn e22_t06_c2_a_release_is_the_developers_and_a_merge_into_a_permanent_branch_to
     assert_eq!(decide_for(merge, &all(), Some("develop")), Decision::Allow);
     // What it merges into must be known.
     assert!(is_ask(&decide_for(merge, &all(), None)));
+}
+
+#[test]
+fn e28_t06_c1_the_merge_of_a_kit_branch_is_asked_whatever_its_base_and_the_rights() {
+    let merge = "gh pr merge 4 --squash";
+    for base in ["develop", "main", "gh-pages", "epic/E01-x"] {
+        let decision = decide_ends(merge, &all(), Some(base), Some("kit/devflow-update"));
+        assert!(is_ask(&decision), "{base}: {decision:?}");
+    }
+    let decision = decide_ends(merge, &all(), Some("develop"), Some("kit/anything"));
+    assert!(matches!(decision, Decision::Ask(text) if text.contains("`kit/` branch")));
+}
+
+#[test]
+fn e28_t06_c2_the_merge_of_another_head_into_develop_is_asked_no_more_than_before() {
+    let merge = "gh pr merge 4 --squash";
+    for head in [
+        "feature/E01-T01-x",
+        "epic/E01-x",
+        "docs/x",
+        "fix/kit",
+        "kitchen/x",
+    ] {
+        assert_eq!(
+            decide_ends(merge, &all(), Some("develop"), Some(head)),
+            Decision::Allow,
+            "{head}"
+        );
+    }
+    // Without the right it is asked, as before.
+    assert!(is_ask(&decide_ends(
+        merge,
+        &["issue"],
+        Some("develop"),
+        Some("feature/x")
+    )));
+}
+
+#[test]
+fn e28_t06_c3_a_merge_whose_head_cannot_be_found_is_asked() {
+    let merge = "gh pr merge 4 --squash";
+    assert!(is_ask(&decide_ends(merge, &all(), None, None)));
+    assert!(is_ask(&decide_ends(merge, &all(), Some("develop"), None)));
+    assert!(is_ask(&decide_ends(merge, &all(), None, Some("feature/x"))));
 }
 
 #[test]

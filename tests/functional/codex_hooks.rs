@@ -22,7 +22,7 @@ fn project(name: &str) -> io::Result<TempDir> {
     fs::create_dir_all(dir.path().join(".devflow"))?;
     fs::write(
         dir.path().join(".devflow/config.yml"),
-        "checks:\n  format: true\n",
+        "checks:\n  format: test -d .\n",
     )?;
     fs::write(dir.path().join("README"), "x")?;
     dir.commit_all()?;
@@ -63,6 +63,12 @@ fn event(dir: &TempDir, tool: &str, input: &str) -> String {
         "{{\"session_id\":\"s-1\",\"model\":\"gpt\",\"cwd\":{:?},\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"{tool}\",\"tool_input\":{input}}}",
         dir.path().display().to_string()
     )
+}
+
+/// What the hook answers to Codex before this command line.
+pub fn before_a_command(dir: &TempDir, command: &str) -> io::Result<String> {
+    let input = format!("{{\"command\":{command:?}}}");
+    hook(dir, "pre-tool-use", &event(dir, "Bash", &input))
 }
 
 #[test]

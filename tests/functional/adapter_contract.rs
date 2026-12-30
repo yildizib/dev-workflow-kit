@@ -129,6 +129,7 @@ fn decide(
         rights: &rights,
         branch: Some("work"),
         pull_request_base: None,
+        pull_request_head: None,
         proof: &proven,
         protected,
         hosts: &[],

@@ -7,7 +7,7 @@ use crate::repository::TempDir;
 
 /// A new project whose hooks git calls on every branch, also on the one without the kit.
 pub fn project(name: &str) -> io::Result<TempDir> {
-    project_with(name, ["true"; 4])
+    project_with(name, ["test -d ."; 4])
 }
 
 /// Its commands for the checks of a commit: format, lint, unused imports and compile.

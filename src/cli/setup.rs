@@ -140,6 +140,10 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
                 without_command = true;
                 writeln!(out, "empty")?;
             }
+            Setting::Nothing(command) => {
+                without_command = true;
+                writeln!(out, "{}", checks::NOTHING.replace("{command}", command))?;
+            }
             Setting::Missing => {
                 without_command = true;
                 writeln!(out, "missing")?;

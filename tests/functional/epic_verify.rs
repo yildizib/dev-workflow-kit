@@ -543,7 +543,8 @@ fn e25_t04_c2_epic_verify_finds_no_package_of_the_working_copy() -> io::Result<(
 fn e27_t01_c2_a_functional_test_alone_proves_the_criterion_of_the_epic() -> io::Result<()> {
     let dir = finished("epic-verify-functional")?;
     change(&dir, "tests.sh", &says("passed e02_t01_c1_refuses", 0))?;
-    let functional = |line: &str| CONFIG.replace("sh check.sh functional", &format!("echo {line}"));
+    let functional =
+        |line: &str| CONFIG.replace("sh check.sh functional", &format!("echo {line} | cat"));
     change(
         &dir,
         ".devflow/config.yml",

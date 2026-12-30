@@ -5,6 +5,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use crate::hook_tool::{shell, try_answer};
+
 pub struct TempDir {
     path: PathBuf,
     parent: PathBuf,
@@ -89,6 +91,7 @@ impl TempDir {
 
     /// Like `devflow`, with a name for commits.
     pub fn devflow_with_name(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
+        self.asked_when_approving(args)?;
         let mut command = self.command(env!("CARGO_BIN_EXE_devflow"), dir);
         for who in ["AUTHOR", "COMMITTER"] {
             command
@@ -100,6 +103,8 @@ impl TempDir {
 
     /// The command `devflow` with these arguments, in the folder of the project, not started yet.
     pub fn devflow_command(&self, args: &[&str]) -> Command {
+        // `ask_for` stops the test when the hook does not ask.
+        let _ = self.asked_when_approving(args);
         let mut command = self.command(env!("CARGO_BIN_EXE_devflow"), &self.path);
         for who in ["AUTHOR", "COMMITTER"] {
             command
@@ -111,9 +116,51 @@ impl TempDir {
     }
 
     pub fn devflow(&self, dir: &Path, args: &[&str]) -> io::Result<Output> {
+        self.asked_when_approving(args)?;
         self.command(env!("CARGO_BIN_EXE_devflow"), dir)
             .args(args)
             .output()
+    }
+
+    /// Lets the real hook of Claude Code ask for the command `devflow <args>`, as it does before
+    /// an agent runs a command that records an approval: the hook leaves its mark, and the command
+    /// that follows (with no terminal, as an agent has it) is let in. The hook answers `ask`.
+    pub fn ask_for(&self, args: &[&str]) -> io::Result<()> {
+        self.ask_for_or_let_in(args, false)
+    }
+
+    /// `ask_for`; with `again` the hook may also let in a command that began before and stopped
+    /// half way, as a test that repeats a stopped command does.
+    fn ask_for_or_let_in(&self, args: &[&str], again: bool) -> io::Result<()> {
+        let quote = |word: &str| format!("'{}'", word.replace('\'', "'\\''"));
+        let line = ["devflow".to_owned()]
+            .into_iter()
+            .chain(args.iter().map(|word| quote(word)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let (word, why) = try_answer(self, &shell(self, &line))?;
+        let fine = word == "ask" || (again && word == "allow");
+        assert!(fine, "the hook did not ask for {line}: {word}, {why}");
+        Ok(())
+    }
+
+    /// Lets the hook ask for the command when it records an approval, so that the helpers below
+    /// run it as an agent does after the developer said yes. Another command is left alone.
+    pub fn asked_when_approving(&self, args: &[&str]) -> io::Result<()> {
+        let words: Vec<&str> = args.iter().flat_map(|arg| arg.split_whitespace()).collect();
+        let named = [
+            ["product", "check"],
+            ["plan", "check"],
+            ["plan", "change"],
+            ["epic", "start"],
+            ["epic", "update"],
+            ["epic", "cancel"],
+        ];
+        if words.len() > 2 && named.contains(&[words[0], words[1]]) && words.contains(&"--approved")
+        {
+            self.ask_for_or_let_in(args, true)?;
+        }
+        Ok(())
     }
 
     /// Runs devflow with a name for commits in a terminal of its own, in which `typed` is typed.
