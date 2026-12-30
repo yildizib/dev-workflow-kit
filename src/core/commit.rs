@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use super::kit::{BRANCHES, PAGES, WORK};
+use super::kit::{ALLOWED, BRANCHES, CONFIG, PAGES, WORK};
 
 /// The only folder a commit on an epic branch may touch.
 const PLAN_FOLDER: &str = "docs/plan";
@@ -28,6 +28,8 @@ pub enum Misplaced {
     Files { branch: String, files: Vec<PathBuf> },
     /// An epic branch, and a merge of something else than `develop`.
     Merge { branch: String },
+    /// A documents branch, and files that are not documents.
+    Code { branch: String, files: Vec<PathBuf> },
 }
 
 impl fmt::Display for Misplaced {
@@ -73,6 +75,14 @@ impl fmt::Display for Misplaced {
                 )?;
                 list(f, files)
             }
+            Self::Code { branch, files } => {
+                write!(
+                    f,
+                    "{branch} takes documents only: files under docs/, Markdown files and \
+                     .gitignore. Code belongs to an epic: move these to the branch of a task:"
+                )?;
+                list(f, files)
+            }
             Self::Merge { branch } => write!(
                 f,
                 "only {WORK} is merged into {branch} here; a task enters it by a pull request. \
@@ -90,7 +100,14 @@ pub fn list(f: &mut impl fmt::Write, files: &[PathBuf]) -> fmt::Result {
 }
 
 /// `None` when the commit may be made on `branch`.
-pub fn misplaced(branch: &str, content: Content, by_devflow: bool) -> Option<Misplaced> {
+/// `config_open` tells that a documents branch may change the configuration too: the project has no
+/// code yet, or the configuration of `develop` cannot be read, so no task could ever set it right.
+pub fn misplaced(
+    branch: &str,
+    content: Content,
+    by_devflow: bool,
+    config_open: bool,
+) -> Option<Misplaced> {
     let is_epic = branch.starts_with("epic/");
     let is_permanent = BRANCHES.contains(&branch);
     let branch = branch.to_owned();
@@ -102,6 +119,13 @@ pub fn misplaced(branch: &str, content: Content, by_devflow: bool) -> Option<Mis
         _ if branch.starts_with("release/") => {
             (!by_devflow).then_some(Misplaced::Release { branch })
         }
+        _ if branch.starts_with("docs/") => match content {
+            Content::Merge { .. } => None,
+            Content::Files(files) => {
+                let files = not_documents(files, config_open);
+                (!files.is_empty()).then_some(Misplaced::Code { branch, files })
+            }
+        },
         _ if !is_epic => None,
         Content::Merge { is_from_work } => (!is_from_work).then_some(Misplaced::Merge { branch }),
         Content::Files(files) => {
@@ -110,6 +134,23 @@ pub fn misplaced(branch: &str, content: Content, by_devflow: bool) -> Option<Mis
             (!files.is_empty()).then_some(Misplaced::Files { branch, files })
         }
     }
+}
+
+/// The files that a documents branch does not take.
+pub fn not_documents(files: &[PathBuf], config_open: bool) -> Vec<PathBuf> {
+    let is_document = |file: &&PathBuf| {
+        file.starts_with("docs")
+            || file.extension().is_some_and(|ext| ext == "md")
+            || file.as_path() == Path::new(".gitignore")
+            // The list of released false alarms goes with the document that has one.
+            || file.as_path() == Path::new(ALLOWED)
+            || (config_open && file.as_path() == Path::new(CONFIG))
+    };
+    files
+        .iter()
+        .filter(|file| !is_document(file))
+        .cloned()
+        .collect()
 }
 
 fn is_plan(file: &Path) -> bool {
@@ -123,7 +164,7 @@ mod tests {
     const PLAN: &str = "docs/plan/E03-payment/tasks.md";
 
     fn message(branch: &str, content: Content) -> Option<String> {
-        misplaced(branch, content, false).map(|reason| reason.to_string())
+        misplaced(branch, content, false, false).map(|reason| reason.to_string())
     }
 
     #[test]
@@ -164,7 +205,7 @@ mod tests {
     #[test]
     fn e09_t02_c2_a_release_branch_takes_only_the_commit_that_devflow_writes() {
         let files = Content::Files(&["docs/releases/1.0.0.md".into()]);
-        let text = misplaced("release/1.0.0", files, false)
+        let text = misplaced("release/1.0.0", files, false, false)
             .unwrap()
             .to_string();
         assert!(
@@ -172,8 +213,8 @@ mod tests {
             "{text}"
         );
         let merge = Content::Merge { is_from_work: true };
-        assert!(misplaced("release/1.0.0", merge, false).is_some());
-        assert_eq!(misplaced("release/1.0.0", files, true), None);
+        assert!(misplaced("release/1.0.0", merge, false, false).is_some());
+        assert_eq!(misplaced("release/1.0.0", files, true, false), None);
     }
 
     #[test]
@@ -181,19 +222,52 @@ mod tests {
         for branch in [
             "feature/E03-T01-card",
             "pages/news",
-            "docs/plan",
             "kit/devflow-install",
             "hotfix/E09-crash",
             "main-menu",
         ] {
             assert_eq!(
-                misplaced(branch, Content::Files(&["a".into()]), false),
+                misplaced(branch, Content::Files(&["a".into()]), false, false),
                 None
             );
             let merge = Content::Merge {
                 is_from_work: false,
             };
-            assert_eq!(misplaced(branch, merge, false), None);
+            assert_eq!(misplaced(branch, merge, false, false), None);
         }
+    }
+
+    #[test]
+    fn e28_t07_c1_a_documents_branch_takes_documents_only() {
+        let branch = "docs/plan";
+        let ok = [
+            "docs/a.md",
+            "README.md",
+            ".gitignore",
+            ".devflow/allowed-secrets",
+        ]
+        .map(PathBuf::from);
+        assert_eq!(message(branch, Content::Files(&ok)), None);
+        let merge = Content::Merge {
+            is_from_work: false,
+        };
+        assert_eq!(message(branch, merge), None);
+        let files = ["docs/a.md", "src/lib.rs", ".devflow/config.yml"].map(PathBuf::from);
+        let text = message(branch, Content::Files(&files)).unwrap();
+        assert!(
+            text.ends_with(":\n  src/lib.rs\n  .devflow/config.yml"),
+            "{text}"
+        );
+        assert!(text.contains("epic") || text.contains("task"), "{text}");
+    }
+
+    #[test]
+    fn e28_t07_c2_the_configuration_is_open_only_when_no_task_could_set_it() {
+        let files = [PathBuf::from(".devflow/config.yml")];
+        let content = Content::Files(&files);
+        assert!(misplaced("docs/setup", content, false, false).is_some());
+        assert_eq!(misplaced("docs/setup", content, false, true), None);
+        let code = [PathBuf::from("src/lib.rs")];
+        assert!(misplaced("docs/setup", Content::Files(&code), false, true).is_some());
     }
 }

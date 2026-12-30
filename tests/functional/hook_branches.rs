@@ -207,3 +207,55 @@ fn a_hook_needs_a_name_it_knows() {
         assert!(message.contains(expected), "{message}");
     }
 }
+
+#[test]
+fn e28_t07_c1_a_documents_branch_takes_documents_and_no_code() {
+    let dir = project("branches-docs-code").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
+        .unwrap();
+    for file in ["docs/idea.md", "NOTES.md"] {
+        let output = commit(&dir, file).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{file}: {output:?}");
+    }
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    let output = commit(&dir, "src/main.rs").unwrap();
+    assert_stopped(&dir, &output, "takes documents only", &head).unwrap();
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("src/main.rs"), "{message}");
+    assert!(message.contains("epic"), "{message}");
+}
+
+#[test]
+fn e28_t07_c2_the_configuration_is_open_without_code_and_closed_with_it() {
+    let dir = project("branches-docs-config").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/setup"])
+        .unwrap();
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("{text}\n# a note\n")).unwrap();
+    dir.git(&["add", ".devflow/config.yml"]).unwrap();
+    let output = git(&dir, &["commit", "--quiet", "--message=Config"]).unwrap();
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("takes documents only"),
+        "{output:?}"
+    );
+    dir.git(&["reset", "--quiet", "--hard", "develop"]).unwrap();
+
+    // Code on develop closes the configuration to a documents branch.
+    dir.git(&["checkout", "--quiet", "develop"]).unwrap();
+    fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+    dir.git(&["add", "main.rs"]).unwrap();
+    let output = git(
+        &dir,
+        &["commit", "--quiet", "--no-verify", "--message=Code"],
+    )
+    .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    dir.git(&["checkout", "--quiet", "docs/setup"]).unwrap();
+    dir.git(&["reset", "--quiet", "--hard", "develop"]).unwrap();
+    fs::write(&config, format!("{text}\n# a note\n")).unwrap();
+    dir.git(&["add", ".devflow/config.yml"]).unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    let output = git(&dir, &["commit", "--quiet", "--message=Config"]).unwrap();
+    assert_stopped(&dir, &output, "takes documents only", &head).unwrap();
+}

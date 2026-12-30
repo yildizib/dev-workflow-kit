@@ -145,7 +145,6 @@ fn e03_t06_c2_the_other_branches_need_a_clean_scan_of_every_new_commit() {
     let token = ["ghp_k2Jd8sLq0Zx7Vb4N", "m1Rt6Yw3Pc9Ha5Ge2TfU"].concat();
     let (dir, remote) = with_remote("push-scan").unwrap();
     for (branch, start) in [
-        ("docs/idea", "develop"),
         ("kit/new", "develop"),
         ("epic/E01-start", "develop"),
         ("pages/news", "gh-pages"),
@@ -175,8 +174,7 @@ fn e03_t06_c2_the_other_branches_need_a_clean_scan_of_every_new_commit() {
 fn e03_t06_c2_a_false_alarm_in_a_commit_can_be_released() {
     let token = ["ghp_k2Jd8sLq0Zx7Vb4N", "m1Rt6Yw3Pc9Ha5Ge2TfU"].concat();
     let (dir, remote) = with_remote("push-allow").unwrap();
-    dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
-        .unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "kit/idea"]).unwrap();
     write(&dir, "note.txt", &token).unwrap();
     let output = push(&dir, &["origin", "HEAD"]).unwrap();
     assert_refused(&remote, &output, "note.txt:1:1:").unwrap();
@@ -329,5 +327,24 @@ fn e04_t08_c3_a_docs_branch_with_an_unrecorded_change_is_not_pushed() {
     assert_refused(&remote, &output, "plan.md:5: E01 differs from the approved").unwrap();
     let recorded = changed + "## Change log\n- 2026-12-21: E01: x\n";
     write(&dir, "docs/plan/plan.md", &recorded).unwrap();
+    assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
+}
+
+#[test]
+fn e28_t07_c3_a_documents_branch_with_code_against_develop_is_not_pushed() {
+    let (dir, remote) = with_remote("push-docs-code").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
+        .unwrap();
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    write(&dir, "docs/idea.md", "An idea\n").unwrap();
+    // Committed past the hook of a commit, the code is still stopped on the way out.
+    write(&dir, "main.rs", "fn main() {}\n").unwrap();
+    let output = push(&dir, &["origin", "HEAD"]).unwrap();
+    assert_refused(&remote, &output, "takes documents only").unwrap();
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("main.rs"), "{message}");
+    dir.git(&["rm", "--quiet", "main.rs"]).unwrap();
+    commit(&dir, "Take the code out").unwrap();
+    // The history still holds it, but the changes against develop are documents.
     assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
 }

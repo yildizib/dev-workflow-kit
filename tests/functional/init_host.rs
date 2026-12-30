@@ -192,6 +192,8 @@ fn e26_t02_c4_with_code_the_settings_need_the_check_commands() -> io::Result<()>
     // The code is in the project already, and then only in the same commit.
     for is_there in [true, false] {
         let dir = with_setting(&format!("settings-code-{is_there}"), &["init"], OFF, ON)?;
+        // Code does not belong on a documents branch.
+        dir.git(&["branch", "--move", "feature/E26-T02-settings"])?;
         fs::write(dir.path().join("index.js"), "go()\n")?;
         dir.git(&["add", "index.js"])?;
         if is_there {

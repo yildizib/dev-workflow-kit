@@ -744,6 +744,86 @@ fn is_permanent(branch: &str) -> bool {
     PERMANENT.contains(&branch)
 }
 
+/// The branch a name stands for, without `refs/heads/` and without a leading `+`.
+fn branch_of(name: &str) -> &str {
+    let name = name.trim_start_matches('+');
+    name.strip_prefix("refs/heads/").unwrap_or(name)
+}
+
+/// The words of `args` that are no option.
+fn words<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let mut found = Vec::new();
+    for (at, arg) in args.iter().enumerate() {
+        if *arg == "--" {
+            found.extend(&args[at + 1..]);
+            break;
+        }
+        if !arg.starts_with('-') {
+            found.push(*arg);
+        }
+    }
+    found
+}
+
+/// Why a git command of an agent must not move a permanent branch: on a permanent branch the
+/// commands that bring other commits in, and on any branch the commands that point a permanent
+/// branch at another commit. The only way into these branches is a merged pull request.
+fn moves_a_permanent_branch(
+    sub: &str,
+    args: &[&str],
+    context: &Context<'_>,
+) -> Option<&'static str> {
+    let has = |options: &[&str]| args.iter().any(|arg| options.contains(arg));
+    let names_permanent = |list: &[&str]| list.iter().any(|word| is_permanent(branch_of(word)));
+    let on_permanent = context.branch.is_some_and(is_permanent);
+    let named = words(args);
+    match sub {
+        "update-ref" if names_permanent(&named) => {
+            Some("moving a permanent branch with update-ref")
+        }
+        "branch" if has(&["-f", "--force", "-M", "-C"]) && names_permanent(&named) => {
+            Some("moving a permanent branch with branch --force")
+        }
+        "checkout" if has(&["-B"]) && names_permanent(&named) => {
+            Some("resetting a permanent branch with checkout -B")
+        }
+        "switch" if has(&["-C", "--force-create"]) && names_permanent(&named) => {
+            Some("resetting a permanent branch with switch -C")
+        }
+        "fetch"
+            if named.iter().any(|word| {
+                word.contains(':')
+                    && is_permanent(branch_of(word.rsplit(':').next().unwrap_or(word)))
+            }) =>
+        {
+            Some("fetching into a permanent branch")
+        }
+        "merge" | "rebase" | "cherry-pick" | "revert" | "am"
+            if on_permanent && !has(&["--abort", "--quit"]) =>
+        {
+            Some("changing a permanent branch with git")
+        }
+        "reset" if on_permanent && !args.is_empty() && !after_dashes(args) => {
+            Some("changing a permanent branch with git reset")
+        }
+        "pull" if on_permanent => {
+            // The remote comes first; every word after it names a branch to bring in.
+            let here = context.branch.unwrap_or_default();
+            named
+                .iter()
+                .skip(1)
+                .any(|word| branch_of(word) != here)
+                .then_some("pulling another branch into a permanent branch")
+        }
+        _ => None,
+    }
+}
+
+/// Whether every word of `reset` is a path, which unstages and moves no branch.
+fn after_dashes(args: &[&str]) -> bool {
+    args.first() == Some(&"--")
+}
+
 fn git(rest: &[&str], context: &Context<'_>) -> Step {
     let (Some(sub), args) = subcommand(rest) else {
         return step("git");
@@ -758,6 +838,15 @@ fn git(rest: &[&str], context: &Context<'_>) -> Step {
     let skips_hooks = args
         .iter()
         .any(|arg| *arg == "--no-verify" || (*arg == "-n" && sub == "commit"));
+    // A merge of a `kit/` branch is the developer's to decide, so it is asked below.
+    let is_kit = matches!(sub, "merge" | "pull") && args.iter().any(|arg| names_a_kit_branch(arg));
+    let blocked = moves_a_permanent_branch(sub, &args, context).filter(|_| !is_kit);
+    if let Some(why) = blocked {
+        return Step {
+            blocked: Some(why),
+            ..step(&name)
+        };
+    }
     match sub {
         "commit" => {
             let mut found = step(&name);
@@ -1540,6 +1629,87 @@ mod tests {
     fn passes_plain(command: &str) -> bool {
         let decision = decide_with(command, &all(), Some("feature/E28-T04-x"), Proof::Complete);
         decision == Decision::Allow
+    }
+
+    fn on(branch: &str, command: &str) -> Decision {
+        decide_with(command, &all(), Some(branch), Proof::Complete)
+    }
+
+    #[test]
+    fn e28_t07_c4_git_does_not_change_a_permanent_branch_from_inside() {
+        for branch in ["main", "develop", "gh-pages"] {
+            for command in [
+                "git merge feature/x",
+                "git merge develop",
+                "git rebase main",
+                "git reset --hard HEAD~1",
+                "git reset HEAD~1",
+                "git cherry-pick abc123",
+                "git revert abc123",
+                "git am patch.mbox",
+                "git pull origin feature/x",
+                "git pull origin refs/heads/other",
+                "git -C . merge feature/x",
+            ] {
+                let decision = on(branch, command);
+                assert!(is_deny(&decision), "{branch}: {command}: {decision:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn e28_t07_c5_no_command_points_a_permanent_branch_at_another_commit() {
+        // On a branch that is none of the permanent ones, and on one that is.
+        for branch in ["feature/E28-T07-x", "epic/E28-gates", "develop"] {
+            for command in [
+                "git update-ref refs/heads/develop abc123",
+                "git update-ref refs/heads/main HEAD",
+                "git branch -f develop abc123",
+                "git branch --force main HEAD",
+                "git branch -M gh-pages",
+                "git checkout -B develop origin/develop",
+                "git switch -C main abc123",
+                "git switch --force-create develop",
+                "git fetch origin feature/x:develop",
+                "git fetch origin +refs/heads/x:refs/heads/main",
+            ] {
+                let decision = on(branch, command);
+                assert!(is_deny(&decision), "{branch}: {command}: {decision:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn e28_t07_c6_the_ordinary_commands_pass_as_before() {
+        for (branch, command) in [
+            ("develop", "git switch develop"),
+            ("feature/E28-T07-x", "git switch develop"),
+            ("develop", "git pull"),
+            ("develop", "git pull origin"),
+            ("develop", "git pull origin develop"),
+            ("develop", "git status"),
+            ("develop", "git log --oneline -3"),
+            ("develop", "git diff main"),
+            ("develop", "git fetch origin"),
+            ("develop", "git fetch origin develop"),
+            ("develop", "git merge --abort"),
+            ("develop", "git reset"),
+            ("develop", "git reset -- src/lib.rs"),
+            ("epic/E28-gates", "git merge develop"),
+            ("epic/E28-gates", "git rebase develop"),
+            ("feature/E28-T07-x", "git branch -f feature/other abc123"),
+            ("feature/E28-T07-x", "git checkout -B feature/E28-T07-y"),
+            (
+                "feature/E28-T07-x",
+                "git fetch origin develop:remote-develop",
+            ),
+        ] {
+            let decision = on(branch, command);
+            assert!(
+                decision == Decision::Allow,
+                "{branch}: {command}: {decision:?}"
+            );
+        }
     }
 
     #[test]

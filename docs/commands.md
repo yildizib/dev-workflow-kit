@@ -151,6 +151,8 @@ A task has the branch `feature/E03-T02-<name>`, made from the epic branch. The n
 
 `start` needs the approved tasks, no other open task, and every dependency completed; from then on its criteria are locked. With GitHub connected it opens the task issue (`issue: github#<n>`, otherwise `pending`). `block` sets the task to `blocked` with a reason; `unblock` takes both back. A blocked task still counts as the open one.
 
+When `.devflow/config.yml` cannot be read, no task starts, and the message names the way over a `docs/<topic>` branch that corrects the file (a branch for documents may change the configuration then) and a pull request into `develop`.
+
 ### `devflow task verify`
 
 Runs `format`, `lint`, `unused_imports`, `compile`, `build`, `tests`, `architecture` (and the checks that `when:` moves to `task` or `commit`) for a committed task and writes `proofs/T02.md`: per criterion the tests that carry its ID and their result, and the fingerprint. `[epic]` and `[manual]` criteria stay open. After the first command that fails no other check runs. Only when everything is green are the criteria ticked and the task `verified`.
@@ -341,7 +343,7 @@ Everything that belongs to one agent tool (its hook events, its answers, its fil
 
 Rights are what the developer lets the agent do without asking. A right belongs to a kind of step, not a tool: `issue` (`open`, `update`, `close`), `pull-request` (`open`, `update`, `close`, `merge`), `git` (`commit`, `push`, `pull`), `cleanup` (`delete`). `grant git` or `grant git:push` grants a group or one right (developer, typed `yes`). The rights are in `.git/devflow/rights`: not committed, not shared.
 
-`show` also lists what no right opens: the steps that are always the developer's (tags, releases, merging into `main` and `gh-pages`, approving tasks, accepting, closing or cancelling an epic, manual criteria, plan changes, check commands, releasing a secret finding, the rights) and those always blocked (force push, direct commits and pushes to `main`, `develop`, `gh-pages`, skipped hooks, hand edits of rights, proofs, locked criteria, the kit and the hooks).
+`show` also lists what no right opens: the steps that are always the developer's (tags, releases, merging into `main` and `gh-pages`, approving tasks, accepting, closing or cancelling an epic, manual criteria, plan changes, check commands, releasing a secret finding, the rights) and those always blocked (force push, direct commits and pushes to `main`, `develop`, `gh-pages`, a `git merge`, `rebase`, `reset`, `cherry-pick`, `revert` or `am` run on one of them, a `git pull` there that names another branch, any command that points one of them at another commit (`update-ref`, `branch -f`, `checkout -B`, `switch -C`, `fetch <remote> <ref>:develop`), skipped hooks, hand edits of rights, proofs, locked criteria, the kit and the hooks).
 
 ### The hooks of Claude Code
 
@@ -358,7 +360,7 @@ Rights are what the developer lets the agent do without asking. A right belongs 
 
 Called by git.
 
-- **Branches:** every commit and merge on `main`, `develop` and `gh-pages` is stopped; on an epic branch only `docs/plan/` and a merge of `develop` pass; a staged file that `.gitignore` names is stopped everywhere.
+- **Branches:** every commit and merge on `main`, `develop` and `gh-pages` is stopped; on an epic branch only `docs/plan/` and a merge of `develop` pass; a `docs/` branch takes documents only: files under `docs/`, Markdown files, `.gitignore` and the list of released false alarms (`.devflow/allowed-secrets`), and `.devflow/config.yml` too while `develop` has no code of the project or its configuration cannot be read; the same rule stops a push of a `docs/` branch whose changes against `develop` hold other files, and the message names them and sends the code to an epic; a staged file that `.gitignore` names is stopped everywhere.
 - **Messages:** on a task branch `E03-T02: …`, on an epic or fix branch `E03: …`; `docs/`, `pages/`, `kit/`, `release/` branches and merges need no ID. A commit of the AI agent names its model on its own line, such as `AI-Anthropic-claude-opus-5-5`.
 - **Checks:** `format`, `lint`, `unused_imports`, `compile` (and the checks that `when:` moves to `commit`; one that it moves later does not run) on the staged files (given as `"$@"`; in a [copy](#the-copies) when other changes exist). A commit of documents only runs none.
 - **Push:**
@@ -367,7 +369,7 @@ Called by git.
   |---|---|
   | `main`, `develop`, `gh-pages` | Refused, also forced and deletion. Only the first push is accepted. |
   | `feature/`, `hotfix/` | The secret scan and the task-level checks; not repeated when the commit holds a green proof for exactly this code. |
-  | `docs/` | The secret scan and `plan check`. |
+  | `docs/` | The secret scan, `plan check`, and documents only against `develop`. |
   | `pages/`, `kit/`, `epic/`, `release/` | The secret scan. |
   | other | Refused, with the command that renames the branch. |
 
