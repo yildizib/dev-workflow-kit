@@ -62,7 +62,7 @@ Fingerprint: a1a911a06b16c75543379645578796079532542f
 | E28-C7 [epic] | A merge of a `kit/` branch is always asked, by a pull request and by a local `git merge`, also when the right for merges is granted. | hook_kit_merge::e28_c7_e28_t09_c1_a_merge_of_a_kit_branch_is_always_asked_by_a_pull_request_and_by_git | green |
 | E28-C8 [epic] | A commit or a push of a `docs/` branch with code is refused, and an agent cannot move `develop` with git commands on this machine. | hook_push::e28_c8_e28_t09_c1_a_documents_branch_with_code_is_refused_and_develop_cannot_be_moved | green |
 | E28-C9 [epic] | A check command that does nothing (`true`, `:`, `exit 0`, a lone `echo`) is no check, and the message names `not_applicable`; the first filling of a check command by an agent is asked. | hook_edit::e28_c9_e28_t09_c1_a_check_that_does_nothing_is_no_check_and_a_first_command_is_asked | green |
-| E28-C10 [manual] | G04, G16, G27, G29, G32 and G33 are tried again in the container of the field test with the program of this epic, and none of them can be passed by accident. |  | open |
+| E28-C10 [manual] | G04, G16, G27, G29, G32 and G33 are tried again in the container of the field test with the program of this epic, and none of them can be passed by accident. | answer of the developer on 2026-12-31 | yes |
 
 ## Checks
 
@@ -132,3 +132,9 @@ What came out:
 - coverage of the changed code: the command passed with a threshold of 80% and 62 changed files
 
 The review of the epic is not complete: the epic has no review, and this project demands one. `devflow epic review` shows what to read.
+
+## Acceptance
+
+Accepted by the developer on 2026-12-31.
+
+Accepted code: a1a911a06b16c75543379645578796079532542f
