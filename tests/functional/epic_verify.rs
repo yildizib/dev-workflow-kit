@@ -810,7 +810,7 @@ fn e28_t02_c6_an_epic_without_ids_gets_no_rows_of_its_own() -> io::Result<()> {
 }
 
 #[test]
-fn e28_c2_epic_verify_writes_a_row_for_every_criterion_and_a_red_or_empty_one_stops_it()
+fn e28_c2_e28_t09_c1_epic_verify_writes_a_row_for_every_criterion_and_a_red_or_empty_one_stops_it()
 -> io::Result<()> {
     let dir = finished("e28-c2")?;
     with_own_criteria(&dir, EPIC_WITH_IDS)?;

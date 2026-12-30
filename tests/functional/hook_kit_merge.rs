@@ -150,7 +150,7 @@ fn e28_t06_c5_a_local_merge_or_pull_of_a_kit_branch_is_asked_with_the_rights_gra
 }
 
 #[test]
-fn e28_c7_a_merge_of_a_kit_branch_is_always_asked_by_a_pull_request_and_by_git() {
+fn e28_c7_e28_t09_c1_a_merge_of_a_kit_branch_is_always_asked_by_a_pull_request_and_by_git() {
     let dir = project("e28-c7").unwrap();
     for command in ["gh pr merge 2 --squash", "gh pr merge 3 --merge"] {
         let (word, text) = answer(&dir, command).unwrap();

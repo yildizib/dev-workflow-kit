@@ -243,7 +243,7 @@ fn e26_t01_c2_a_name_that_gives_no_branch_is_refused() -> io::Result<()> {
 }
 
 #[test]
-fn e28_c1_epic_check_names_every_wrong_criterion_and_an_old_epic_still_passes() {
+fn e28_c1_e28_t09_c1_epic_check_names_every_wrong_criterion_and_an_old_epic_still_passes() {
     let broken = DRAFT
         .replace("- E02-C1: A card is accepted.", "- A card is accepted.")
         .replace(

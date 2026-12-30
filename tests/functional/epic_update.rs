@@ -322,7 +322,8 @@ fn e28_t03_c4_an_epic_approved_without_ids_has_no_lock() {
 }
 
 #[test]
-fn e28_c4_a_changed_added_or_removed_criterion_is_refused_until_the_approval_records_it() {
+fn e28_c4_e28_t09_c1_a_changed_added_or_removed_criterion_is_refused_until_the_approval_records_it()
+{
     let dir = locked("e28-c4").unwrap();
     assert_checked(&dir).unwrap();
     let epic = format!(

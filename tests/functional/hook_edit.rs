@@ -313,7 +313,7 @@ fn e28_t08_c5_a_first_command_is_asked_once_and_a_write_with_nothing_new_is_not(
 }
 
 #[test]
-fn e28_c9_a_check_that_does_nothing_is_no_check_and_a_first_command_is_asked() {
+fn e28_c9_e28_t09_c1_a_check_that_does_nothing_is_no_check_and_a_first_command_is_asked() {
     let commands = ["true", "test -d .", "exit 0", "test -d ."];
     let dir = crate::hook_branches::project_with("e28-c9-commit", commands).unwrap();
     dir.git(&["checkout", "--quiet", "-b", "feature/E01-T01-code"])

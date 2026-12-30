@@ -295,7 +295,7 @@ fn e28_t05_c7_no_hand_turns_a_draft_into_an_approved_document() -> io::Result<()
 }
 
 #[test]
-fn e28_c5_an_approval_runs_only_after_the_question_for_its_content_and_uses_the_mark_up()
+fn e28_c5_e28_t09_c1_an_approval_runs_only_after_the_question_for_its_content_and_uses_the_mark_up()
 -> io::Result<()> {
     let dir = waiting("e28-c5")?;
     let (code, text) = run(&dir, &APPROVE)?;
@@ -330,7 +330,7 @@ fn e28_c5_an_approval_runs_only_after_the_question_for_its_content_and_uses_the_
 }
 
 #[test]
-fn e28_c6_no_agent_approves_a_document_and_no_unasked_command_writes_a_protected_file()
+fn e28_c6_e28_t09_c1_no_agent_approves_a_document_and_no_unasked_command_writes_a_protected_file()
 -> io::Result<()> {
     let dir = waiting("e28-c6")?;
     let accepted = "Status: accepted (2026-12-31)";

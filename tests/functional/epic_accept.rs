@@ -261,8 +261,8 @@ fn e28_t02_c6_an_epic_without_ids_is_accepted_as_before() -> io::Result<()> {
 }
 
 #[test]
-fn e28_c3_epic_accept_asks_for_the_open_criterion_and_the_demo_lists_the_criteria() -> io::Result<()>
-{
+fn e28_c3_e28_t09_c1_epic_accept_asks_for_the_open_criterion_and_the_demo_lists_the_criteria()
+-> io::Result<()> {
     let dir = ready_with_own_criteria("e28-c3")?;
     let proof = read(&dir, PROOF)?;
     let demo = proof.split("## Demo").nth(1).unwrap_or_default();

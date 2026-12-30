@@ -350,7 +350,7 @@ fn e28_t07_c3_a_documents_branch_with_code_against_develop_is_not_pushed() {
 }
 
 #[test]
-fn e28_c8_a_documents_branch_with_code_is_refused_and_develop_cannot_be_moved() {
+fn e28_c8_e28_t09_c1_a_documents_branch_with_code_is_refused_and_develop_cannot_be_moved() {
     let (dir, remote) = with_remote("e28-c8").unwrap();
     dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
         .unwrap();
