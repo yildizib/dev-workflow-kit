@@ -15,7 +15,7 @@ fn project(name: &str) -> io::Result<TempDir> {
     fs::create_dir_all(dir.path().join(".devflow"))?;
     fs::write(
         dir.path().join(".devflow/config.yml"),
-        "checks:\n  format: true\n",
+        "checks:\n  format: test -d .\n",
     )?;
     fs::write(dir.path().join("README"), "x")?;
     dir.commit_all()?;

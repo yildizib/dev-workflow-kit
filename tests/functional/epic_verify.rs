@@ -543,7 +543,8 @@ fn e25_t04_c2_epic_verify_finds_no_package_of_the_working_copy() -> io::Result<(
 fn e27_t01_c2_a_functional_test_alone_proves_the_criterion_of_the_epic() -> io::Result<()> {
     let dir = finished("epic-verify-functional")?;
     change(&dir, "tests.sh", &says("passed e02_t01_c1_refuses", 0))?;
-    let functional = |line: &str| CONFIG.replace("sh check.sh functional", &format!("echo {line}"));
+    let functional =
+        |line: &str| CONFIG.replace("sh check.sh functional", &format!("echo {line} | cat"));
     change(
         &dir,
         ".devflow/config.yml",
@@ -664,5 +665,177 @@ fn e27_t06_c4_the_demo_has_the_setup_as_its_step_before_the_build() -> io::Resul
         .ok_or_else(|| io::Error::other(proof.clone()))?;
     assert_eq!(lines[at + 1], "2. Set it up: `true`", "{proof}");
     assert_eq!(lines[at + 2], "3. Build it: `sh check.sh build`", "{proof}");
+    Ok(())
+}
+
+/// The epic with four criteria of its own: two with a test, one that only the developer answers.
+pub const EPIC_WITH_IDS: &str = "\
+# E02 payment
+
+Status: accepted (2026-12-21)
+
+Goal: It pays.
+
+Out of scope: refunds
+
+## Epic criteria
+
+- E02-C1: A card is accepted.
+- E02-C2: A card is refused.
+- E02-C3 [manual]: The payment looks right.
+";
+
+/// The epic of `finished`, with criteria of its own, committed.
+pub fn with_own_criteria(dir: &TempDir, text: &str) -> io::Result<()> {
+    change(dir, "docs/plan/E02-payment/epic.md", text)
+}
+
+fn own_script(lines: &str) -> String {
+    says(
+        &format!("passed e02_t01_c1_refuses\npassed e02_t01_c2_shows\n{lines}"),
+        0,
+    )
+}
+
+#[test]
+fn e28_t02_c1_every_criterion_of_the_epic_has_a_row() -> io::Result<()> {
+    let dir = finished("epic-verify-own")?;
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    let lines = "passed e02_c1_accepts\nfailed e02_c2_refuses\n";
+    change(&dir, "tests.sh", &own_script(lines))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    let proof = read(&dir, PROOF)?;
+    for row in [
+        "| E02-C1 [epic] | A card is accepted. | e02_c1_accepts | green |",
+        "| E02-C2 [epic] | A card is refused. | e02_c2_refuses | red |",
+        "| E02-C3 [manual] | The payment looks right. |  | open |",
+    ] {
+        assert!(proof.lines().any(|line| line == row), "{row}\n{proof}");
+    }
+    // One without a line is empty.
+    change(&dir, "tests.sh", &own_script("passed e02_c1_accepts\n"))?;
+    epic_verify(&dir)?;
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| E02-C2 [epic] | A card is refused. |  | empty |"));
+    Ok(())
+}
+
+#[test]
+fn e28_t02_c2_a_red_or_empty_criterion_of_the_epic_stops_the_proof_and_is_named() -> io::Result<()>
+{
+    let dir = finished("epic-verify-own-red")?;
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    let lines = "passed e02_c1_accepts\nfailed e02_c2_refuses\n";
+    change(&dir, "tests.sh", &own_script(lines))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not verified: E02-C2 [epic] is red"),
+        "{text}"
+    );
+    assert!(text.contains("failed: e02_c2_refuses"), "{text}");
+    assert!(read(&dir, PROOF)?.contains("not verified: E02-C2 [epic] is red"));
+
+    change(&dir, "tests.sh", &own_script("passed e02_c1_accepts\n"))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not verified: E02-C2 [epic] is empty"),
+        "{text}"
+    );
+    assert!(text.contains("`passed e02_c2_<what it shows>`"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e28_t02_c3_done_tasks_with_only_manual_criteria_still_read_the_lines_for_the_epic()
+-> io::Result<()> {
+    let manual = TASKS
+        .split("## T02")
+        .next()
+        .unwrap_or(TASKS)
+        .replace("C1: A wrong", "C1 [manual]: A wrong")
+        .replace("C2 [epic]: The card", "C2 [manual]: The card");
+    let dir = started_with("epic-verify-manual", &tests(&[]), &manual)?;
+    verify(&dir)?;
+    let output = dir.devflow_in_terminal(&["task", "finish"], "yes\nyes\n")?;
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(run(&dir, &["task", "clean"])?.0, Some(0));
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    change(
+        &dir,
+        "tests.sh",
+        &says("passed e02_c1_accepts\npassed e02_c2_refuses", 0),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| E02-C1 [epic] | A card is accepted. | e02_c1_accepts | green |"));
+    assert!(proof.contains("| E02-C2 [epic] | A card is refused. | e02_c2_refuses | green |"));
+    Ok(())
+}
+
+#[test]
+fn e28_t02_c4_the_demo_lists_every_criterion_of_the_epic_with_its_tests() -> io::Result<()> {
+    let dir = finished("epic-verify-own-demo")?;
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    let lines = "passed e02_c1_accepts\npassed e02_c2_refuses\n";
+    change(&dir, "tests.sh", &own_script(lines))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    let demo = proof.split("## Demo").nth(1).unwrap_or_default();
+    for line in [
+        "- E02-C1 [epic]: A card is accepted.: green",
+        "  - `e02_c1_accepts`",
+        "- E02-C2 [epic]: A card is refused.: green",
+        "  - `e02_c2_refuses`",
+        "- E02-C3 [manual]: The payment looks right.: open",
+    ] {
+        assert!(demo.lines().any(|other| other == line), "{line}\n{demo}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e28_t02_c6_an_epic_without_ids_gets_no_rows_of_its_own() -> io::Result<()> {
+    let dir = finished("epic-verify-no-ids")?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(!proof.contains("| E02-C"), "{proof}");
+    assert!(proof.contains("| E02-T01-C2 [epic] |"), "{proof}");
+    Ok(())
+}
+
+#[test]
+fn e28_c2_e28_t09_c1_epic_verify_writes_a_row_for_every_criterion_and_a_red_or_empty_one_stops_it()
+-> io::Result<()> {
+    let dir = finished("e28-c2")?;
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    let lines = "passed e02_c1_accepts\nfailed e02_c2_refuses\n";
+    change(&dir, "tests.sh", &own_script(lines))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not verified: E02-C2 [epic] is red"),
+        "{text}"
+    );
+    let proof = read(&dir, PROOF)?;
+    for row in [
+        "| E02-C1 [epic] | A card is accepted. | e02_c1_accepts | green |",
+        "| E02-C2 [epic] | A card is refused. | e02_c2_refuses | red |",
+        "| E02-C3 [manual] | The payment looks right. |  | open |",
+    ] {
+        assert!(proof.lines().any(|line| line == row), "{row}\n{proof}");
+    }
+    change(&dir, "tests.sh", &own_script("passed e02_c1_accepts\n"))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not verified: E02-C2 [epic] is empty"),
+        "{text}"
+    );
     Ok(())
 }

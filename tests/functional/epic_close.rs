@@ -352,3 +352,32 @@ fn e27_t06_c3_a_proof_with_the_setup_row_is_accepted_shown_and_closed() {
     let (code, text) = close(&dir).unwrap();
     assert_eq!(code, Some(0), "{text}");
 }
+
+#[test]
+fn e28_t01_c5_the_pull_request_of_the_epic_shows_its_criteria_with_their_ids() {
+    let dir = finished("close-pr-ids", "trackers: github\n").unwrap();
+    dir.script(
+        "bin/gh",
+        &GH.replace("-p \"$parent\" -F -", "-p \"$parent\" -p \"$sha\" -F -"),
+    )
+    .unwrap();
+    let address = dir.path().join("remote.git").display().to_string();
+    dir.git(&["init", "--quiet", "--bare", &address]).unwrap();
+    dir.git(&["remote", "add", "origin", &address]).unwrap();
+    let file = "docs/plan/E02-payment/epic.md";
+    let epic = read(&dir, file).unwrap();
+    let with = epic.replace("- A card is accepted.", "- E02-C1: A card is accepted.");
+    change(&dir, file, &with).unwrap();
+    // The criterion of the epic needs a test line since E28-T02.
+    let green = [GREEN[0], GREEN[1], ("a::e02_c1_accepts", "ok")];
+    change(&dir, "tests.sh", &tests(&green)).unwrap();
+    proven(&dir).unwrap();
+    dir.git(&["push", "--quiet", "origin", "develop"]).unwrap();
+    let (code, text) = devflow(&dir, "up", &["epic", "close"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let log = calls(&dir);
+    assert!(
+        log.contains("## Epic criteria\n\n- E02-C1: A card is accepted."),
+        "{log}"
+    );
+}

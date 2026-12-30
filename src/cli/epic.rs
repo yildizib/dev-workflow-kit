@@ -61,12 +61,23 @@ pub fn check_open(repository: &Repository, out: &mut dyn Write) -> Result<bool, 
             passed &= report(out, &format!("{id} folder"), &wrong.collect::<Vec<_>>())?;
         }
         let file = format!("{folder}/epic.md");
+        let mut states = committed_states(repository, epic)?;
         passed &= document(root, out, &format!("{id} epic.md"), &file, |text| {
-            Ok(with_place(&file, formats::epic::mistakes(&title, text)))
+            let mut mistakes = formats::epic::mistakes(&title, text);
+            // What is recorded and not committed yet counts too.
+            let mut seen = states.clone();
+            seen.push(State {
+                epic: text.to_owned(),
+                tasks: Vec::new(),
+            });
+            if let Some(approved) = task_changes::approved_criteria(id, &seen) {
+                let now = formats::epic::read(id, text).0;
+                mistakes.extend(task_changes::epic_mistakes(id, &approved, &now));
+            }
+            Ok(with_place(&file, mistakes))
         })?;
         let about = project_files::text(root, &file)?;
         let file = project_files::tasks_file(epic);
-        let mut states = committed_states(repository, epic)?;
         passed &= document(root, out, &format!("{id} tasks.md"), &file, |text| {
             let mut mistakes = tasks::mistakes(id, text);
             // A line that is not understood would look like a change.

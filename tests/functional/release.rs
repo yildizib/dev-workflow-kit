@@ -175,7 +175,7 @@ const TAG: &str = "AI-Anthropic-claude-opus-5-5";
 
 /// Like `tagged`, with the git hooks switched on.
 fn hooked(name: &str, epic: &str) -> io::Result<TempDir> {
-    let dir = project_with(name, ["true"; 4])?;
+    let dir = project_with(name, ["test -d ."; 4])?;
     fs::write(dir.path().join("docs/plan/plan.md"), READY)?;
     fs::create_dir_all(dir.path().join("docs/plan/E02-payment"))?;
     fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), epic)?;
@@ -303,7 +303,7 @@ const TOKEN: [&str; 2] = ["ghp_k2Jd8sLq0Zx7Vb4N", "m1Rt6Yw3Pc9Ha5Ge2TfU"];
 
 /// A project on a release branch, in which every check has this command, except the ones named.
 fn on_release(name: &str, command: &str, except: &[(&str, &str)]) -> io::Result<TempDir> {
-    let dir = project_with(name, ["true"; 4])?;
+    let dir = project_with(name, ["test -d ."; 4])?;
     let config = dir.path().join(".devflow/config.yml");
     let mut text = fs::read_to_string(&config)?;
     for check in CHECKS {
@@ -311,7 +311,7 @@ fn on_release(name: &str, command: &str, except: &[(&str, &str)]) -> io::Result<
             .iter()
             .find(|(name, _)| *name == check)
             .map_or(command, |(_, command)| *command);
-        let old = format!("\n  {check}: true\n");
+        let old = format!("\n  {check}: test -d .\n");
         let old = if text.contains(&old) {
             old
         } else {
@@ -331,7 +331,7 @@ fn proof(dir: &TempDir) -> String {
 
 #[test]
 fn e09_t03_c1_verify_runs_every_check_on_the_release_branch_and_writes_a_proof_for_its_code() {
-    let dir = on_release("release-verify", "true", &[]).unwrap();
+    let dir = on_release("release-verify", "test -d .", &[]).unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("Release 1.0.0 is verified"), "{text}");
@@ -352,7 +352,7 @@ fn e09_t03_c1_verify_runs_every_check_on_the_release_branch_and_writes_a_proof_f
 
 #[test]
 fn e09_t03_c1_verify_is_for_a_release_branch_and_for_committed_code() {
-    let dir = on_release("release-verify-place", "true", &[]).unwrap();
+    let dir = on_release("release-verify-place", "test -d .", &[]).unwrap();
     dir.git(&["checkout", "--quiet", "develop"]).unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
     assert_ne!(code, Some(0), "{text}");
@@ -366,7 +366,7 @@ fn e09_t03_c1_verify_is_for_a_release_branch_and_for_committed_code() {
 
 #[test]
 fn e09_t03_c2_the_secret_scan_reads_the_whole_history_also_a_secret_taken_out_later() {
-    let dir = on_release("release-verify-secret", "true", &[]).unwrap();
+    let dir = on_release("release-verify-secret", "test -d .", &[]).unwrap();
     fs::write(
         dir.path().join("old.txt"),
         format!("key {}\n", TOKEN.concat()),
@@ -388,8 +388,8 @@ fn e09_t03_c2_the_secret_scan_reads_the_whole_history_also_a_secret_taken_out_la
 fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green() {
     let dir = on_release(
         "release-verify-red",
-        "true",
-        &[("lint", "false"), ("tests", "true")],
+        "test -d .",
+        &[("lint", "false"), ("tests", "test -d .")],
     )
     .unwrap();
     let (code, text) = release(&dir, &["verify"]).unwrap();
@@ -405,7 +405,7 @@ fn e09_t03_c3_a_failed_check_names_itself_and_the_proof_says_the_qa_is_not_green
 const PACKAGE: &str = "\npackage:\n  name: tool\n  files: out/tool\n  macos_arm64: mkdir -p out && echo mac > out/tool\n  linux_x64: mkdir -p out && echo linux > out/tool\n";
 
 fn with_package(name: &str, package: &str) -> io::Result<TempDir> {
-    let dir = project_with(name, ["true"; 4])?;
+    let dir = project_with(name, ["test -d ."; 4])?;
     let config = dir.path().join(".devflow/config.yml");
     let text = fs::read_to_string(&config)?;
     fs::write(&config, format!("{text}{package}"))?;
@@ -428,7 +428,7 @@ pub fn with_setup(dir: &TempDir) -> io::Result<()> {
     let text = text
         .replace("\nsetup:\n", "\nsetup: sh setup.sh\n")
         .replace(
-            "\n  lint: true\n",
+            "\n  lint: test -d .\n",
             "\n  lint: cmp wanted.txt installed.txt\n",
         );
     assert!(
@@ -456,7 +456,7 @@ pub fn set_up(dir: &TempDir) -> io::Result<Vec<String>> {
 
 #[test]
 fn e25_t03_c1_release_verify_runs_the_setup_every_time() -> io::Result<()> {
-    let dir = on_release("release-setup", "true", &[])?;
+    let dir = on_release("release-setup", "test -d .", &[])?;
     with_setup(&dir)?;
     // The copy is new, then the same, and then it wants another package.
     for wanted in ["one\n", "one\n", "two\n"] {
@@ -486,7 +486,7 @@ fn e25_t03_c1_release_verify_runs_the_setup_every_time() -> io::Result<()> {
 fn e27_t05_c4_release_verify_gives_the_coverage_command_what_changed_since_the_last_release()
 -> io::Result<()> {
     let keep = "printf '%s\\n' {changed_files} > \"$(git rev-parse --git-common-dir)/words\"";
-    let dir = on_release("release-coverage", "true", &[("coverage", keep)])?;
+    let dir = on_release("release-coverage", "test -d .", &[("coverage", keep)])?;
     let words = || fs::read_to_string(dir.path().join(".git/words"));
     fs::write(dir.path().join("old.txt"), "x")?;
     dir.commit_all()?;
@@ -659,7 +659,7 @@ fn e09_t04_c2_a_build_that_fails_or_leaves_no_file_is_no_package() {
 
 /// A release branch that is verified, with a remote, the stand-in `gh` and its notes.
 pub fn shippable(name: &str, except: &[(&str, &str)], extra: &str) -> io::Result<TempDir> {
-    let dir = on_release(name, "true", except)?;
+    let dir = on_release(name, "test -d .", except)?;
     // Its merge makes a merge commit, and its pull requests are told apart by their base.
     let gh = GH
         .replace("-p \"$parent\" -F -", "-p \"$parent\" -p \"$sha\" -F -")
@@ -865,7 +865,7 @@ fn e09_t06_c1_a_merge_that_fails_its_checks_opens_no_pull_request() {
     let text = fs::read_to_string(&config).unwrap();
     fs::write(
         &config,
-        text.replace("\n  lint: true\n", "\n  lint: false\n"),
+        text.replace("\n  lint: test -d .\n", "\n  lint: false\n"),
     )
     .unwrap();
     dir.git(&["add", ".devflow/config.yml"]).unwrap();
@@ -1085,7 +1085,7 @@ fn e21_t01_c3_check_and_start_stop_when_develop_reports_another_version_and_cut_
 #[test]
 fn e21_t01_c3_verify_and_ship_stop_on_the_release_branch_before_anything_is_pushed()
 -> io::Result<()> {
-    let dir = on_release("release-version-branch", "true", &[])?;
+    let dir = on_release("release-version-branch", "test -d .", &[])?;
     let config = dir.path().join(".devflow/config.yml");
     let text = fs::read_to_string(&config)?;
     fs::write(&config, format!("{text}\nversion: echo 0.9.0\n"))?;
@@ -1648,7 +1648,7 @@ fn e23_t06_c3_a_stopped_ship_goes_on_from_the_run_without_a_second_tag_or_releas
 
 #[test]
 fn e25_t04_c2_release_verify_finds_no_package_of_the_working_copy() -> io::Result<()> {
-    let dir = on_release("release-packages", "true", &[("lint", "sh find.sh")])?;
+    let dir = on_release("release-packages", "test -d .", &[("lint", "sh find.sh")])?;
     install_a_package(&dir)?;
     let (code, text) = release(&dir, &["verify"])?;
     assert_eq!(code, Some(1), "{text}");
@@ -1679,7 +1679,7 @@ fn worktrees(dir: &TempDir) -> io::Result<Vec<String>> {
 
 #[test]
 fn e25_t04_c1_a_copy_lies_outside_the_project_and_is_used_again() -> io::Result<()> {
-    let dir = on_release("release-copy-place", "true", &[])?;
+    let dir = on_release("release-copy-place", "test -d .", &[])?;
     let (code, text) = release(&dir, &["verify"])?;
     assert_eq!(code, Some(0), "{text}");
     let copies = worktrees(&dir)?;
@@ -1706,7 +1706,7 @@ fn e25_t04_c1_a_copy_lies_outside_the_project_and_is_used_again() -> io::Result<
 
 #[test]
 fn e25_t04_c3_the_copies_of_an_older_devflow_are_removed_and_its_records_stay() -> io::Result<()> {
-    let dir = on_release("release-old-copies", "true", &[])?;
+    let dir = on_release("release-old-copies", "test -d .", &[])?;
     let records = dir.path().join(".git/devflow");
     let of_the_developer = dir.copies().join("of-the-developer");
     for folder in [
@@ -1766,7 +1766,7 @@ fn e25_t04_c4_a_decision_record_names_the_place_of_the_copies() {
 
 #[test]
 fn e27_t02_c2_the_full_qa_of_a_release_runs_every_check_whatever_when_says() -> io::Result<()> {
-    let dir = on_release("release-when", "true", &[])?;
+    let dir = on_release("release-when", "test -d .", &[])?;
     let config = dir.path().join(".devflow/config.yml");
     let text = fs::read_to_string(&config)?;
     fs::write(
@@ -1784,4 +1784,18 @@ fn e27_t02_c2_the_full_qa_of_a_release_runs_every_check_whatever_when_says() -> 
         );
     }
     Ok(())
+}
+
+#[test]
+fn e28_t01_c5_the_release_notes_show_the_criterion_with_its_id() {
+    let epic = EPIC.replace("- A card is paid.", "- E02-C1: A card is paid.");
+    let dir = project("release-notes-ids", READY).unwrap();
+    fs::create_dir_all(dir.path().join("docs/plan/E02-payment")).unwrap();
+    fs::write(dir.path().join("docs/plan/E02-payment/epic.md"), epic).unwrap();
+    dir.commit_all().unwrap();
+    dir.git(&["tag", "v0.1.0"]).unwrap();
+    let (code, text) = release(&dir, &["start", "0.2.0"]).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let notes = fs::read_to_string(dir.path().join("docs/releases/0.2.0.md")).unwrap();
+    assert!(notes.contains("- E02-C1: A card is paid.\n"), "{notes}");
 }

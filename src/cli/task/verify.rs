@@ -298,6 +298,10 @@ pub fn run_checks(
                 writeln!(out, "no command in {CONFIG}")?;
                 "without a command".to_owned()
             }
+            Setting::Nothing(command) => {
+                writeln!(out, "{}", checks::NOTHING.replace("{command}", command))?;
+                "without a command".to_owned()
+            }
         };
         if result == "failed" || result == "without a command" {
             outcome.problems.push(format!("{name} {result}"));

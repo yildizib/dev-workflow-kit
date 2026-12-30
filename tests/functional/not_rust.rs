@@ -144,6 +144,12 @@ fn e27_t07_c1_a_project_of_shell_scripts_goes_through_the_whole_flow() -> io::Re
         "tests/functional/e02_t01_c2_the_card_is_shown.sh",
         SHOWS,
     )?;
+    // The criterion of the epic itself has its own test since E28-T02.
+    write(
+        &dir,
+        "tests/functional/e02_c1_a_card_is_saved.sh",
+        "#!/bin/sh\nsh src/card.sh check 4242424242424242\n",
+    )?;
     dir.commit_all()?;
 
     // The epic: the frames, filled in, and the approval.
@@ -152,7 +158,7 @@ fn e27_t07_c1_a_project_of_shell_scripts_goes_through_the_whole_flow() -> io::Re
     let epic = dir.path().join(FOLDER).join("epic.md");
     let text = fs::read_to_string(&epic)?;
     let heading = "## Epic criteria\n";
-    let filled = text.replace(heading, &format!("{heading}\n- A card is saved.\n"));
+    let filled = text.replace(heading, &format!("{heading}\n- E02-C1: A card is saved.\n"));
     fs::write(&epic, filled)?;
     write(&dir, &format!("{FOLDER}/tasks.md"), TASKS)?;
     let (code, text) = start(&dir, &["--approved", TAG])?;

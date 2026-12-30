@@ -11,6 +11,7 @@ use crate::cli::task::seal;
 use crate::core::kit::PLAN;
 use crate::core::task_changes::{self as changes, Change};
 use crate::core::{criteria, cycle, epic, tasks as rules};
+use crate::formats;
 use crate::formats::plan::Epic;
 use crate::formats::tasks::{self, TaskId};
 use crate::formats::terms::{EpicId, Status};
@@ -26,6 +27,7 @@ pub fn update(dir: &Path, cancel: Option<(EpicId, TaskId)>, reason: Option<&str>
         return Ok(Err(format!("no epic is open in {PLAN}.")));
     };
     let states = committed_states(&repository, epic)?;
+    let approved_epic = changes::approved_criteria(epic.id, &states);
     let committed = states.last().map(|state| state.tasks.clone());
     let Some(approved) = changes::approved(states) else {
         return Ok(Err(format!(
@@ -75,14 +77,19 @@ pub fn update(dir: &Path, cancel: Option<(EpicId, TaskId)>, reason: Option<&str>
 
     let now = tasks::read(&file, epic.id, &text).map_err(FileError::Refused)?;
     let found = changes::between(epic.id, &approved, &committed, &now);
-    if found.is_empty() {
+    // What the approval of the epic recorded last counts, and so does what is typed since.
+    let of_epic = approved_epic.map_or(Vec::new(), |approved| {
+        let now = formats::epic::read(epic.id, &about_text).0;
+        changes::epic_differences(epic.id, &approved, &now)
+    });
+    if found.is_empty() && of_epic.is_empty() {
         return Ok(Ok(format!(
             "Nothing differs from the approved tasks. Change {file} first, and run this command \
              again.\n"
         )));
     }
     let proofs = dropped(root, epic, &found)?;
-    let shown = shown(&found, &proofs);
+    let shown = shown(epic.id, &of_epic, &found, &proofs);
     let closed = found.iter().filter(|change| change.closed.is_some());
     let closed: Vec<_> = closed.map(|change| change.id.to_string()).collect();
     if !closed.is_empty() {
@@ -96,7 +103,9 @@ pub fn update(dir: &Path, cancel: Option<(EpicId, TaskId)>, reason: Option<&str>
     let Some(reason) = reason else {
         let last = repository.file_in("HEAD", &about)?.unwrap_or_default();
         let recorded = changes::recorded(&last, &about_text);
-        let next = if found.iter().all(|change| recorded.contains(&change.id)) {
+        let epic_recorded =
+            of_epic.is_empty() || changes::recorded_epic(epic.id, &last, &about_text);
+        let next = if epic_recorded && found.iter().all(|change| recorded.contains(&change.id)) {
             format!("Recorded in the change log of {about}. Next step: commit it.")
         } else {
             let cancel = cancel.map_or(String::new(), |(of, id)| format!("--cancel {of}-{id} "));
@@ -120,7 +129,8 @@ pub fn update(dir: &Path, cancel: Option<(EpicId, TaskId)>, reason: Option<&str>
             };
         }
     }
-    let about_text = changes::record(&about_text, &today(root)?, &found, reason);
+    let named = (!of_epic.is_empty()).then_some(epic.id);
+    let about_text = changes::record(&about_text, &today(root)?, named, &found, reason);
     for proof in &proofs {
         // A proof that was changed by hand must not become a good one by this.
         let name = format!("{}-{}", epic.id, proof.task);
@@ -173,8 +183,14 @@ fn dropped(root: &Path, epic: &Epic, found: &[Change]) -> Result<Vec<Dropped>, D
     Ok(proofs)
 }
 
-fn shown(found: &[Change], proofs: &[Dropped]) -> String {
+fn shown(id: EpicId, of_epic: &[(usize, String)], found: &[Change], proofs: &[Dropped]) -> String {
     let mut text = "Different from the approved tasks:\n".to_owned();
+    if !of_epic.is_empty() {
+        text += &format!("\n{id}\n");
+        for (_, detail) in of_epic {
+            text += &format!("  {detail}\n");
+        }
+    }
     for change in found {
         text += &format!("\n{}\n", change.id);
         for detail in &change.details {

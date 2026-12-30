@@ -1,6 +1,7 @@
 //! Functional tests: they run the real program.
 
 mod adapter_contract;
+mod approval_mark;
 mod codex_hooks;
 mod opencode_hooks;
 // The rule of the architecture tests that the core names no tool; it runs here too, because
@@ -33,12 +34,14 @@ mod hook_bypass;
 mod hook_checks;
 mod hook_edit;
 mod hook_events;
+mod hook_kit_merge;
 mod hook_lift;
 mod hook_message;
 mod hook_push;
 mod hook_push_proof;
 mod hook_secrets;
 mod hook_tool;
+mod hook_writes;
 mod hooks;
 mod host_steps;
 mod init;

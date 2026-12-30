@@ -161,3 +161,24 @@ The project `subtrack` of the first walk (TypeScript, npm, Node 24) got the devf
 `epic verify` stopped at the red `functional` and wrote `end_to_end` and `coverage` as `not run`. The red test was a fault of the test itself; it was corrected in a task of its own.
 
 **New observation, not corrected yet.** A project that still has `results:` cannot go on with its open epic: `task start` refuses the old configuration, and refuses the corrected one too, because it is not committed. The way out was a `docs/` branch with the new configuration and scripts, and then `develop` merged into the epic. The message names what to take out, but not this way. E28 closes `docs/` branches for code (G29), so the way has to stay open there or another one has to be named.
+
+## Fourth walk: the gates with E28 (2026-12-31)
+
+The container of the first walk was gone, so a new one was set up in the same way: devflow of E28 (T01 to T09, a01975b) built for Linux, and run in a Node 24 container without a network. The product was a new small Node project of the same kind: `subtrack total <file>` prints the sum of a file of prices, with the test runner of Node and a reporter of seven lines that writes `passed <test>` or `failed <test>`. The hooks got events in the format of Claude Code, and the steps of the developer ran in a terminal made by `script`. One epic was walked from `init` to `epic accept`.
+
+| ID | Result | What was seen |
+|---|---|---|
+| G04 | fixed | The approvals of the product, the plan, the epic and a change of the epic were each asked once by the hook, and the command of the agent then ran with the mark, through its own commit. A second run of the same approval was refused: the mark was used up. A commit was asked only for the missing right `git:commit`, not for the approval. |
+| G16 | fixed | `git merge kit/devflow-install` and `git pull . kit/devflow-install` on `develop` were asked, and so was `gh pr merge` when its branches were not known. |
+| G27 | fixed | `epic check` named the criterion without an ID, the ID of another epic, the one that stood twice, the ID of a task and the mark `[epic]`, each with its line. After the approval a changed criterion was refused until `epic update --approved` recorded it. `epic verify` wrote `E01-C1 [epic] empty` and stopped the proof, and after a task with a test that carries `E01-C1` it was green. The demo listed every criterion of the epic, and `epic accept` asked `E01-C2 [manual]`: no was refused, yes went into the proof. |
+| G29 | fixed | A commit with `src/idea.js` on `docs/idea` was refused with the file named; the same commit made past the hook was refused at the push. The agent's `update-ref`, `branch -f`, `checkout -B`, `switch -C`, `fetch .` and `push .` into `develop`, and on `develop` `merge`, `merge --ff-only`, `reset --hard`, `cherry-pick` and `pull . docs/idea`, were all blocked. `git switch develop` and `git log` passed. |
+| G32 | fixed | The commit of `format: true`, `lint: exit 0` and `unused_imports: echo` was refused, naming each and `not_applicable`; `setup check` wrote them as no command. The agent's edit to `format: true` was blocked, and its first `tests: npm test` and `setup: npm install` were asked. |
+| G33 | fixed | The agent's edit and redirection that turn `Status: draft` into `Status: accepted (<date>)` were blocked, and so were `>|`, `cd .git && >` and `touch` of `.git/devflow/rights`; `sort -o` into it and `sed -i` were asked. `devflow product check --approved` without a question of the hook was refused. |
+
+The log is kept outside the repository and was shown to the developer.
+
+**New observations, not corrected yet.**
+
+- After `epic verify` stopped at an empty criterion, `devflow status` says "Not verified" and, in the next line, that the epic is ready to close.
+- The demo in `proofs/epic.md` is written by `epic verify`. At `epic accept` it still said that the review was missing after the review had been recorded, and it still showed `E01-C2 [manual]` as open after the yes, while the table above it holds the yes.
+- An edit to `Status: accepted` without a date passes the hook without a decision. It is no approval: `product check` refuses it as an unknown status.

@@ -7,7 +7,7 @@ use std::process::{Command, Output, Stdio};
 
 use super::shell::OF_A_HOOK;
 use crate::core::connection::{Connection, Local, Offline, Reached};
-use crate::core::forge::{self, CodeHost, Effect, Forge, HostFile, HostProgram, RunEnd};
+use crate::core::forge::{self, CodeHost, Effect, Forge, HostFile, HostProgram, PullEnds, RunEnd};
 use crate::core::rights::Right;
 use crate::core::sync::{Issue, Pull};
 
@@ -428,22 +428,26 @@ pub fn pull_state(dir: &Path, number: u64) -> Result<Pull, String> {
     }
 }
 
-/// The branch that a pull request merges into.
-pub fn pull_request_base(dir: &Path, number: u64) -> Result<String, String> {
+/// The branch that a pull request merges into and the branch that it comes from, by one call.
+pub fn pull_request_ends(dir: &Path, number: u64) -> Result<PullEnds, String> {
     let number = number.to_string();
     let args = [
         "pr",
         "view",
         &number,
         "--json",
-        "baseRefName",
+        "baseRefName,headRefName",
         "--jq",
-        ".baseRefName",
+        ".baseRefName, .headRefName",
     ];
     let said = succeeded(dir, &args)?;
-    match said.trim() {
-        "" => Err("`gh` named no branch".to_owned()),
-        base => Ok(base.to_owned()),
+    let mut names = said.lines().map(str::trim);
+    match (names.next(), names.next()) {
+        (Some(base), Some(head)) if !base.is_empty() && !head.is_empty() => Ok(PullEnds {
+            base: base.to_owned(),
+            head: head.to_owned(),
+        }),
+        _ => Err("`gh` named no base and head branch".to_owned()),
     }
 }
 
@@ -580,8 +584,8 @@ impl CodeHost for GitHub {
         pull_state(dir, number)
     }
 
-    fn pull_request_base(&self, dir: &Path, number: u64) -> Result<String, String> {
-        pull_request_base(dir, number)
+    fn pull_request_ends(&self, dir: &Path, number: u64) -> Result<PullEnds, String> {
+        pull_request_ends(dir, number)
     }
 
     fn create_release(

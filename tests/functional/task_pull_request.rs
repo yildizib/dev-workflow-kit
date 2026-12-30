@@ -117,6 +117,7 @@ pub fn project(name: &str, config: &str, remote: bool, issue: &str) -> io::Resul
 }
 
 pub fn devflow(dir: &TempDir, mode: &str, args: &[&str]) -> io::Result<(Option<i32>, String)> {
+    dir.asked_when_approving(args)?;
     let bin = dir.path().join("bin");
     let mut command = dir.command(env!("CARGO_BIN_EXE_devflow"), dir.path());
     for who in ["AUTHOR", "COMMITTER"] {

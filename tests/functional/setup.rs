@@ -36,7 +36,7 @@ fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Resu
     let mut config = String::from("checks:\n");
     for check in CHECKS {
         let command = changed.iter().find(|(name, _)| *name == check);
-        if let Some(command) = command.map_or(Some("true"), |(_, command)| *command) {
+        if let Some(command) = command.map_or(Some("test -d ."), |(_, command)| *command) {
             config += &format!("  {check}: {command}\n");
         }
     }
@@ -341,7 +341,7 @@ const WORKFLOW: &str = ".github/workflows/release.yml";
 #[test]
 fn e26_t03_c1_a_missing_workflow_of_the_host_is_named_and_changes_no_exit() -> io::Result<()> {
     // Once everything else is in place, and once a check fails.
-    for (name, lint, code) in [("green", "true", 0), ("red", "false", 1)] {
+    for (name, lint, code) in [("green", "test -d .", 0), ("red", "false", 1)] {
         let changed = [("lint", Some(lint))];
         let dir = project(&format!("setup-host-{name}"), &changed, HOST)?;
         let (output, text) = setup_check(&dir)?;
@@ -376,7 +376,7 @@ fn e26_t03_c3_without_a_host_nothing_is_said_about_its_files() -> io::Result<()>
 fn e27_t03_c4_an_entry_of_run_that_devflow_decides_itself_is_named_and_changes_no_exit() {
     let rest =
         "run:\n  - ls -l\n  - git status\n  - make test\n  - devflow status\n  - gh pr list\n";
-    for (name, lint, code) in [("green", "true", 0), ("red", "false", 1)] {
+    for (name, lint, code) in [("green", "test -d .", 0), ("red", "false", 1)] {
         let dir = project(&format!("setup-run-{name}"), &[("lint", Some(lint))], rest).unwrap();
         let (output, text) = setup_check(&dir).unwrap();
         assert_eq!(output.status.code(), Some(code), "{text}");
@@ -464,4 +464,55 @@ fn e27_t05_c3_a_configuration_with_results_is_refused_with_its_line() {
         assert!(message.contains(part), "{message}");
     }
     assert!(!dir.path().join("ran").exists());
+}
+
+#[test]
+fn e28_t08_c1_setup_check_says_a_command_that_does_nothing_is_no_command() -> io::Result<()> {
+    let changed = [("lint", Some("true")), ("build", Some("echo ok"))];
+    let dir = project("setup-nothing", &changed, "")?;
+    let (output, text) = setup_check(&dir)?;
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    for check in ["lint", "build"] {
+        let said = result(&text, check).unwrap_or_default();
+        assert!(said.contains("does nothing"), "{check}: {text}");
+        assert!(said.contains("not_applicable"), "{check}: {text}");
+    }
+    assert_eq!(result(&text, "format"), Some("passed"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c2_setup_check_runs_a_real_command_that_starts_with_these_words() -> io::Result<()> {
+    let changed = [
+        ("lint", Some("true && test -d .")),
+        ("build", Some("echo x | cat")),
+    ];
+    let dir = project("setup-real", &changed, "")?;
+    let (output, text) = setup_check(&dir)?;
+    assert_eq!(result(&text, "lint"), Some("passed"), "{text}");
+    assert_eq!(result(&text, "build"), Some("passed"), "{text}");
+    assert!(!text.contains("does nothing"), "{text}");
+    let _ = output;
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c4_setup_check_tells_an_empty_a_missing_and_a_not_applicable_check_as_before()
+-> io::Result<()> {
+    let changed = [("lint", Some("")), ("build", None), ("screen", None)];
+    let dir = project(
+        "setup-as-before",
+        &changed,
+        "not_applicable:\n  screen: none\n",
+    )?;
+    let (output, text) = setup_check(&dir)?;
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(result(&text, "lint"), Some("empty"), "{text}");
+    assert_eq!(result(&text, "build"), Some("missing"), "{text}");
+    assert_eq!(
+        result(&text, "screen"),
+        Some("not applicable: none"),
+        "{text}"
+    );
+    Ok(())
 }

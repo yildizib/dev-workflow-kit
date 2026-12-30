@@ -201,7 +201,10 @@ impl Run<'_> {
                     }
                 }
                 Setting::NotApplicable(_) => {}
-                Setting::Empty | Setting::Missing => without.push(name),
+                Setting::Empty | Setting::Missing => without.push(name.to_owned()),
+                Setting::Nothing(command) => {
+                    without.push(format!("{name} (`{command}` does nothing)"));
+                }
             }
         }
         self.files = files;

@@ -100,8 +100,24 @@ fn place(repository: &Repository, staged: &[PathBuf]) -> Result<Vec<String>, Hoo
         }
         Content::Merge { is_from_work }
     };
-    let reason = commit::misplaced(branch, content, is_by_devflow());
+    let config_open = branch.starts_with("docs/") && is_config_open(repository)?;
+    let reason = commit::misplaced(branch, content, is_by_devflow(), config_open);
     Ok(reason.iter().map(ToString::to_string).collect())
+}
+
+/// Whether a documents branch may change the configuration: `develop` holds no code of the project,
+/// or its configuration cannot be read, so that no task could start to set it right.
+pub fn is_config_open(repository: &Repository) -> Result<bool, HookError> {
+    let Some(develop) = repository.commit_of(WORK)? else {
+        return Ok(true);
+    };
+    let text = repository.file_in(&develop, CONFIG)?;
+    if !text.is_some_and(|text| crate::formats::config::read(CONFIG, &text).is_ok()) {
+        return Ok(true);
+    }
+    let guides = crate::adapters::agents::guide_files();
+    let is_code = |file: &String| crate::core::checks::is_code_of_project(Path::new(file), &guides);
+    Ok(!repository.files_in(&develop)?.iter().any(is_code))
 }
 
 #[derive(Debug)]
