@@ -13,8 +13,8 @@ that no test can prove E30-T01-C3 [manual]: ...
 -->
 
 ## T01 notes-of-the-fixes
-status: verified | issue: github#453 | branch: feature/E30-T01-notes-of-the-fixes | pr: | depends: none
+status: completed | issue: github#453 | branch: feature/E30-T01-notes-of-the-fixes | pr: #454 (ee283b1) | depends: none
 Goal: The four criteria of the epic are written so that the generated notes of release 0.3.1 are correct and complete.
-- [ ] E30-T01-C1 [manual]: The developer has read the notes that `release start 0.3.1` writes and finds each of the four criteria of the epic true.
+- [x] E30-T01-C1 [manual]: The developer has read the notes that `release start 0.3.1` writes and finds each of the four criteria of the epic true.
 Out of scope: code; the findings of E29
 Documents: none
