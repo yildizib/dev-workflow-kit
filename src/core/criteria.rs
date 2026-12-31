@@ -1,5 +1,6 @@
 //! What the tests say about the criteria of a task.
 
+use crate::formats::epic::Criterion as EpicCriterion;
 use crate::formats::tasks::{Criterion, ProofKind, TaskId};
 use crate::formats::terms::EpicId;
 use crate::formats::test_results::{Outcome, TestResult};
@@ -19,6 +20,19 @@ pub fn label(epic: EpicId, task: TaskId, criterion: &Criterion) -> String {
     }
 }
 
+/// The ID of a criterion of the epic itself, for example `E28-C1`.
+pub fn epic_id(epic: EpicId, number: u32) -> String {
+    format!("{epic}-C{number}")
+}
+
+/// The ID of a criterion of the epic with its mark, as the proof names it: `[manual]` for one
+/// that only the developer answers, `[epic]` for the others.
+pub fn epic_label(epic: EpicId, criterion: &EpicCriterion) -> String {
+    let id = epic_id(epic, criterion.number);
+    let mark = if criterion.manual { "manual" } else { "epic" };
+    format!("{id} [{mark}]")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Result<'a> {
     /// Every test that carries the ID passed.
@@ -33,8 +47,14 @@ pub enum Result<'a> {
 pub fn result<'a>(id: &str, tests: &'a [TestResult]) -> Result<'a> {
     let names = |outcome| -> Vec<&'a str> {
         let tests = tests.iter().filter(|test| test.outcome == outcome);
-        let names = tests.map(|test| test.name.as_str());
-        names.filter(|name| carries(name, id)).collect()
+        let mut names = Vec::new();
+        for name in tests.map(|test| test.name.as_str()) {
+            // The same test can run in more than one check.
+            if carries(name, id) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
     };
     let failed = names(Outcome::Failed);
     let passed = names(Outcome::Passed);
@@ -43,6 +63,19 @@ pub fn result<'a>(id: &str, tests: &'a [TestResult]) -> Result<'a> {
         (true, false) => Result::Green(passed),
         (true, true) => Result::Empty,
     }
+}
+
+/// Why the criterion `id` has no proof, and the line that would be one.
+pub fn missing(id: &str, tests: &[TestResult]) -> String {
+    let is_skipped = tests.iter().any(|test| carries(&test.name, id));
+    let why = match is_skipped {
+        true => "its test was skipped",
+        false => "no test with this ID has a result",
+    };
+    let name = id.to_ascii_lowercase().replace('-', "_");
+    format!(
+        "{why}. The test command writes one line for each test: `passed {name}_<what it shows>`"
+    )
 }
 
 /// Whether the name of a test has the ID in it, in any case and with `_` or `-` between its

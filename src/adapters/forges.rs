@@ -25,6 +25,19 @@ pub fn names() -> Vec<&'static str> {
     all_adapters().iter().map(|forge| forge.name()).collect()
 }
 
+/// The names of the hosts that a project can name, without the local adapter.
+pub fn host_names() -> Vec<&'static str> {
+    let mut names = names();
+    names.retain(|name| *name != LOCAL.name());
+    names
+}
+
+/// The host with this name; `None` for the name of the local adapter.
+pub fn find_host(name: &str) -> Result<Option<&'static dyn Forge>, String> {
+    let forge = find(name)?;
+    Ok((forge.name() != LOCAL.name()).then_some(forge))
+}
+
 /// The host of a project and how it answers now. Nothing is asked of the host for a project that
 /// is local only, or has no remote.
 pub fn connect(
@@ -190,6 +203,25 @@ mod tests {
     }
 
     #[test]
+    fn e28_t06_c4_base_and_head_come_by_one_operation_in_the_contract_the_adapters_and_the_document()
+     {
+        // One operation gives both ends; the old one that gave the base alone is gone.
+        assert!(OPERATIONS.contains(&"pull_request_ends"));
+        assert!(!OPERATIONS.contains(&"pull_request_base"));
+        assert!(include_str!("github.rs").contains("pub fn pull_request_ends("));
+        assert!(!include_str!("github.rs").contains("pull_request_base"));
+        assert!(include_str!("local.rs").contains("fn pull_request_ends("));
+        assert!(include_str!("../../docs/forge-adapters.md").contains("`pull_request_ends`"));
+        assert!(!include_str!("../../docs/forge-adapters.md").contains("pull_request_base"));
+        // The contract names no host.
+        let contract = include_str!("../core/forge.rs");
+        let (code, _) = contract
+            .split_once("#[cfg(test)]")
+            .unwrap_or((contract, ""));
+        assert!(!code.to_lowercase().contains("github"));
+    }
+
+    #[test]
     fn e22_t01_c2_every_public_function_of_the_github_adapter_maps_to_one_operation() {
         // The functions of the file that the core can reach, and the operation of each.
         let mapped = [
@@ -203,8 +235,9 @@ mod tests {
             ("squash_pull_request", "squash_pull_request"),
             ("merge_pull_request", "merge_pull_request"),
             ("pull_state", "pull_state"),
-            ("pull_request_base", "pull_request_base"),
+            ("pull_request_ends", "pull_request_ends"),
             ("create_release", "create_release"),
+            ("add_release_files", "add_release_files"),
             ("start_run", "start_run"),
             ("wait_for_run", "wait_for_run"),
             ("release_files", "release_files"),

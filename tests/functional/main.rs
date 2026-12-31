@@ -1,6 +1,7 @@
 //! Functional tests: they run the real program.
 
 mod adapter_contract;
+mod approval_mark;
 mod codex_hooks;
 mod opencode_hooks;
 // The rule of the architecture tests that the core names no tool; it runs here too, because
@@ -22,6 +23,7 @@ mod epic_start;
 mod epic_update;
 mod epic_verify;
 mod fingerprint;
+mod first_day;
 mod fix;
 #[path = "../architecture/forge_callers.rs"]
 mod forge_callers;
@@ -32,25 +34,35 @@ mod hook_bypass;
 mod hook_checks;
 mod hook_edit;
 mod hook_events;
+mod hook_kit_merge;
+mod hook_lift;
 mod hook_message;
 mod hook_push;
 mod hook_push_proof;
 mod hook_secrets;
 mod hook_tool;
+mod hook_writes;
 mod hooks;
 mod host_steps;
 mod init;
 mod init_agents;
 mod init_existing;
+mod init_host;
 mod install;
 mod migrate_all;
 mod migrate_kit;
+// The rule that the core names no language; it runs here too, for the same reason.
+#[path = "../architecture/no_language.rs"]
+mod no_language;
+mod not_rust;
+mod own_checks;
 mod own_hooks;
 mod own_kit;
 mod plan;
 mod platform_tests;
 mod product;
 mod program_copy;
+mod raise_version;
 mod release;
 mod repository;
 mod rights;
@@ -69,4 +81,5 @@ mod task_start;
 mod task_verify;
 mod trackers_on;
 mod trusted_copy;
+mod typed_ahead;
 mod update;

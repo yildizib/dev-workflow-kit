@@ -8,6 +8,7 @@ use super::{OnEpic, Own};
 use crate::adapters::git::Repository;
 use crate::adapters::project_files;
 use crate::cli::documents::Answer;
+use crate::core::kit::CONFIG;
 use crate::core::{cycle, tasks as rules};
 use crate::formats::epic as epic_file;
 use crate::formats::status_line::with_value;
@@ -24,6 +25,13 @@ pub fn start(dir: &Path, epic_id: EpicId, id: TaskId) -> Answer {
              `git stash --include-untracked`, then start the task again."
                 .to_owned(),
         ));
+    }
+    if let Err(error) = project_files::config(root) {
+        return Ok(Err(format!(
+            "{error}\nNo task can start while the configuration cannot be read. A branch for \
+             documents may repair it: `git switch --create docs/<topic> develop`, correct {CONFIG}, \
+             commit it and open a pull request into develop."
+        )));
     }
     let epics = repository.branches("epic/")?;
     let mut of_epic = epics.iter();

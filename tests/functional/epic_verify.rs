@@ -3,10 +3,11 @@
 use std::fs;
 use std::io;
 
-use crate::repository::TempDir;
+use crate::release::set_up;
+use crate::repository::{TempDir, install_a_package};
 use crate::task_finish::{finish, verify};
 use crate::task_start::{TASKS, run};
-use crate::task_verify::{CONFIG, change, read, started_with, tests};
+use crate::task_verify::{CONFIG, change, read, says, started_with, tests};
 
 const PROOF: &str = "docs/plan/E02-payment/proofs/epic.md";
 const GREEN: [(&str, &str); 2] = [
@@ -67,7 +68,8 @@ fn e08_t02_c1_every_check_runs_on_a_frozen_copy_and_a_failure_is_named() {
     let dir = finished("epic-verify-copy").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(0), "{text}");
-    assert!(text.contains(".git/devflow/epic"), "{text}");
+    let copies = dir.copies().display().to_string();
+    assert!(text.contains(&copies), "{text}");
     for check in [
         "format",
         "lint",
@@ -138,29 +140,103 @@ fn e08_t02_c2_an_epic_criterion_must_turn_green() {
     assert!(read(&dir, PROOF).unwrap().contains("| E02-T01-C2 [epic] |"));
 }
 
+/// A coverage command that writes the words it got, each ended by a zero byte, outside the copy.
+fn coverage_that_keeps_its_words(dir: &TempDir, ends: &str) -> io::Result<()> {
+    let config = CONFIG.replace(
+        "coverage: sh check.sh coverage",
+        "coverage: sh cov.sh {threshold} {changed_files}",
+    );
+    change(dir, ".devflow/config.yml", &config)?;
+    let words = dir.path().join(".git/cov.words");
+    let script = format!("printf '%s\\0' \"$@\" > '{}'\n{ends}\n", words.display());
+    change(dir, "cov.sh", &script)
+}
+
+fn words_of_coverage(dir: &TempDir) -> io::Result<Vec<String>> {
+    let words = fs::read_to_string(dir.path().join(".git/cov.words"))?;
+    Ok(words
+        .split_terminator('\0')
+        .map(ToOwned::to_owned)
+        .collect())
+}
+
 #[test]
-fn e08_t02_c2_the_coverage_of_the_changed_code_must_reach_the_threshold() {
-    let dir = finished("epic-verify-coverage").unwrap();
-    let config = CONFIG.replace("coverage: sh check.sh coverage", "coverage: sh cov.sh");
-    let config = format!("{config}results:\n  coverage: lcov.info\n");
+fn e27_t05_c4_the_coverage_command_gets_the_threshold_and_the_changed_files() {
+    let dir = finished("epic-verify-coverage-words").unwrap();
+    coverage_that_keeps_its_words(&dir, "exit 0").unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let words = words_of_coverage(&dir).unwrap();
+    assert_eq!(words[0], "80");
+    for file in ["cov.sh", "check.sh", ".devflow/config.yml"] {
+        assert!(words.contains(&file.to_owned()), "{file}: {words:?}");
+    }
+    // The documents of the epic are no code that the tests reach.
+    assert!(
+        words.iter().all(|word| !word.starts_with("docs/")),
+        "{words:?}"
+    );
+
+    // The threshold is the one of the configuration.
+    let config = read(&dir, ".devflow/config.yml").unwrap() + "values:\n  coverage_threshold: 91\n";
     change(&dir, ".devflow/config.yml", &config).unwrap();
-    let report = |reached: u32| {
-        format!(
-            "printf 'SF:%s/check.sh\\nLF:10\\nLH:{reached}\\nend_of_record\\n' \"$PWD\" > lcov.info\n"
-        )
-    };
-    change(&dir, "cov.sh", &report(5)).unwrap();
+    epic_verify(&dir).unwrap();
+    assert_eq!(words_of_coverage(&dir).unwrap()[0], "91");
+}
+
+#[test]
+fn e27_t05_c4_each_changed_file_is_one_word_whatever_its_name() {
+    let dir = finished("epic-verify-coverage-names").unwrap();
+    let names = [
+        "with space.txt",
+        "it's.txt",
+        "quote\".txt",
+        "$HOME `id` $(id).txt",
+        "semi;colon&pipe|.txt",
+        "new\nline.txt",
+        "-dash.txt",
+        "--version",
+        "star*.txt",
+        "~tilde.txt",
+        "back\\slash.txt",
+    ];
+    for name in names {
+        fs::write(dir.path().join(name), "x").unwrap();
+    }
+    coverage_that_keeps_its_words(&dir, "exit 0").unwrap();
+    let (code, text) = epic_verify(&dir).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let words = words_of_coverage(&dir).unwrap();
+    for name in names {
+        // A name with a dash is led by `./`, so that it is no option.
+        let word = if name.starts_with('-') {
+            format!("./{name}")
+        } else {
+            name.to_owned()
+        };
+        assert_eq!(
+            words.iter().filter(|w| **w == word).count(),
+            1,
+            "{name:?}: {words:?}"
+        );
+    }
+    assert!(!dir.path().join("id").exists());
+}
+
+#[test]
+fn e27_t05_c4_the_exit_code_of_the_coverage_command_alone_decides() {
+    let dir = finished("epic-verify-coverage-exit").unwrap();
+    coverage_that_keeps_its_words(&dir, "echo 'coverage 99%'; exit 1").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(1), "{text}");
-    assert!(
-        text.contains("the tests reach 50.0% of the code the epic changed"),
-        "{text}"
-    );
-    change(&dir, "cov.sh", &report(9)).unwrap();
+    assert!(text.contains("not verified: coverage failed"), "{text}");
+    assert!(read(&dir, PROOF).unwrap().contains("| coverage | failed |"));
+    coverage_that_keeps_its_words(&dir, "echo 'coverage 1%'; exit 0").unwrap();
     let (code, text) = epic_verify(&dir).unwrap();
     assert_eq!(code, Some(0), "{text}");
     let proof = read(&dir, PROOF).unwrap();
-    assert!(proof.contains("the tests reach 9 of 10 lines"), "{proof}");
+    assert!(proof.contains("| coverage | passed |"), "{proof}");
+    assert!(proof.contains("a threshold of 80% and "), "{proof}");
 }
 
 #[test]
@@ -308,6 +384,19 @@ fn e11_t03_c3_a_run_that_is_killed_writes_no_proof_and_the_next_one_starts_anew(
 }
 
 #[test]
+fn e25_t10_c2_what_a_killed_run_left_half_written_does_not_stop_the_next_one() -> io::Result<()> {
+    let dir = finished("epic-verify-half-written")?;
+    assert_eq!(epic_verify(&dir)?.0, Some(0));
+    fs::remove_file(dir.path().join(PROOF))?;
+    fs::write(folder(&dir).join("epic-setup"), "")?;
+    fs::write(folder(&dir).join("epic-setup.devflow-new"), "")?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(read(&dir, PROOF)?.contains("verified"), "{text}");
+    Ok(())
+}
+
+#[test]
 fn e11_t06_c2_an_epic_verify_inside_a_run_of_epic_verify_is_a_call_of_its_own() {
     let outer = finished("epic-verify-outer").unwrap();
     let inner = finished("epic-verify-inner").unwrap();
@@ -400,4 +489,353 @@ fn e12_t02_c3_a_result_for_older_code_is_never_called_a_proof_to_commit() {
         "{unknown}"
     );
     assert!(!unknown.contains("proof is written"), "{unknown}");
+}
+
+#[test]
+fn e25_t03_c2_the_setup_runs_again_only_when_the_copy_changed() -> io::Result<()> {
+    let dir = finished("epic-verify-setup")?;
+    let setup = "test -f wanted.txt || exit 1\necho epic >> \"$(git rev-parse --git-common-dir)/setup.log\"\n";
+    fs::write(dir.path().join("setup.sh"), setup)?;
+    fs::write(dir.path().join("wanted.txt"), "one\n")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let config = format!("setup: sh setup.sh\n{config}");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let mut runs = Vec::new();
+    for wanted in ["one\n", "one\n", "two\n", "two\n"] {
+        if read(&dir, "wanted.txt")? != wanted {
+            change(&dir, "wanted.txt", wanted)?;
+        }
+        let (code, text) = epic_verify(&dir)?;
+        assert_eq!(code, Some(0), "{text}");
+        runs.push(set_up(&dir)?.len());
+    }
+    assert_eq!(runs, [1, 0, 1, 0]);
+    // One that failed is not taken as done.
+    dir.git(&["rm", "--quiet", "wanted.txt"])?;
+    dir.commit_all()?;
+    for _ in 0..2 {
+        let (code, text) = epic_verify(&dir)?;
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("the setup command failed"), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e25_t04_c2_epic_verify_finds_no_package_of_the_working_copy() -> io::Result<()> {
+    let dir = finished("epic-verify-packages")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let config = config.replace("lint: sh check.sh lint", "lint: sh find.sh");
+    change(&dir, ".devflow/config.yml", &config)?;
+    install_a_package(&dir)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("not verified: lint failed"), "{text}");
+    // The setup that installs the package makes the same project green.
+    let config = format!("setup: mkdir -p packages/left-pad\n{config}");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c2_a_functional_test_alone_proves_the_criterion_of_the_epic() -> io::Result<()> {
+    let dir = finished("epic-verify-functional")?;
+    change(&dir, "tests.sh", &says("passed e02_t01_c1_refuses", 0))?;
+    let functional =
+        |line: &str| CONFIG.replace("sh check.sh functional", &format!("echo {line} | cat"));
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &functional("passed e02_t01_c2_shows"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| e02_t01_c2_shows | green |"), "{proof}");
+    // A test that passed in one check and failed in another is red.
+    dir.commit_all()?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &functional("failed e02_t01_c1_refuses"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("E02-T01-C1 is red"), "{text}");
+    assert!(text.contains("E02-T01-C2 [epic] is empty"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c2_epic_verify_runs_every_check_whatever_when_says() -> io::Result<()> {
+    let dir = finished("epic-verify-when")?;
+    change(
+        &dir,
+        "tests.sh",
+        &says("passed e02_t01_c1_refuses\npassed e02_t01_c2_shows", 0),
+    )?;
+    let config = format!("{CONFIG}when:\n  format: epic\n  lint: epic\n  functional: epic\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    for check in ["format", "lint", "build", "tests", "functional", "coverage"] {
+        assert!(text.contains(&format!("{check} ")), "{check}: {text}");
+    }
+    Ok(())
+}
+
+/// The words of the line of the log that begins with `name`.
+fn words_of(log: &str, name: &str) -> Vec<String> {
+    let line = log
+        .lines()
+        .find(|line| line.split_whitespace().next() == Some(name));
+    line.map(|line| line.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn e27_t06_c3_the_setup_has_its_line_in_the_log_and_its_row_in_the_proof() -> io::Result<()> {
+    let dir = finished("epic-verify-setup-row")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("setup: true\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(words_of(&text, "setup"), ["setup", "passed"], "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| setup | passed |"), "{proof}");
+    assert!(proof.contains("- setup: passed"), "{proof}");
+    // A copy that is set up already says so in the log and in the proof.
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let said = [
+        "setup", "not", "run:", "the", "copy", "is", "as", "it", "was",
+    ];
+    assert_eq!(words_of(&text, "setup"), said, "{text}");
+    let proof = read(&dir, PROOF)?;
+    let row = "| setup | not run: the copy is as it was |";
+    assert!(proof.contains(row), "{proof}");
+    assert!(proof.contains("## Result\n\nverified\n"), "{proof}");
+    // A setup that fails says so.
+    let failing = finished("epic-verify-setup-failed")?;
+    let config = read(&failing, ".devflow/config.yml")?;
+    change(
+        &failing,
+        ".devflow/config.yml",
+        &format!("setup: false\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&failing)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(
+        words_of(&text, "setup").get(1).map(String::as_str),
+        Some("failed"),
+        "{text}"
+    );
+    assert!(!text.contains("lint"), "{text}");
+    let proof = read(&failing, PROOF)?;
+    assert!(proof.contains("| setup | failed |"), "{proof}");
+    assert!(
+        proof.contains("not verified: the setup command failed\n"),
+        "{proof}"
+    );
+    Ok(())
+}
+
+#[test]
+fn e27_t06_c4_the_demo_has_the_setup_as_its_step_before_the_build() -> io::Result<()> {
+    let dir = finished("epic-verify-demo-setup")?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &format!("setup: true\n{config}"),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    let lines: Vec<&str> = proof.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| line.starts_with("1. `git switch"))
+        .ok_or_else(|| io::Error::other(proof.clone()))?;
+    assert_eq!(lines[at + 1], "2. Set it up: `true`", "{proof}");
+    assert_eq!(lines[at + 2], "3. Build it: `sh check.sh build`", "{proof}");
+    Ok(())
+}
+
+/// The epic with four criteria of its own: two with a test, one that only the developer answers.
+pub const EPIC_WITH_IDS: &str = "\
+# E02 payment
+
+Status: accepted (2026-12-21)
+
+Goal: It pays.
+
+Out of scope: refunds
+
+## Epic criteria
+
+- E02-C1: A card is accepted.
+- E02-C2: A card is refused.
+- E02-C3 [manual]: The payment looks right.
+";
+
+/// The epic of `finished`, with criteria of its own, committed.
+pub fn with_own_criteria(dir: &TempDir, text: &str) -> io::Result<()> {
+    change(dir, "docs/plan/E02-payment/epic.md", text)
+}
+
+fn own_script(lines: &str) -> String {
+    says(
+        &format!("passed e02_t01_c1_refuses\npassed e02_t01_c2_shows\n{lines}"),
+        0,
+    )
+}
+
+#[test]
+fn e28_t02_c1_every_criterion_of_the_epic_has_a_row() -> io::Result<()> {
+    let dir = finished("epic-verify-own")?;
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    let lines = "passed e02_c1_accepts\nfailed e02_c2_refuses\n";
+    change(&dir, "tests.sh", &own_script(lines))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    let proof = read(&dir, PROOF)?;
+    for row in [
+        "| E02-C1 [epic] | A card is accepted. | e02_c1_accepts | green |",
+        "| E02-C2 [epic] | A card is refused. | e02_c2_refuses | red |",
+        "| E02-C3 [manual] | The payment looks right. |  | open |",
+    ] {
+        assert!(proof.lines().any(|line| line == row), "{row}\n{proof}");
+    }
+    // One without a line is empty.
+    change(&dir, "tests.sh", &own_script("passed e02_c1_accepts\n"))?;
+    epic_verify(&dir)?;
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| E02-C2 [epic] | A card is refused. |  | empty |"));
+    Ok(())
+}
+
+#[test]
+fn e28_t02_c2_a_red_or_empty_criterion_of_the_epic_stops_the_proof_and_is_named() -> io::Result<()>
+{
+    let dir = finished("epic-verify-own-red")?;
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    let lines = "passed e02_c1_accepts\nfailed e02_c2_refuses\n";
+    change(&dir, "tests.sh", &own_script(lines))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not verified: E02-C2 [epic] is red"),
+        "{text}"
+    );
+    assert!(text.contains("failed: e02_c2_refuses"), "{text}");
+    assert!(read(&dir, PROOF)?.contains("not verified: E02-C2 [epic] is red"));
+
+    change(&dir, "tests.sh", &own_script("passed e02_c1_accepts\n"))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not verified: E02-C2 [epic] is empty"),
+        "{text}"
+    );
+    assert!(text.contains("`passed e02_c2_<what it shows>`"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e28_t02_c3_done_tasks_with_only_manual_criteria_still_read_the_lines_for_the_epic()
+-> io::Result<()> {
+    let manual = TASKS
+        .split("## T02")
+        .next()
+        .unwrap_or(TASKS)
+        .replace("C1: A wrong", "C1 [manual]: A wrong")
+        .replace("C2 [epic]: The card", "C2 [manual]: The card");
+    let dir = started_with("epic-verify-manual", &tests(&[]), &manual)?;
+    verify(&dir)?;
+    let output = dir.devflow_in_terminal(&["task", "finish"], "yes\nyes\n")?;
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(run(&dir, &["task", "clean"])?.0, Some(0));
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    change(
+        &dir,
+        "tests.sh",
+        &says("passed e02_c1_accepts\npassed e02_c2_refuses", 0),
+    )?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| E02-C1 [epic] | A card is accepted. | e02_c1_accepts | green |"));
+    assert!(proof.contains("| E02-C2 [epic] | A card is refused. | e02_c2_refuses | green |"));
+    Ok(())
+}
+
+#[test]
+fn e28_t02_c4_the_demo_lists_every_criterion_of_the_epic_with_its_tests() -> io::Result<()> {
+    let dir = finished("epic-verify-own-demo")?;
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    let lines = "passed e02_c1_accepts\npassed e02_c2_refuses\n";
+    change(&dir, "tests.sh", &own_script(lines))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    let demo = proof.split("## Demo").nth(1).unwrap_or_default();
+    for line in [
+        "- E02-C1 [epic]: A card is accepted.: green",
+        "  - `e02_c1_accepts`",
+        "- E02-C2 [epic]: A card is refused.: green",
+        "  - `e02_c2_refuses`",
+        "- E02-C3 [manual]: The payment looks right.: open",
+    ] {
+        assert!(demo.lines().any(|other| other == line), "{line}\n{demo}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e28_t02_c6_an_epic_without_ids_gets_no_rows_of_its_own() -> io::Result<()> {
+    let dir = finished("epic-verify-no-ids")?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(!proof.contains("| E02-C"), "{proof}");
+    assert!(proof.contains("| E02-T01-C2 [epic] |"), "{proof}");
+    Ok(())
+}
+
+#[test]
+fn e28_c2_e28_t09_c1_epic_verify_writes_a_row_for_every_criterion_and_a_red_or_empty_one_stops_it()
+-> io::Result<()> {
+    let dir = finished("e28-c2")?;
+    with_own_criteria(&dir, EPIC_WITH_IDS)?;
+    let lines = "passed e02_c1_accepts\nfailed e02_c2_refuses\n";
+    change(&dir, "tests.sh", &own_script(lines))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not verified: E02-C2 [epic] is red"),
+        "{text}"
+    );
+    let proof = read(&dir, PROOF)?;
+    for row in [
+        "| E02-C1 [epic] | A card is accepted. | e02_c1_accepts | green |",
+        "| E02-C2 [epic] | A card is refused. | e02_c2_refuses | red |",
+        "| E02-C3 [manual] | The payment looks right. |  | open |",
+    ] {
+        assert!(proof.lines().any(|line| line == row), "{row}\n{proof}");
+    }
+    change(&dir, "tests.sh", &own_script("passed e02_c1_accepts\n"))?;
+    let (code, text) = epic_verify(&dir)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("not verified: E02-C2 [epic] is empty"),
+        "{text}"
+    );
+    Ok(())
 }

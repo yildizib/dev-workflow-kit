@@ -31,22 +31,25 @@ if [ "$1" = tests ]; then . ./tests.sh; fi
 
 pub const PROOF: &str = "docs/plan/E02-payment/proofs/T01.md";
 
-/// What the test command prints when each of `tests` ended so.
+/// What the test command prints when each of `tests` ended so: `ok`, `FAILED` or `ignored`. It
+/// writes the plain line of each test, as the command of a project does.
 pub fn tests(tests: &[(&str, &str)]) -> String {
-    let count = |result| tests.iter().filter(|(_, r)| *r == result).count();
     let lines: String = tests
         .iter()
-        .map(|(name, result)| format!("test {name} ... {result}\n"))
+        .map(|(name, result)| {
+            let word = match *result {
+                "ok" => "passed",
+                "FAILED" => "failed",
+                _ => "skipped",
+            };
+            format!("{word} {name}\n")
+        })
         .collect();
-    let failed = count("FAILED");
-    format!(
-        "cat <<'END'\nrunning {} tests\n{lines}\ntest result: x. {} passed; {failed} failed; {} \
-         ignored; 0 measured\nEND\nreturn {}\n",
-        tests.len(),
-        count("ok"),
-        count("ignored"),
-        failed.min(1)
-    )
+    let failed = tests
+        .iter()
+        .filter(|(_, result)| *result == "FAILED")
+        .count();
+    format!("cat <<'END'\n{lines}END\nreturn {}\n", failed.min(1))
 }
 
 /// A project whose task E02-T01 is open and committed.
@@ -111,12 +114,10 @@ fn e05_t06_c2_only_a_green_task_is_verified() {
     let dir = started("verify-red", &tests(&GREEN)).unwrap();
     let open = read(&dir, FILE).unwrap();
     let red = [("e02_t01_c1_a", "ok"), ("e02_t01_c1_b", "FAILED")];
-    let broken = tests(&GREEN).replace("test result", "");
     for (script, why) in [
         (tests(&red), "tests failed, E02-T01-C1 is red"),
         (tests(&[("other", "ok")]), ": E02-T01-C1 is empty"),
         (tests(&[("e02_t01_c1", "ignored")]), ": E02-T01-C1 is empty"),
-        (broken, "tests failed, E02-T01-C1 is empty"),
         (
             tests(&GREEN).replace("return 0", "return 3"),
             ": tests failed.",
@@ -157,22 +158,23 @@ fn e05_t06_c2_only_a_green_task_is_verified() {
 }
 
 #[test]
-fn e05_t06_c2_a_report_counts_only_when_it_is_new() {
-    let report = "<testsuite><testcase name=\"E02-T01-C1: a\"/></testsuite>";
-    let write = format!("mkdir -p reports; echo '{report}' > reports/junit.xml\n");
-    let dir = started("verify-report", &write).unwrap();
-    let config = format!("{CONFIG}results:\n  tests: reports/junit.xml\n");
-    change(&dir, ".devflow/config.yml", &config).unwrap();
-    let (code, text) = run(&dir, &["task", "verify"]).unwrap();
-    assert_eq!(code, Some(0), "{text}");
-    dir.commit_all().unwrap();
-    change(&dir, "tests.sh", "true\n").unwrap();
-    let (code, text) = run(&dir, &["task", "verify"]).unwrap();
-    assert_eq!(code, Some(1), "{text}");
-    assert!(
-        text.contains("no new report to reports/junit.xml"),
-        "{text}"
+fn e27_t05_c4_a_coverage_check_of_a_task_gets_what_the_task_changed() -> io::Result<()> {
+    let dir = started("verify-coverage", &tests(&GREEN))?;
+    let config = CONFIG.replace(
+        "coverage: sh check.sh coverage",
+        "coverage: printf '%s\\n' {threshold} {changed_files} > .git/words",
     );
+    let config = config + "when:\n  coverage: task\n";
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let words = read(&dir, ".git/words")?;
+    assert!(words.starts_with("80\n"), "{words}");
+    for file in ["check.sh", "tests.sh"] {
+        assert!(words.lines().any(|line| line == file), "{file}: {words}");
+    }
+    assert!(!words.contains("docs/"), "{words}");
+    Ok(())
 }
 
 #[test]
@@ -216,4 +218,215 @@ fn e05_t06_c3_nothing_is_verified_with_a_loosened_criterion_or_a_blocked_task() 
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("E02-T01 is blocked"), "{text}");
     assert!(!dir.path().join(".git/checks.log").exists());
+}
+
+/// A test command that writes these lines and ends with `code`.
+pub fn says(lines: &str, code: u8) -> String {
+    format!("cat <<'END'\n{lines}\nEND\nreturn {code}\n")
+}
+
+#[test]
+fn e27_t01_c2_a_line_proves_the_criterion_and_a_failed_one_wins() -> io::Result<()> {
+    let dir = started(
+        "verify-lines",
+        &says("building\npassed e02_t01_c1_refuses", 0),
+    )?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| e02_t01_c1_refuses | green |"), "{proof}");
+    dir.commit_all()?;
+    // The command ends well, and still one of its tests failed.
+    let script = says("passed e02_t01_c1_refuses\nfailed e02_t01_c1_empty", 0);
+    change(&dir, "tests.sh", &script)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("failed: e02_t01_c1_empty"), "{text}");
+    assert!(text.contains("not verified: E02-T01-C1 is red."), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c3_a_criterion_without_a_line_is_named_with_the_line_it_needs() -> io::Result<()> {
+    let dir = started("verify-no-line", &says("passed other", 0))?;
+    let form = "`passed e02_t01_c1_<what it shows>`";
+    for (lines, why) in [
+        ("passed other", "no test with this ID has a result"),
+        ("skipped e02_t01_c1_refuses", "its test was skipped"),
+    ] {
+        change(&dir, "tests.sh", &(says(lines, 0) + "# again\n"))?;
+        let (code, text) = run(&dir, &["task", "verify"])?;
+        assert_eq!(code, Some(1), "{text}");
+        for part in [why, form, "not verified: E02-T01-C1 is empty."] {
+            assert!(text.contains(part), "{part}\n{text}");
+        }
+        dir.commit_all()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c4_the_first_error_refuses_and_nothing_runs_after_it() -> io::Result<()> {
+    let dir = started("verify-stops", &says("passed e02_t01_c1_refuses", 3))?;
+    let log = || read(&dir, ".git/checks.log");
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("not verified: tests failed."), "{text}");
+    assert!(log()?.ends_with("build\ntests\n"), "{}", log()?);
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| architecture | not run |"), "{proof}");
+    dir.commit_all()?;
+    // Before the tests: a criterion is not blamed for a test that never ran.
+    fs::remove_file(dir.path().join(".git/checks.log"))?;
+    let config = CONFIG.replace("sh check.sh lint", "sh check.sh lint; exit 1");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(log()?, "format\nlint\n");
+    assert!(text.contains("not verified: lint failed."), "{text}");
+    assert!(!text.contains("no test with this ID"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t01_c5_a_task_runs_no_functional_screen_or_end_to_end_check() -> io::Result<()> {
+    let dir = started("verify-light", &says("passed e02_t01_c1_refuses", 0))?;
+    let config = CONFIG.replace("  screen: none\n", "").replace(
+        "not_applicable:",
+        "  screen: sh check.sh screen\nnot_applicable:",
+    );
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = read(&dir, ".git/checks.log")?;
+    for check in ["functional", "screen", "end_to_end"] {
+        assert!(!log.contains(check), "{log}");
+        assert!(!text.contains(check), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c1_when_moves_a_check_into_and_out_of_the_stages_of_a_task() -> io::Result<()> {
+    let dir = started("verify-when", &says("passed e02_t01_c1_refuses", 0))?;
+    let config = format!("{CONFIG}when:\n  lint: epic\n  coverage: task\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = read(&dir, ".git/checks.log")?;
+    assert!(!log.contains("lint"), "{log}");
+    assert!(log.contains("coverage"), "{log}");
+    assert!(log.contains("tests") && log.contains("format"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c1_an_unknown_check_or_stage_in_when_is_refused_with_file_and_line() -> io::Result<()> {
+    let dir = started("verify-when-wrong", &says("passed e02_t01_c1_refuses", 0))?;
+    // The entry is below the lines of the configuration, an empty line and the key.
+    let line = CONFIG.lines().count() + 3;
+    for when in ["lnit: epic", "lint: later"] {
+        let config = format!("{CONFIG}\nwhen:\n  {when}\n");
+        change(&dir, ".devflow/config.yml", &config)?;
+        let (code, text) = run(&dir, &["task", "verify"])?;
+        assert_eq!(code, Some(2), "{text}");
+        let place = format!(".devflow/config.yml:{line}:");
+        assert!(text.contains(&place), "{place}\n{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c3_tests_later_than_task_is_refused_with_its_line() -> io::Result<()> {
+    let dir = started("verify-when-tests", &says("passed e02_t01_c1_refuses", 0))?;
+    let config = format!("{CONFIG}when:\n  tests: epic\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains(".devflow/config.yml:"), "{text}");
+    assert!(text.contains("'tests' runs at the end of a task"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e27_t02_c5_a_functional_check_moved_to_task_proves_the_criteria_of_the_task() -> io::Result<()> {
+    let dir = started("verify-when-functional", &says("passed other", 0))?;
+    let config = CONFIG.replace(
+        "sh check.sh functional",
+        "sh check.sh functional; echo passed e02_t01_c1_refuses",
+    );
+    // Without `when:` the functional check does not run in a task.
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    dir.commit_all()?;
+    let config = format!("{config}when:\n  functional: task\n");
+    change(&dir, ".devflow/config.yml", &config)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(read(&dir, ".git/checks.log")?.contains("functional"));
+    let proof = read(&dir, PROOF)?;
+    assert!(proof.contains("| e02_t01_c1_refuses | green |"), "{proof}");
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c1_a_check_that_does_nothing_writes_no_green_row_and_names_not_applicable()
+-> io::Result<()> {
+    for nothing in ["true", "exit 0", "echo ok", "printf ok"] {
+        let dir = started("verify-nothing", &tests(&GREEN))?;
+        let config = read(&dir, ".devflow/config.yml")?;
+        let changed = config.replace("lint: sh check.sh lint", &format!("lint: {nothing}"));
+        change(&dir, ".devflow/config.yml", &changed)?;
+        let (code, text) = run(&dir, &["task", "verify"])?;
+        assert_eq!(code, Some(1), "{nothing}: {text}");
+        assert!(text.contains("not_applicable"), "{nothing}: {text}");
+        assert!(text.contains("does nothing"), "{nothing}: {text}");
+        let proof = read(&dir, PROOF)?;
+        assert!(
+            proof.contains("| lint | without a command |"),
+            "{nothing}: {proof}"
+        );
+        assert!(!proof.contains("| lint | passed |"), "{nothing}: {proof}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c2_a_real_command_that_starts_with_these_words_is_a_command() -> io::Result<()> {
+    let dir = started("verify-real", &tests(&GREEN))?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let changed = config.replace("lint: sh check.sh lint", "lint: true && sh check.sh lint");
+    change(
+        &dir,
+        ".devflow/config.yml",
+        &changed.replace(
+            "format: sh check.sh format",
+            "format: echo x | sh check.sh format",
+        ),
+    )?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(0), "{text}");
+    let log = read(&dir, ".git/checks.log")?;
+    assert!(log.starts_with("format\nlint\n"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c4_an_empty_a_missing_and_a_not_applicable_check_behave_as_before() -> io::Result<()> {
+    let dir = started("verify-as-before", &tests(&GREEN))?;
+    let config = read(&dir, ".devflow/config.yml")?;
+    let changed = config
+        .replace("  lint: sh check.sh lint\n", "  lint:\n")
+        .replace("  build: sh check.sh build\n", "")
+        .replace("  compile: sh check.sh compile\n", "")
+        .replace("not_applicable:\n", "not_applicable:\n  compile: none\n");
+    change(&dir, ".devflow/config.yml", &changed)?;
+    let (code, text) = run(&dir, &["task", "verify"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("lint without a command"), "{text}");
+    assert!(text.contains("build without a command"), "{text}");
+    assert!(text.contains("not applicable: none"), "{text}");
+    assert!(!text.contains("does nothing"), "{text}");
+    Ok(())
 }

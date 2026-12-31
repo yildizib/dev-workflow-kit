@@ -19,6 +19,9 @@ clippy --all-targets -- -D unused_imports
 check --all-targets
 ";
 
+/// What is called when the code is broken: nothing runs after the first failure.
+const FIRST: &str = "fmt --check\n";
+
 const OF_A_PUSH: &str = "\
 build --release
 test --lib --bins --test functional
@@ -58,6 +61,10 @@ fn e03_t08_c2_commits_and_pushes_run_the_checks_of_this_repository() {
     let address = remote.path().display().to_string();
     let config = Path::new(env!("CARGO_MANIFEST_DIR")).join(".devflow/config.yml");
     fs::copy(config, dir.path().join(".devflow/config.yml")).unwrap();
+    // The checks of the tests run through the script of this repository.
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/test-lines.sh");
+    fs::create_dir_all(dir.path().join("scripts")).unwrap();
+    fs::copy(script, dir.path().join("scripts/test-lines.sh")).unwrap();
     dir.commit_all().unwrap();
     dir.script(".git/bin/cargo", CARGO).unwrap();
     let branch = "feature/E03-T08-trial";
@@ -69,22 +76,27 @@ fn e03_t08_c2_commits_and_pushes_run_the_checks_of_this_repository() {
         fs::write(dir.path().join("code.rs"), code).unwrap();
         dir.git(&["add", "code.rs"]).unwrap();
         let output = git(&dir, &commit).unwrap();
-        assert_eq!(called(&dir).unwrap(), OF_A_COMMIT);
+        let all = [OF_A_COMMIT, OF_A_PUSH].concat();
+        let (of_a_commit, of_a_push) = if is_good {
+            (OF_A_COMMIT, all.as_str())
+        } else {
+            (FIRST, FIRST)
+        };
+        assert_eq!(called(&dir).unwrap(), of_a_commit);
         if is_good {
             assert_ended(&output, 0, "");
         } else {
-            let expected = "failed: format, lint, unused_imports, compile. ";
-            assert_ended(&output, 1, expected);
+            assert_ended(&output, 1, "failed: format. ");
             // Somebody goes around the first hook; the second one still sees it.
             let output = git(&dir, &[&commit[..], &["--no-verify"]].concat()).unwrap();
             assert_ended(&output, 0, "");
         }
         let output = git(&dir, &push).unwrap();
-        assert_eq!(called(&dir).unwrap(), [OF_A_COMMIT, OF_A_PUSH].concat());
+        assert_eq!(called(&dir).unwrap(), of_a_push);
         if is_good {
             assert_ended(&output, 0, "");
         } else {
-            assert_ended(&output, 1, "build, tests, architecture. ");
+            assert_ended(&output, 1, "failed: format. ");
         }
     }
     // Only the good one arrived.

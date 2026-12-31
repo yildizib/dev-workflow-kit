@@ -36,7 +36,7 @@ fn project(name: &str, changed: &[(&str, Option<&str>)], rest: &str) -> io::Resu
     let mut config = String::from("checks:\n");
     for check in CHECKS {
         let command = changed.iter().find(|(name, _)| *name == check);
-        if let Some(command) = command.map_or(Some("true"), |(_, command)| *command) {
+        if let Some(command) = command.map_or(Some("test -d ."), |(_, command)| *command) {
             config += &format!("  {check}: {command}\n");
         }
     }
@@ -333,4 +333,186 @@ fn e11_t06_c1_a_check_does_not_see_the_mark_of_a_background_run() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert_eq!(output.status.code(), Some(0), "{text}");
     assert_eq!(result(&text, "lint"), Some("passed"), "{text}");
+}
+
+const HOST: &str = "trackers: github\n";
+const WORKFLOW: &str = ".github/workflows/release.yml";
+
+#[test]
+fn e26_t03_c1_a_missing_workflow_of_the_host_is_named_and_changes_no_exit() -> io::Result<()> {
+    // Once everything else is in place, and once a check fails.
+    for (name, lint, code) in [("green", "test -d .", 0), ("red", "false", 1)] {
+        let changed = [("lint", Some(lint))];
+        let dir = project(&format!("setup-host-{name}"), &changed, HOST)?;
+        let (output, text) = setup_check(&dir)?;
+        assert_eq!(output.status.code(), Some(code), "{text}");
+        let said = result(&text, "host files").unwrap_or_default();
+        for part in [WORKFLOW, "`devflow migrate kit`", "develop"] {
+            assert!(said.contains(part), "{part}: {text}");
+        }
+        // Any text is a workflow of the project.
+        fs::create_dir_all(dir.path().join(".github/workflows"))?;
+        fs::write(dir.path().join(WORKFLOW), "name: mine\n")?;
+        let (output, text) = setup_check(&dir)?;
+        assert_eq!(output.status.code(), Some(code), "{text}");
+        assert_eq!(result(&text, "host files"), Some("passed"), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e26_t03_c3_without_a_host_nothing_is_said_about_its_files() -> io::Result<()> {
+    for (name, rest) in [("none", ""), ("empty", "trackers:\n")] {
+        let dir = project(&format!("setup-no-host-{name}"), &[], rest)?;
+        let (output, text) = setup_check(&dir)?;
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        assert!(!text.contains("host files"), "{text}");
+        assert!(!text.contains(WORKFLOW), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e27_t03_c4_an_entry_of_run_that_devflow_decides_itself_is_named_and_changes_no_exit() {
+    let rest =
+        "run:\n  - ls -l\n  - git status\n  - make test\n  - devflow status\n  - gh pr list\n";
+    for (name, lint, code) in [("green", "test -d .", 0), ("red", "false", 1)] {
+        let dir = project(&format!("setup-run-{name}"), &[("lint", Some(lint))], rest).unwrap();
+        let (output, text) = setup_check(&dir).unwrap();
+        assert_eq!(output.status.code(), Some(code), "{text}");
+        let said = result(&text, "run list").unwrap_or_default();
+        assert!(said.contains("no effect"), "{text}");
+        for (entry, program) in [
+            ("git status", "git"),
+            ("devflow status", "devflow"),
+            ("gh pr list", "gh"),
+        ] {
+            let line = text.lines().find(|line| line.contains(entry));
+            let line = line.unwrap_or_default();
+            assert!(line.contains(&format!("`{program}`")), "{entry}: {text}");
+        }
+        for entry in ["ls -l", "make test"] {
+            assert!(!text.contains(entry), "{entry}: {text}");
+        }
+    }
+}
+
+#[test]
+fn e27_t03_c4_a_list_without_such_an_entry_or_no_list_says_nothing() {
+    for (name, rest) in [("plain", "run:\n  - ls -l\n  - make test\n"), ("none", "")] {
+        let dir = project(&format!("setup-run-quiet-{name}"), &[], rest).unwrap();
+        let (output, text) = setup_check(&dir).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{text}");
+        assert!(!text.contains("run list"), "{text}");
+    }
+}
+
+#[test]
+fn e27_t05_c4_setup_check_gives_the_coverage_command_the_threshold_and_no_file() {
+    let command = "sh cov.sh {threshold} {changed_files}";
+    let dir = project("setup-coverage", &[("coverage", Some(command))], "").unwrap();
+    fs::write(
+        dir.path().join("cov.sh"),
+        "echo \"$#\" > args.txt\nprintf '%s\\n' \"$@\" >> args.txt\n",
+    )
+    .unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    let args = fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    assert_eq!(args, "1\n80\n");
+    // The threshold of the configuration is the one that it gets.
+    let config = fs::read_to_string(dir.path().join(".devflow/config.yml")).unwrap();
+    let config = config + "values:\n  coverage_threshold: 93\n";
+    fs::write(dir.path().join(".devflow/config.yml"), config).unwrap();
+    setup_check(&dir).unwrap();
+    let args = fs::read_to_string(dir.path().join("args.txt")).unwrap();
+    assert_eq!(args, "1\n93\n");
+}
+
+#[test]
+fn e27_t05_c4_the_exit_code_of_the_coverage_command_alone_decides() {
+    let command = "sh cov.sh {threshold}";
+    let dir = project("setup-coverage-exit", &[("coverage", Some(command))], "").unwrap();
+    // Whatever it says about a number, a success passes and an error fails.
+    for (script, code, said) in [
+        ("echo 'coverage 3%'; exit 0", Some(0), "passed"),
+        ("echo 'coverage 100%'; exit 1", Some(1), "failed"),
+    ] {
+        fs::write(dir.path().join("cov.sh"), script).unwrap();
+        let (output, text) = setup_check(&dir).unwrap();
+        assert_eq!(output.status.code(), code, "{text}");
+        assert!(
+            result(&text, "coverage").is_some_and(|r| r.starts_with(said)),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn e27_t05_c3_a_configuration_with_results_is_refused_with_its_line() {
+    let rest = "results:\n  coverage: lcov.info\n";
+    let dir = project("setup-results", &[("format", Some("touch ran"))], rest).unwrap();
+    let (output, text) = setup_check(&dir).unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(text, "");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        message.contains(".devflow/config.yml:14: 'results' is not read any more"),
+        "{message}"
+    );
+    for part in ["passed <test>", "{threshold}", "{changed_files}"] {
+        assert!(message.contains(part), "{message}");
+    }
+    assert!(!dir.path().join("ran").exists());
+}
+
+#[test]
+fn e28_t08_c1_setup_check_says_a_command_that_does_nothing_is_no_command() -> io::Result<()> {
+    let changed = [("lint", Some("true")), ("build", Some("echo ok"))];
+    let dir = project("setup-nothing", &changed, "")?;
+    let (output, text) = setup_check(&dir)?;
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    for check in ["lint", "build"] {
+        let said = result(&text, check).unwrap_or_default();
+        assert!(said.contains("does nothing"), "{check}: {text}");
+        assert!(said.contains("not_applicable"), "{check}: {text}");
+    }
+    assert_eq!(result(&text, "format"), Some("passed"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c2_setup_check_runs_a_real_command_that_starts_with_these_words() -> io::Result<()> {
+    let changed = [
+        ("lint", Some("true && test -d .")),
+        ("build", Some("echo x | cat")),
+    ];
+    let dir = project("setup-real", &changed, "")?;
+    let (output, text) = setup_check(&dir)?;
+    assert_eq!(result(&text, "lint"), Some("passed"), "{text}");
+    assert_eq!(result(&text, "build"), Some("passed"), "{text}");
+    assert!(!text.contains("does nothing"), "{text}");
+    let _ = output;
+    Ok(())
+}
+
+#[test]
+fn e28_t08_c4_setup_check_tells_an_empty_a_missing_and_a_not_applicable_check_as_before()
+-> io::Result<()> {
+    let changed = [("lint", Some("")), ("build", None), ("screen", None)];
+    let dir = project(
+        "setup-as-before",
+        &changed,
+        "not_applicable:\n  screen: none\n",
+    )?;
+    let (output, text) = setup_check(&dir)?;
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(result(&text, "lint"), Some("empty"), "{text}");
+    assert_eq!(result(&text, "build"), Some("missing"), "{text}");
+    assert_eq!(
+        result(&text, "screen"),
+        Some("not applicable: none"),
+        "{text}"
+    );
+    Ok(())
 }

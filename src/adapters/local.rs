@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::adapters::forges;
 use crate::core::connection::{Connection, Local};
-use crate::core::forge::{self, CodeHost, Forge, PullRequest};
+use crate::core::forge::{self, CodeHost, Forge, PullEnds, PullRequest};
 use crate::core::sync::{Issue, Pull};
 
 /// What every operation answers: there is no host to do it.
@@ -77,7 +77,7 @@ impl CodeHost for LocalOnly {
         Err(NO_HOST.to_owned())
     }
 
-    fn pull_request_base(&self, _: &Path, _: u64) -> Result<String, String> {
+    fn pull_request_ends(&self, _: &Path, _: u64) -> Result<PullEnds, String> {
         Err(NO_HOST.to_owned())
     }
 
@@ -149,14 +149,14 @@ mod tests {
             Err(NO_HOST.to_owned())
         );
         assert_eq!(host.pull_state(dir, 1), Err(NO_HOST.to_owned()));
-        assert_eq!(host.pull_request_base(dir, 1), Err(NO_HOST.to_owned()));
+        assert_eq!(host.pull_request_ends(dir, 1), Err(NO_HOST.to_owned()));
         assert_eq!(
             host.create_release(dir, "v1", "t", Path::new("n.md"), &[]),
             Err(NO_HOST.to_owned())
         );
         // The runs are the default of the contract: a host that builds nothing refuses them.
-        assert_eq!(host.start_run(dir, "v1"), Err(NO_RUNS.to_owned()));
-        assert_eq!(host.wait_for_run(dir, "v1", 0), Err(NO_RUNS.to_owned()));
+        assert_eq!(host.start_run(dir, "v1", 0), Err(NO_RUNS.to_owned()));
+        assert_eq!(host.wait_for_run(dir, "v1", 7, 0), Err(NO_RUNS.to_owned()));
         assert_eq!(host.release_files(dir, "v1"), Err(NO_RUNS.to_owned()));
     }
 }

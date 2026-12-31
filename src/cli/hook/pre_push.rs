@@ -6,6 +6,8 @@ use crate::adapters::agents;
 use crate::adapters::git::Repository;
 use crate::cli::secrets;
 use crate::core::checks::is_code;
+use crate::core::commit::{self, Misplaced};
+use crate::core::kit::WORK;
 use crate::core::push::{self, Need, Update};
 
 /// `pre-push`: gives the reasons why the branches must not be pushed. `pushed` is what git
@@ -48,6 +50,7 @@ pub fn pre_push(
         }
         if need == Need::Documents {
             documents.push(commit);
+            reasons.extend(code_on_documents(&repository, &update.name, commit)?);
         }
     }
     to_check.dedup();
@@ -62,6 +65,21 @@ pub fn pre_push(
         }
     }
     Ok(reasons)
+}
+
+/// The reason, when a documents branch holds files that are not documents against `develop`.
+fn code_on_documents(
+    repository: &Repository,
+    name: &str,
+    commit: &str,
+) -> Result<Option<String>, HookError> {
+    let Some(base) = repository.common_commit(commit, WORK)? else {
+        return Ok(None);
+    };
+    let changed = repository.changed(&base, commit)?;
+    let files = commit::not_documents(&changed, super::is_config_open(repository)?);
+    let branch = name.strip_prefix("refs/heads/").unwrap_or(name).to_owned();
+    Ok((!files.is_empty()).then(|| Misplaced::Code { branch, files }.to_string()))
 }
 
 /// The commit the remote has now, when it is here too.

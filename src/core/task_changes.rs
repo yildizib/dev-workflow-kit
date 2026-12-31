@@ -4,6 +4,7 @@
 use super::criteria;
 use super::entries::{self, Entry};
 use super::tasks::is_closed;
+use crate::formats::epic;
 use crate::formats::tasks::{Criterion, ProofKind, Task, TaskId};
 use crate::formats::terms::{EpicId, Mistake, Status};
 use crate::formats::{approval, document};
@@ -11,6 +12,7 @@ use crate::formats::{approval, document};
 const LOG: &str = "Change log";
 
 /// The two files of an epic at one time.
+#[derive(Clone)]
 pub struct State {
     /// The text of `epic.md`.
     pub epic: String,
@@ -47,6 +49,103 @@ pub fn approved(states: impl IntoIterator<Item = State>) -> Option<Vec<Task>> {
     found
 }
 
+/// The criteria of the epic as the developer approved them: those of the first approved state, and
+/// again those of each state whose new lines of the change log name the epic itself. `None` when
+/// nothing is approved yet, or when the epic was approved without IDs: it has no lock.
+pub fn approved_criteria(id: EpicId, states: &[State]) -> Option<Vec<epic::Criterion>> {
+    let mut found: Option<Vec<epic::Criterion>> = None;
+    let mut before = Vec::new();
+    for state in states {
+        let log = log(&state.epic);
+        match &found {
+            Some(_) => {
+                if log
+                    .iter()
+                    .any(|line| !before.contains(line) && names_epic(line, id))
+                {
+                    found = Some(epic::read(id, &state.epic).0);
+                }
+            }
+            None if matches!(approval::read(&state.epic), Ok(Some(_))) => {
+                found = Some(epic::read(id, &state.epic).0);
+            }
+            None => {}
+        }
+        before = log;
+    }
+    found.filter(|criteria| !criteria.is_empty())
+}
+
+/// What new lines of the change log record for the epic itself.
+pub fn recorded_epic(id: EpicId, before: &str, after: &str) -> bool {
+    let old = log(before);
+    log(after)
+        .iter()
+        .any(|line| !old.contains(line) && names_epic(line, id))
+}
+
+fn names_epic(line: &str, id: EpicId) -> bool {
+    let names = line.split(": ").nth(1).unwrap_or_default();
+    let words = names.split(|c: char| !c.is_alphanumeric());
+    words.into_iter().any(|word| word == id.to_string())
+}
+
+/// How the criteria of the epic differ from the approved ones, each with the line in `epic.md`.
+pub fn epic_differences(
+    id: EpicId,
+    approved: &[epic::Criterion],
+    now: &[epic::Criterion],
+) -> Vec<(usize, String)> {
+    let mark = |manual: bool| if manual { "[manual]" } else { "without a mark" };
+    let mut found = Vec::new();
+    for old in approved {
+        let name = format!("{id}-C{}", old.number);
+        match now.iter().find(|new| new.number == old.number) {
+            None => found.push((1, format!("criterion {name} was removed"))),
+            Some(new) if new.manual != old.manual => found.push((
+                new.line,
+                format!(
+                    "criterion {name} was {} and is {}",
+                    mark(old.manual),
+                    mark(new.manual)
+                ),
+            )),
+            Some(new) if new.text != old.text => found.push((
+                new.line,
+                format!(
+                    "criterion {name} said '{}' and says '{}'",
+                    old.text, new.text
+                ),
+            )),
+            Some(_) => {}
+        }
+    }
+    for new in now {
+        if approved.iter().all(|old| old.number != new.number) {
+            let message = format!("criterion {id}-C{} is new: {}", new.number, new.text);
+            found.push((new.line, message));
+        }
+    }
+    found
+}
+
+/// The differences as mistakes of `epic check`.
+pub fn epic_mistakes(
+    id: EpicId,
+    approved: &[epic::Criterion],
+    now: &[epic::Criterion],
+) -> Vec<Mistake> {
+    let found = epic_differences(id, approved, now).into_iter();
+    found
+        .map(|(line, what)| {
+            let advice = "; the criteria of the approved epic change only with the approval of \
+                          the developer. `devflow epic update` shows the change, and \
+                          `devflow epic update --approved <reason>` records it";
+            (line, what + advice)
+        })
+        .collect()
+}
+
 /// The tasks that new lines of the change log name.
 pub fn recorded(before: &str, after: &str) -> Vec<TaskId> {
     let old = log(before);
@@ -69,8 +168,18 @@ fn named(line: &str) -> Vec<TaskId> {
 }
 
 /// The text of `epic.md` with the record of these changes.
-pub fn record(epic: &str, date: &str, changes: &[Change], reason: &str) -> String {
-    let names: Vec<_> = changes.iter().map(|change| change.id.to_string()).collect();
+/// `of_epic` is the epic when its own criteria changed too.
+pub fn record(
+    epic: &str,
+    date: &str,
+    of_epic: Option<EpicId>,
+    changes: &[Change],
+    reason: &str,
+) -> String {
+    let names = of_epic.map(|id| id.to_string()).into_iter();
+    let names: Vec<_> = names
+        .chain(changes.iter().map(|change| change.id.to_string()))
+        .collect();
     let point = format!("{date}: {}: {reason}", names.join(", "));
     document::with_point(epic, LOG, &point)
 }

@@ -22,6 +22,7 @@ use crate::adapters::program::Copy;
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::written_files::WrittenFiles;
 use crate::core::adapter::Adapter;
+use crate::core::forge::{Forge, HostFile};
 use crate::core::kit::{self, BRANCHES, CONFIG, INSTALL, PAGES, PLAN, WORK};
 
 #[derive(Debug)]
@@ -145,12 +146,14 @@ impl From<fmt::Error> for InitError {
     }
 }
 
-/// The agent tools that `init` sets up: their guide files and, when the developer chose them,
-/// their hooks.
+/// What the developer chose for `init`: the agent tools with their guide files and, when they
+/// were named, their hooks; and the host of the project with its files.
 pub struct Tools {
     adapters: Vec<&'static dyn Adapter>,
     /// Whether the hooks file of each tool is written too.
     with_hooks: bool,
+    /// `None` for a project that is local only.
+    host: Option<&'static dyn Forge>,
 }
 
 impl Tools {
@@ -159,6 +162,7 @@ impl Tools {
         Ok(Self {
             adapters: vec![agents::find("claude")?],
             with_hooks: false,
+            host: None,
         })
     }
 
@@ -175,7 +179,28 @@ impl Tools {
         Ok(Self {
             adapters,
             with_hooks: true,
+            host: None,
         })
+    }
+
+    pub fn with_host(self, host: Option<&'static dyn Forge>) -> Self {
+        Self { host, ..self }
+    }
+
+    /// The line that says which host the project has; empty without one.
+    fn host_line(&self) -> String {
+        let line = |host: &dyn Forge| {
+            format!(
+                "Host: {} (`trackers: {}` in {CONFIG})\n",
+                host.shown_name(),
+                host.name()
+            )
+        };
+        self.host.map(line).unwrap_or_default()
+    }
+
+    fn host_files(&self) -> Vec<HostFile> {
+        self.host.map(Forge::host_files).unwrap_or_default()
     }
 
     fn guides(&self) -> Vec<&'static str> {
@@ -204,9 +229,16 @@ impl Tools {
         }
     }
 
-    /// Every file of the kit, with the hooks of devflow written beside what a hooks file holds.
+    /// Every file of the kit and of the host, with the hooks of devflow written beside what a
+    /// hooks file holds.
     fn files(&self, root: &Path) -> Result<Vec<kit::File>, InitError> {
-        let mut files = kit::new_project(&self.guides(), &crate::adapters::agents::ignored_files());
+        let host = self.host.map(Forge::name);
+        let ignored = agents::ignored_files();
+        let mut files = kit::new_project(&self.guides(), &ignored, host);
+        files.extend(self.host_files().iter().map(|file| kit::File {
+            path: file.path,
+            text: file.text.to_owned(),
+        }));
         if !self.with_hooks {
             return Ok(files);
         }
@@ -269,7 +301,7 @@ fn new(dir: &Path, found: Option<Repository>, tools: &Tools) -> Result<String, I
     let mut written = WrittenFiles::default();
     let had_copy = copy.exists();
     match set_up(dir, found, &files, &hook_paths, &copy, &mut written) {
-        Ok(repository) => report(&repository),
+        Ok(repository) => report(&repository, tools),
         Err(error) => {
             let mut left = take_back(written, &copy, had_copy);
             let folder = dir.join(".git");
@@ -352,16 +384,17 @@ fn set_up(
     Ok(repository)
 }
 
-fn report(repository: &Repository) -> Result<String, InitError> {
+fn report(repository: &Repository, tools: &Tools) -> Result<String, InitError> {
     let mut out = format!(
         "devflow {} is set up in {}\n\
          Branches: main and {WORK} at the first commit, and {PAGES}, empty, for published pages only. \
          You are on {WORK}.\n\
          The commit holds only the files of devflow; files you had here are not in it.\n\
-         Git hooks: {}\n\
+         {}Git hooks: {}\n\
          \nNext steps\n",
         env!("CARGO_PKG_VERSION"),
         repository.root.display(),
+        tools.host_line(),
         hooks::switch_on(repository)?
     );
     if let Some(remote) = repository.remote()? {

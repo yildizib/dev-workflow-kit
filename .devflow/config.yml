@@ -1,5 +1,7 @@
 # The checks of this project: docs/devflow-product-plan.md, section 13.
 # `devflow setup check` runs every command once.
+# The commands of `tests`, `functional` and `end_to_end` write the line of each test; see
+# scripts/test-lines.sh. `coverage` gets the threshold and the changed files.
 
 checks:
   format: cargo fmt --check
@@ -7,14 +9,20 @@ checks:
   unused_imports: cargo clippy --all-targets -- -D unused_imports
   compile: cargo check --all-targets
   build: cargo build --release
-  tests: cargo test --lib --bins --test functional
+  tests: sh scripts/test-lines.sh --lib --bins --test functional
   architecture: cargo test --test architecture
-  functional: cargo test --test functional
-  end_to_end: cargo test
-  coverage: sh scripts/coverage.sh
+  functional: sh scripts/test-lines.sh --test functional
+  end_to_end: sh scripts/test-lines.sh
+  coverage: sh scripts/coverage.sh {threshold} {changed_files}
 
-results:
-  coverage: target/coverage/lcov.info
+# Programs that the agent runs without a question. `cargo run` is left out on purpose: it would
+# start every command of devflow, those of the developer too.
+run:
+  - cargo build
+  - cargo check
+  - cargo clippy
+  - cargo fmt
+  - cargo test
 
 # Carries the work to GitHub as well as keeping it local.
 trackers: github
@@ -33,3 +41,6 @@ package:
 
 # The version of the project: the first version line of Cargo.toml.
 version: sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1
+
+# Raises it in the three places that carry it; `release start` runs it with the number.
+raise_version: sh scripts/raise-version.sh {version}

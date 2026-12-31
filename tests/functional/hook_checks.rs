@@ -32,7 +32,7 @@ fn assert_passed(output: &Output) {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
 
-trait Code {
+pub trait Code {
     fn log(&self) -> std::path::PathBuf;
     fn logged(&self) -> io::Result<String>;
     fn write_code(&self, file: &str, text: &str) -> io::Result<()>;
@@ -83,10 +83,9 @@ fn e03_t03_c1_a_failed_quick_check_stops_the_commit_and_no_test_runs() {
     dir.write_code("code/a.txt", "bad").unwrap();
     let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
     let output = dir.commit(&[]).unwrap();
-    let all = "failed: format, lint, unused_imports, compile";
-    assert_stopped(&dir, &output, all, &head).unwrap();
+    assert_stopped(&dir, &output, "failed: format. ", &head).unwrap();
     let shown = String::from_utf8_lossy(&output.stderr);
-    assert!(shown.contains("lint found it"), "{shown}");
+    assert!(shown.contains("format found it"), "{shown}");
     assert!(!dir.logged().unwrap().contains("tests"));
 
     dir.write_code("code/a.txt", "better").unwrap();
@@ -96,7 +95,7 @@ fn e03_t03_c1_a_failed_quick_check_stops_the_commit_and_no_test_runs() {
 
 #[test]
 fn e03_t03_c1_a_check_without_a_command_stops_the_commit() {
-    let dir = project_with("checks-empty", ["true", "", "true", ""]).unwrap();
+    let dir = project_with("checks-empty", ["test -d .", "", "test -d .", ""]).unwrap();
     dir.git(&["checkout", "--quiet", "-b", "feature/E01-T01-code"])
         .unwrap();
     let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
@@ -214,6 +213,36 @@ fn e03_t03_c2_a_worktree_checks_its_own_staged_files() {
 }
 
 #[test]
+fn e25_t04_c1_a_project_and_its_worktree_do_not_share_a_copy() -> std::io::Result<()> {
+    let dir = project("checks-two-copies")?;
+    let other = TempDir::new("checks-two-copies-other")?;
+    let tree = other.path().join("tree");
+    let path = tree.display().to_string();
+    let branch = "feature/E01-T02-b";
+    dir.git(&["worktree", "add", "--quiet", "-b", branch, &path])?;
+    for (folder, id) in [(dir.path(), "E01-T01"), (&*tree, "E01-T02")] {
+        fs::write(folder.join("code/a.txt"), "better")?;
+        let status = dir.command("git", folder).args(["add", "code"]).status()?;
+        assert!(status.success());
+        // What is not staged makes the checks run in a copy.
+        fs::write(folder.join("code/a.txt"), "bad")?;
+        let output = dir
+            .command("git", folder)
+            .env("LOG", dir.log())
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["commit", "--quiet", &format!("--message={id}: Change")])
+            .output()?;
+        assert!(output.status.success(), "{output:?}");
+    }
+    let places = fs::read_dir(dir.copies())?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(places.len(), 2, "{places:?}");
+    for place in places {
+        assert!(place.path().join("staged/.git").is_file(), "{place:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn e03_t03_c3_the_commands_get_the_staged_files_and_documents_run_none() {
     let dir = project("checks-files").unwrap();
     dir.write_code("code/a b\u{11f}.txt", "good").unwrap();
@@ -237,4 +266,65 @@ fn e03_t03_c3_the_commands_get_the_staged_files_and_documents_run_none() {
     dir.write_code("index.html", "bad").unwrap();
     let output = git(&dir, &["commit", "--quiet", "--message=News"]).unwrap();
     assert_passed(&output);
+}
+
+#[test]
+fn e27_t02_c1_a_commit_runs_the_checks_that_when_moved_to_it_and_not_the_ones_moved_away() {
+    let dir = project("checks-when").unwrap();
+    let config = dir.path().join(".devflow/config.yml");
+    let text = fs::read_to_string(&config).unwrap();
+    let text = text.replace("  tests:\n", "  tests: sh check.sh tests\n");
+    fs::write(
+        &config,
+        format!("{text}when:\n  lint: epic\n  tests: commit\n"),
+    )
+    .unwrap();
+    dir.git(&["add", ".devflow/config.yml"]).unwrap();
+    dir.write_code("code/a.txt", "changed").unwrap();
+    assert_passed(&dir.commit(&[]).unwrap());
+    let logged = dir.logged().unwrap();
+    for name in ["format", "unused", "compile", "tests"] {
+        assert!(logged.contains(name), "{name}: {logged}");
+    }
+    assert!(!logged.contains("lint"), "{logged}");
+}
+
+#[test]
+fn e28_t08_c1_a_check_that_does_nothing_stops_the_commit_and_names_not_applicable() {
+    let dir = project_with(
+        "checks-nothing",
+        ["true", "test -d .", "echo ok", "test -d ."],
+    )
+    .unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "feature/E01-T01-code"])
+        .unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    dir.write_code("code.txt", "good").unwrap();
+    let output = dir.commit(&[]).unwrap();
+    assert_stopped(
+        &dir,
+        &output,
+        "no command for: format (`true` does nothing), unused_imports (`echo ok` does nothing)",
+        &head,
+    )
+    .unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not_applicable"));
+}
+
+#[test]
+fn e28_t08_c2_a_real_command_that_starts_with_these_words_lets_the_commit_through() {
+    let dir = project_with(
+        "checks-real",
+        [
+            "true && test -d .",
+            "echo x | cat",
+            "test -d .",
+            "echo x && test -d .",
+        ],
+    )
+    .unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "feature/E01-T01-code"])
+        .unwrap();
+    dir.write_code("code.txt", "good").unwrap();
+    assert_passed(&dir.commit(&[]).unwrap());
 }

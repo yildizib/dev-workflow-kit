@@ -129,9 +129,13 @@ fn decide(
         rights: &rights,
         branch: Some("work"),
         pull_request_base: None,
+        pull_request_head: None,
         proof: &proven,
         protected,
         hosts: &[],
+        checks: &[],
+        run: &[],
+        unreadable: None,
     };
     let Some(request) = event.request else {
         return Ok(None);

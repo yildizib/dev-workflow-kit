@@ -3,15 +3,6 @@
 docs/session.md
 docs/logs/
 
-# Node.js
-node_modules/
-.npm/
-.pnpm-store/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
 # Build output
 dist/
 build/

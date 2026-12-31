@@ -9,11 +9,14 @@ use super::hooks;
 use super::plan;
 use super::show::{self, report, start};
 use crate::adapters::agents;
+use crate::adapters::forges;
 use crate::adapters::git::{GitError, Repository};
 use crate::adapters::project_files::{self, FileError};
 use crate::adapters::shell;
 use crate::core::checks::{self, Setting};
-use crate::core::kit::{self, CONFIG};
+use crate::core::forge::HostFile;
+use crate::core::kit::{self, CONFIG, WORK};
+use crate::core::steps;
 
 #[derive(Debug)]
 pub enum SetupError {
@@ -71,6 +74,11 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     start(out, "git hooks")?;
     // Not a refusal: a hook manager can call devflow in a way that is not seen here.
     writeln!(out, "{}", hooks::state(&repository)?)?;
+    let host_files = forges::of(&config.trackers).host_files();
+    if !host_files.is_empty() {
+        start(out, "host files")?;
+        writeln!(out, "{}", missing_host_files(root, &host_files)?)?;
+    }
     for adapter in agents::all() {
         writeln!(out, "  Agent {}", adapter.display_name())?;
         start(out, "agent hooks")?;
@@ -122,11 +130,19 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     for (check, setting) in checks::settings(&config) {
         start(out, check.name())?;
         match setting {
-            Setting::Command(command) => in_order &= run(root, command, out)?,
+            Setting::Command(command) => {
+                // Nothing is known of a change here: the command gets no file.
+                let line = checks::command(&config, check, command);
+                in_order &= run(root, &line, out)?;
+            }
             Setting::NotApplicable(reason) => writeln!(out, "not applicable: {reason}")?,
             Setting::Empty => {
                 without_command = true;
                 writeln!(out, "empty")?;
+            }
+            Setting::Nothing(command) => {
+                without_command = true;
+                writeln!(out, "{}", checks::NOTHING.replace("{command}", command))?;
             }
             Setting::Missing => {
                 without_command = true;
@@ -135,6 +151,7 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
         }
     }
 
+    own_rules(out, &config.run)?;
     writeln!(out)?;
     if in_order && !without_command {
         writeln!(out, "Everything is in place.")?;
@@ -156,6 +173,31 @@ pub fn check(dir: &Path, out: &mut dyn Write) -> Result<Exit, SetupError> {
     Ok(Exit::Refused)
 }
 
+/// Names the entries of the list `run` whose program devflow decides by its own rules: they have
+/// no effect. Nothing is said when there is none, and it changes no result.
+fn own_rules(out: &mut dyn Write, run: &[String]) -> io::Result<()> {
+    let hosts = forges::programs();
+    let lines: Vec<String> = run
+        .iter()
+        .filter_map(|entry| {
+            let program = steps::decided_by_devflow(entry, &hosts)?;
+            Some(format!(
+                "{entry}: devflow decides `{program}` by its own rules, so this entry has no effect"
+            ))
+        })
+        .collect();
+    if lines.is_empty() {
+        return Ok(());
+    }
+    writeln!(out, "\nList `run` of {CONFIG}")?;
+    start(out, "run list")?;
+    writeln!(out, "no effect")?;
+    for line in lines {
+        writeln!(out, "    {line}")?;
+    }
+    Ok(())
+}
+
 /// Each with the command that brings it back.
 fn missing_files(repository: &Repository) -> Result<Vec<String>, SetupError> {
     let mut problems = Vec::new();
@@ -170,6 +212,25 @@ fn missing_files(repository: &Repository) -> Result<Vec<String>, SetupError> {
         }
     }
     Ok(problems)
+}
+
+/// Which of the files that the host of the project needs are not there. No refusal: without them
+/// the packages of a release are built on this machine.
+fn missing_host_files(root: &Path, files: &[HostFile]) -> Result<String, SetupError> {
+    let mut missing = Vec::new();
+    for file in files {
+        if !project_files::exists(root, file.path)? {
+            missing.push(file.path);
+        }
+    }
+    Ok(match missing.is_empty() {
+        true => "passed".to_owned(),
+        false => format!(
+            "not there: {}. The host builds the packages of a release with it. \
+             `devflow migrate kit` writes it, when `trackers:` is set on {WORK}.",
+            missing.join(", ")
+        ),
+    })
 }
 
 fn ignored_files(repository: &Repository) -> Result<Vec<String>, SetupError> {

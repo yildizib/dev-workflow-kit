@@ -107,6 +107,76 @@ fn e04_t03_c3_epic_md_has_its_parts_and_the_name_of_the_plan() {
     }
 }
 
+const DRAFT: &str = "\
+# E02 payment
+
+Status: draft
+
+Goal: It pays.
+
+Out of scope: refunds
+
+## Epic criteria
+
+- E02-C1: A card is accepted.
+- E02-C2 [manual]: The developer likes it.
+";
+
+/// `epic check` of this epic text, with the right plan and tasks.
+fn check_epic(name: &str, epic: &str) -> io::Result<(Option<i32>, String)> {
+    let files = [
+        ("plan.md", PLAN),
+        ("E02-payment/epic.md", epic),
+        ("E02-payment/tasks.md", TASKS),
+    ];
+    check(name, &files)
+}
+
+#[test]
+fn e28_t01_c2_a_draft_epic_with_wrong_criteria_is_refused_with_their_lines() {
+    let (code, text) = check_epic("epic-ids-good", DRAFT).unwrap();
+    assert_eq!(code, Some(0), "{text}");
+    let broken = DRAFT
+        .replace("- E02-C1: A card is accepted.", "- A card is accepted.")
+        .replace(
+            "- E02-C2 [manual]: The developer likes it.",
+            "- E01-C1: One.\n- E02-T01-C1: Two.\n- E02-C3 [epic]: Three.\n- E02-C4: Four.\n- E02-C4: Five.",
+        );
+    let (code, text) = check_epic("epic-ids-bad", &broken).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    for expected in [
+        "epic.md:11: the criterion 'A card is accepted.' has no ID; expected '- E02-C1: what is true'",
+        "epic.md:12: the criterion E01-C1 does not belong to E02",
+        "epic.md:13: E02-T01-C1 is the ID of a task criterion",
+        "epic.md:14: the criterion 'E02-C3 [epic]: Three.' is marked [epic]",
+        "epic.md:16: the criterion E02-C4 stands twice (line 15)",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+}
+
+#[test]
+fn e28_t01_c3_an_epic_from_before_the_rule_passes_and_a_half_done_one_does_not() {
+    let old = EPIC.replace(
+        "# E02 payment\n",
+        "# E02 payment\n\nStatus: accepted (2026-12-21)\n",
+    );
+    for (name, epic) in [("epic-ids-none", EPIC), ("epic-ids-old", old.as_str())] {
+        let (code, text) = check_epic(name, epic).unwrap();
+        assert_eq!(code, Some(0), "{text}");
+    }
+    let half = old.replace(
+        "- A card is accepted.",
+        "- E02-C1: A card is accepted.\n- A card is paid.",
+    );
+    let (code, text) = check_epic("epic-ids-half", &half).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("epic.md:12: the criterion 'A card is paid.' has no ID"),
+        "{text}"
+    );
+}
+
 #[test]
 fn without_an_open_epic_there_is_nothing_to_check() {
     let closed = PLAN.replace("in_progress", "planned");
@@ -149,4 +219,50 @@ fn the_epics_of_this_repository_are_in_order() {
         checked += text.matches(" passed\n").count();
     }
     assert!(checked >= 8, "{checked}");
+}
+
+#[test]
+fn e26_t01_c2_a_name_that_gives_no_branch_is_refused() -> io::Result<()> {
+    let long = "card ".repeat(60);
+    for (folder, name, why) in [
+        ("signs", "!!!", "the name has no letter and no digit"),
+        ("long", long.trim(), "the name is too long for a branch"),
+    ] {
+        let tasks = TASKS.replace("## T01 card", &format!("## T01 {name}"));
+        let files = [
+            ("plan.md", PLAN),
+            ("E02-payment/epic.md", EPIC),
+            ("E02-payment/tasks.md", tasks.as_str()),
+        ];
+        let (code, text) = check(&format!("epic-task-name-{folder}"), &files)?;
+        assert_eq!(code, Some(1), "{text}");
+        let line = format!("tasks.md:3: broken task heading '## T01 {name}': {why}");
+        assert!(text.contains(&line), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e28_c1_e28_t09_c1_epic_check_names_every_wrong_criterion_and_an_old_epic_still_passes() {
+    let broken = DRAFT
+        .replace("- E02-C1: A card is accepted.", "- A card is accepted.")
+        .replace(
+            "- E02-C2 [manual]: The developer likes it.",
+            "- E01-C1: One.\n- E02-C4: Four.\n- E02-C4: Five.",
+        );
+    let (code, text) = check_epic("e28-c1-draft", &broken).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    for expected in [
+        "epic.md:11: the criterion 'A card is accepted.' has no ID",
+        "epic.md:12: the criterion E01-C1 does not belong to E02",
+        "epic.md:14: the criterion E02-C4 stands twice (line 13)",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+    let old = EPIC.replace(
+        "# E02 payment\n",
+        "# E02 payment\n\nStatus: accepted (2026-12-21)\n",
+    );
+    let (code, text) = check_epic("e28-c1-old", &old).unwrap();
+    assert_eq!(code, Some(0), "{text}");
 }

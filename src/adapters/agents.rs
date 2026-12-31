@@ -151,7 +151,7 @@ mod tests {
     #[test]
     fn e24_t02_c2_the_block_of_the_adapters_is_the_one_that_the_kit_had() {
         let block = crate::core::kit::gitignore(&super::ignored_files());
-        let section = "# Agent tools: the files of one machine\n.claude/settings.local.json\n.claude/worktrees/\nCLAUDE.local.md\n.codex/log/\n.codex/auth.json\n.opencode/node_modules/\n.opencode/*.lock\n\n# Node.js\n";
+        let section = "# Agent tools: the files of one machine\n.claude/settings.local.json\n.claude/worktrees/\nCLAUDE.local.md\n.codex/log/\n.codex/auth.json\n.opencode/node_modules/\n.opencode/*.lock\n\n# Build output\n";
         assert!(block.contains(section), "{block}");
         assert!(block.starts_with("# devflow:start"), "{block}");
         assert!(block.trim_end().ends_with("# devflow:end"), "{block}");
@@ -162,11 +162,11 @@ mod tests {
     fn e16_t05_c4_the_guides_of_a_new_project_come_from_the_registry() {
         let guides = super::guide_files();
         assert_eq!(guides, ["CLAUDE.md"]);
-        let written = crate::core::kit::new_project(&guides, &[]);
+        let written = crate::core::kit::new_project(&guides, &[], None);
         let paths: Vec<&str> = written.iter().map(|file| file.path).collect();
         assert!(paths.contains(&"CLAUDE.md"), "{paths:?}");
         // With no tool in the registry, no guide of a tool is written.
-        let none = crate::core::kit::new_project(&[], &[]);
+        let none = crate::core::kit::new_project(&[], &[], None);
         assert!(none.iter().all(|file| file.path != "CLAUDE.md"));
     }
 

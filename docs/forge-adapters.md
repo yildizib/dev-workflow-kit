@@ -26,10 +26,11 @@ The contract is four traits. An adapter implements each method; the line says wh
 - `squash_pull_request` merges it as one commit, only while its head is the commit that was checked.
 - `merge_pull_request` merges it with a merge commit, under the same condition.
 - `pull_state` says whether it is open, merged or closed.
-- `pull_request_base` gives the branch that it merges into.
+- `pull_request_ends` gives the branch that a pull request merges into and the branch that it comes from, by one operation. The hook of the agent uses it to ask for a merge into `main` or `gh-pages` and for a merge of a `kit/` branch; when it fails, the merge is asked.
 - `create_release` publishes the release of a tag with its notes and files.
-- `start_run` starts by hand the run that builds the release of a tag, for a tag that started none.
-- `wait_for_run` waits up to a number of seconds for the run of the tag and says how it ended: passed, failed (with how), not found, or seen and not ended in time. A host that builds nothing does not fill the three run methods; the default refuses them.
+- `add_release_files` adds files to the release of a tag and replaces those with the same name. The default refuses it.
+- `start_run` starts the run that builds the release of a tag, looks for it up to a number of seconds and gives its number. It never gives the number of an older run; it gives none when the new one did not show up.
+- `wait_for_run` waits up to a number of seconds for the run with that number and says how it ended: passed, failed (with how), not listed by the host, or not ended in time. A host that builds nothing does not fill `start_run`, `wait_for_run` and `release_files`; the default refuses them.
 - `release_files` names the files that the release of a tag holds, or says that there is no release. `release ship` uses it to check that every package is there.
 
 **`Forge`**, the host as a whole:
@@ -37,7 +38,7 @@ The contract is four traits. An adapter implements each method; the line says wh
 - `shown_name` is the name that devflow shows to the developer (`GitHub`).
 - `connection` says whether the host can be reached now: *local* (no tracker, or no remote), *offline* (named, with a remote, but it does not answer; the reason is given) or *connected*. Ask nothing of the host when the answer is already known.
 - `host_program` gives the `HostProgram` below when an agent runs a program of the host. The default is none.
-- `host_files` gives the files that the host needs in a project that names it, such as the workflow that builds a release. `init` and `migrate kit` write them when they are missing and never overwrite a changed one. The default is none.
+- `host_files` gives the files that the host needs in a project that names it, such as the workflow that builds a release. Such a workflow runs the command of `setup:` before the build, as devflow does in its own copies, and fails when it fails. No pushed tag may start it: `release ship` does, when the developer chose the host. `init` and `migrate kit` write the files when they are missing. `migrate kit` also renews one that is still as a released devflow wrote it, which it knows by the IDs in `older`; whoever changes such a file after a release adds the ID of its text there (`git rev-parse <tag>:<path>`). One that the project changed is left and named. The default is none.
 - `newest_devflow_release` and `devflow_release_files` give the addresses of the releases of devflow itself, when the host holds them. The default is none.
 
 **`HostProgram`**, the program that an agent runs:

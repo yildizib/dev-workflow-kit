@@ -40,6 +40,12 @@ pub const PAGES: &str = "gh-pages";
 /// The branch the work starts from.
 pub const WORK: &str = "develop";
 
+/// The branch that holds the released versions.
+pub const MAIN: &str = "main";
+
+/// The start of the name of every branch that changes the kit of a project.
+pub const BRANCH_PREFIX: &str = "kit/";
+
 /// The branch on which devflow enters a project that has commits already.
 pub const INSTALL: &str = "kit/devflow-install";
 
@@ -94,8 +100,17 @@ pub struct File {
     pub text: String,
 }
 
-/// Everything that is written into a new project.
-pub fn new_project(guides: &[&'static str], ignored: &[&str]) -> Vec<File> {
+/// The configuration of a new project. `host` is its host, by the name that `trackers:` takes.
+fn configuration(host: Option<&str>) -> String {
+    let text = include_str!("kit/config.yml");
+    match host {
+        Some(host) => text.replace("\ntrackers:\n", &format!("\ntrackers: {host}\n")),
+        None => text.to_owned(),
+    }
+}
+
+/// Everything that is written into a new project, besides the files of its host.
+pub fn new_project(guides: &[&'static str], ignored: &[&str], host: Option<&str>) -> Vec<File> {
     let guide = format!(
         "# Agent guide\n\n{}\n## Project\n\nNot written yet: the agent fills this in when the plan is made.\n",
         include_str!("kit/agents.md")
@@ -105,7 +120,7 @@ pub fn new_project(guides: &[&'static str], ignored: &[&str]) -> Vec<File> {
         text: text.to_owned(),
     };
     let mut all = vec![
-        file(CONFIG, include_str!("kit/config.yml")),
+        file(CONFIG, &configuration(host)),
         file(VERSION, concat!(env!("CARGO_PKG_VERSION"), "\n")),
         file(IGNORE, &gitignore(ignored)),
         file(GUIDE, &guide),
@@ -184,7 +199,7 @@ mod tests {
     #[test]
     fn a_new_project_gets_every_file_of_the_kit() {
         let guides = ["TOOL.md"];
-        let written = new_project(&guides, &[]);
+        let written = new_project(&guides, &[], None);
         for file in files(&guides) {
             assert!(written.iter().any(|new| new.path == file), "{file}");
         }
@@ -209,5 +224,22 @@ mod tests {
             ..Config::default()
         };
         assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn e27_t03_c5_the_new_configuration_has_the_list_run_empty_with_its_comment() {
+        let text = include_str!("kit/config.yml");
+        let (before, after) = text.split_once("\nrun:\n").unwrap();
+        let comment: Vec<&str> = before
+            .lines()
+            .rev()
+            .take_while(|line| line.starts_with('#'))
+            .collect();
+        let comment = comment.join(" ");
+        assert!(comment.contains("without a question"), "{comment}");
+        assert!(comment.contains("Only the developer changes"), "{comment}");
+        let found = config::read(CONFIG, text).unwrap();
+        assert_eq!(found.run, Vec::<String>::new());
+        assert!(after.starts_with("\nvalues:"), "{after}");
     }
 }

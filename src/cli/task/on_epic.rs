@@ -13,12 +13,16 @@ use crate::formats::{approval, plan};
 pub struct OnEpic {
     pub epic: Epic,
     pub branch: String,
+    /// The branch it was cut from.
+    pub cut_from: String,
     /// The newest commit of the branch.
     pub base: String,
     /// Where the tasks are, their text, and what it says.
     pub file: String,
     pub text: String,
     pub tasks: Vec<Task>,
+    /// The text of `epic.md` as the branch has it.
+    pub epic_text: String,
 }
 
 impl OnEpic {
@@ -56,7 +60,8 @@ impl OnEpic {
         };
         let folder = project_files::epic_folder(epic);
         let of_epic = repository.file_in(&base, &format!("{folder}/epic.md"))?;
-        let approved = of_epic.is_some_and(|text| matches!(approval::read(&text), Ok(Some(_))));
+        let epic_text = of_epic.unwrap_or_default();
+        let approved = matches!(approval::read(&epic_text), Ok(Some(_)));
         if !approved {
             return Ok(Err(format!(
                 "the tasks of {} are not approved on {branch}. Show them to the developer, and \
@@ -76,10 +81,12 @@ impl OnEpic {
         Ok(Ok(Self {
             epic: epic.clone(),
             branch: branch.to_owned(),
+            cut_from: epic::base(&plan, epic),
             base,
             file,
             text,
             tasks,
+            epic_text,
         }))
     }
 }

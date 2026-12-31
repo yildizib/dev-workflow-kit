@@ -218,3 +218,58 @@ fn e05_t05_c3_a_task_is_blocked_with_a_reason_and_goes_on() {
     assert_eq!(code, Some(0), "{text}");
     assert_eq!(tasks(&dir).unwrap(), started);
 }
+
+#[test]
+fn e26_t01_c1_a_name_as_people_write_it_gives_a_branch() -> io::Result<()> {
+    for (name, folder, expected) in [
+        ("Card registration", "words", "card-registration"),
+        ("Pay: by card (v2.0)!", "signs", "pay-by-card-v2-0"),
+        ("Ödeme  İADE", "letters", "ödeme-iade"),
+        ("~ card ~", "edges", "card"),
+        ("card-crash", "plain", "card-crash"),
+    ] {
+        let text = TASKS.replace("## T01 card", &format!("## T01 {name}"));
+        let dir = project_with(&format!("task-name-{folder}"), EPIC, &text)?;
+        let (code, said) = run(&dir, &["task", "start", "E02-T01"])?;
+        assert_eq!(code, Some(0), "{name}: {said}");
+        let own = format!("feature/E02-T01-{expected}");
+        assert_eq!(branch(&dir)?, own);
+        let text = tasks(&dir)?;
+        assert!(text.contains(&format!("## T01 {name}\n")), "{text}");
+        assert!(text.contains(&format!("branch: {own} |")), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn e26_t01_c3_an_open_task_keeps_the_branch_of_its_status_line() -> io::Result<()> {
+    // An older devflow took the name as it was, here with a capital.
+    let old = "feature/E02-T01-Card";
+    let text = TASKS.replace("## T01 card", "## T01 Card").replacen(
+        "planned | issue: | branch:",
+        &format!("in_progress | issue: pending | branch: {old}"),
+        1,
+    );
+    let dir = project_with("task-old-branch", EPIC, &text)?;
+    // The status of the task is known on the epic branch, and the branch is gone here.
+    let (code, said) = run(&dir, &["task", "next"])?;
+    assert!(said.contains(old), "{code:?} {said}");
+    dir.git(&["checkout", "--quiet", "-b", old])?;
+    let (code, said) = run(&dir, &["task", "block", "the bank"])?;
+    assert_eq!(code, Some(0), "{said}");
+    assert!(tasks(&dir)?.contains(&format!("branch: {old} |")));
+    Ok(())
+}
+
+#[test]
+fn e28_t07_c7_a_configuration_that_cannot_be_read_names_the_way_over_a_docs_branch() {
+    let dir = project("task-start-config", EPIC).unwrap();
+    fs::create_dir_all(dir.path().join(".devflow")).unwrap();
+    fs::write(dir.path().join(".devflow/config.yml"), "{ not: [valid\n").unwrap();
+    dir.commit_all().unwrap();
+    let (code, text) = run(&dir, &["task", "start", "E02-T01"]).unwrap();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains(".devflow/config.yml"), "{text}");
+    assert!(text.contains("docs/<topic>"), "{text}");
+    assert!(text.contains("pull request into develop"), "{text}");
+}

@@ -12,15 +12,6 @@ CLAUDE.local.md
 .opencode/node_modules/
 .opencode/*.lock
 
-# Node.js
-node_modules/
-.npm/
-.pnpm-store/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
 # Build output
 dist/
 build/
@@ -57,3 +48,4 @@ Thumbs.db
 .serena/
 .rtk/
 .context-mode/
+.openidea/

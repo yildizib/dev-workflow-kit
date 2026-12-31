@@ -9,10 +9,11 @@ use crate::adapters::{forges, project_files};
 use crate::cli::Exit;
 use crate::cli::documents::DocumentError;
 use crate::cli::epic::newest;
-use crate::cli::task::run_checks;
+use crate::cli::task::run_prepared;
 use crate::core::forge::State;
 use crate::core::kit::WORK;
-use crate::core::{checks, release};
+use crate::core::release;
+use crate::formats::config::Stage;
 
 /// Merges the release branch into `develop` by a pull request with a merge commit, after the
 /// checks of a task ran on the result of that merge, and then deletes the branch. The tag stays.
@@ -86,7 +87,7 @@ pub fn finish(dir: &Path, out: &mut dyn Write) -> Result<Result<Exit, String>, D
             "The checks of a task run on the result of the merge in {}",
             folder.display()
         )?;
-        let outcome = run_checks(&folder, &checked, false, checks::of_a_task, out)?;
+        let outcome = run_prepared(&folder, &checked, Stage::Task, &[], out)?;
         if !outcome.problems.is_empty() {
             return Ok(Err(format!(
                 "the merge of {branch} into {WORK} does not pass its checks: {}. Nothing was \

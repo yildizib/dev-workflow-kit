@@ -12,7 +12,7 @@ use crate::adapters::shell;
 use crate::cli::{plan, show};
 use crate::core::checks::{self, Setting};
 use crate::core::kit::CONFIG;
-use crate::formats::config::{Check, Config};
+use crate::formats::config::{self, Config, Stage};
 
 /// How much text the names of the files may be. The system limits the arguments of a command.
 const LONGEST_LIST: usize = 100_000;
@@ -32,12 +32,37 @@ pub fn of_a_commit(
         return Ok(Vec::new());
     }
     let content = repository.staged_content()?;
+    if is_first_setting(repository, staged, &content)? {
+        return Ok(Vec::new());
+    }
     let is_here = repository.is_as_staged()?;
     let kind = Kind {
-        checks: checks::of_a_commit,
+        stage: Stage::Commit,
         then: "stage it with `git add` and commit again",
     };
     run(repository, &content, is_here, &kind, staged, out)
+}
+
+/// Whether the commit changes nothing but the configuration, beside documents, in a project that
+/// has no code: no check command can exist yet, and none has anything to look at. A configuration
+/// that cannot be read is no such setting, so its mistake is shown.
+fn is_first_setting(
+    repository: &Repository,
+    staged: &[PathBuf],
+    content: &str,
+) -> Result<bool, HookError> {
+    let guides = agents::guide_files();
+    let mut code = staged.iter().filter(|file| checks::is_code(file, &guides));
+    if !code.all(|file| file == Path::new(CONFIG)) {
+        return Ok(false);
+    }
+    let text = repository.file_in(content, CONFIG)?;
+    if !text.is_some_and(|text| config::read(CONFIG, &text).is_ok()) {
+        return Ok(false);
+    }
+    let files = repository.files_in(content)?;
+    let is_code = |file: &String| checks::is_code_of_project(Path::new(file), &guides);
+    Ok(!files.iter().any(is_code))
 }
 
 /// The checks and tests of a task, for a commit that is pushed.
@@ -50,7 +75,7 @@ pub fn of_a_push(
     // In this order: files with a conflict have no staged content, and are not as staged.
     let is_here = repository.is_as_staged()? && repository.staged_content()? == content;
     let kind = Kind {
-        checks: checks::of_a_task,
+        stage: Stage::Task,
         then: "commit it and push again",
     };
     run(repository, &content, is_here, &kind, &[], out)
@@ -74,7 +99,7 @@ pub fn of_documents(
 
 /// What the two hooks do differently.
 struct Kind {
-    checks: fn(Check) -> bool,
+    stage: Stage,
     /// What the developer does after the correction.
     then: &'static str,
 }
@@ -160,30 +185,32 @@ impl Run<'_> {
     fn checks(&mut self) -> Result<Vec<String>, HookError> {
         let config = self.config;
         let files = std::mem::take(&mut self.files);
-        let (mut failed, mut without) = (Vec::new(), Vec::new());
+        let (mut failed, mut without) = (None, Vec::new());
         for (check, setting) in checks::settings(config) {
-            if !(self.kind.checks)(check) {
+            if !checks::runs_in(config, self.kind.stage, check) {
                 continue;
             }
             let name = check.name();
             match setting {
                 Setting::Command(command) => {
-                    if !self.command(name, command, &files)? {
-                        failed.push(name);
+                    let line = checks::command(config, check, command);
+                    if !self.command(name, &line, &files)? {
+                        // The step is refused already; the checks after it would only take time.
+                        failed = Some(name);
+                        break;
                     }
                 }
                 Setting::NotApplicable(_) => {}
-                Setting::Empty | Setting::Missing => without.push(name),
+                Setting::Empty | Setting::Missing => without.push(name.to_owned()),
+                Setting::Nothing(command) => {
+                    without.push(format!("{name} (`{command}` does nothing)"));
+                }
             }
         }
         self.files = files;
         let mut reasons = Vec::new();
-        if !failed.is_empty() {
-            reasons.push(format!(
-                "failed: {}. Correct it, {}.",
-                failed.join(", "),
-                self.kind.then
-            ));
+        if let Some(failed) = failed {
+            reasons.push(format!("failed: {failed}. Correct it, {}.", self.kind.then));
         }
         if !without.is_empty() {
             reasons.push(format!(

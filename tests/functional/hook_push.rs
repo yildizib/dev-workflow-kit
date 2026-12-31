@@ -115,10 +115,10 @@ fn e03_t06_c2_a_task_or_fix_branch_needs_its_checks_and_tests() {
         // What is pushed counts, not what lies in the folder.
         fs::write(dir.path().join("code.txt"), "good").unwrap();
         let output = push(&dir, &["origin", branch]).unwrap();
-        assert_refused(&remote, &output, "failed: build, tests, architecture").unwrap();
+        assert_refused(&remote, &output, "failed: build. ").unwrap();
         let shown = String::from_utf8_lossy(&output.stderr);
-        assert!(shown.contains("tests found it"), "{shown}");
-        assert_eq!(ran(&dir).unwrap(), "build tests architecture");
+        assert!(shown.contains("build found it"), "{shown}");
+        assert_eq!(ran(&dir).unwrap(), "build");
         dir.git(&["checkout", "--quiet", "code.txt"]).unwrap();
     }
 
@@ -145,7 +145,6 @@ fn e03_t06_c2_the_other_branches_need_a_clean_scan_of_every_new_commit() {
     let token = ["ghp_k2Jd8sLq0Zx7Vb4N", "m1Rt6Yw3Pc9Ha5Ge2TfU"].concat();
     let (dir, remote) = with_remote("push-scan").unwrap();
     for (branch, start) in [
-        ("docs/idea", "develop"),
         ("kit/new", "develop"),
         ("epic/E01-start", "develop"),
         ("pages/news", "gh-pages"),
@@ -175,8 +174,7 @@ fn e03_t06_c2_the_other_branches_need_a_clean_scan_of_every_new_commit() {
 fn e03_t06_c2_a_false_alarm_in_a_commit_can_be_released() {
     let token = ["ghp_k2Jd8sLq0Zx7Vb4N", "m1Rt6Yw3Pc9Ha5Ge2TfU"].concat();
     let (dir, remote) = with_remote("push-allow").unwrap();
-    dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
-        .unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "kit/idea"]).unwrap();
     write(&dir, "note.txt", &token).unwrap();
     let output = push(&dir, &["origin", "HEAD"]).unwrap();
     assert_refused(&remote, &output, "note.txt:1:1:").unwrap();
@@ -231,7 +229,7 @@ fn e03_t09_c1_a_branch_is_pushed_while_a_merge_has_a_conflict() {
     let output = git(&dir, &["merge", "--quiet", "feature/E01-T01-good"]).unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let output = push(&dir, &["origin", "feature/E01-T02-bad"]).unwrap();
-    assert_refused(&remote, &output, "failed: build, tests, architecture").unwrap();
+    assert_refused(&remote, &output, "failed: build. ").unwrap();
     assert_accepted(&push(&dir, &["origin", "feature/E01-T01-good"]).unwrap());
     let status = dir.git_answer(&["status", "--porcelain"]).unwrap();
     assert_eq!(status, "UU code.txt");
@@ -330,4 +328,62 @@ fn e04_t08_c3_a_docs_branch_with_an_unrecorded_change_is_not_pushed() {
     let recorded = changed + "## Change log\n- 2026-12-21: E01: x\n";
     write(&dir, "docs/plan/plan.md", &recorded).unwrap();
     assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
+}
+
+#[test]
+fn e28_t07_c3_a_documents_branch_with_code_against_develop_is_not_pushed() {
+    let (dir, remote) = with_remote("push-docs-code").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
+        .unwrap();
+    fs::create_dir_all(dir.path().join("docs")).unwrap();
+    write(&dir, "docs/idea.md", "An idea\n").unwrap();
+    // Committed past the hook of a commit, the code is still stopped on the way out.
+    write(&dir, "main.rs", "fn main() {}\n").unwrap();
+    let output = push(&dir, &["origin", "HEAD"]).unwrap();
+    assert_refused(&remote, &output, "takes documents only").unwrap();
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("main.rs"), "{message}");
+    dir.git(&["rm", "--quiet", "main.rs"]).unwrap();
+    commit(&dir, "Take the code out").unwrap();
+    // The history still holds it, but the changes against develop are documents.
+    assert_accepted(&push(&dir, &["origin", "HEAD"]).unwrap());
+}
+
+#[test]
+fn e28_c8_e28_t09_c1_a_documents_branch_with_code_is_refused_and_develop_cannot_be_moved() {
+    let (dir, remote) = with_remote("e28-c8").unwrap();
+    dir.git(&["checkout", "--quiet", "-b", "docs/idea"])
+        .unwrap();
+    fs::write(dir.path().join("main.rs"), "fn main() {}\n").unwrap();
+    dir.git(&["add", "main.rs"]).unwrap();
+    let head = dir.git_answer(&["rev-parse", "HEAD"]).unwrap();
+    let output = git(&dir, &["commit", "--quiet", "--message=Code"]).unwrap();
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("takes documents only"), "{message}");
+    assert_eq!(dir.git_answer(&["rev-parse", "HEAD"]).unwrap(), head);
+    // Committed past the hook, it is refused on the way out.
+    commit(&dir, "Code").unwrap();
+    let output = push(&dir, &["origin", "HEAD"]).unwrap();
+    assert_refused(&remote, &output, "takes documents only").unwrap();
+
+    let answer = |command: &str| {
+        let input = crate::hook_tool::shell(&dir, command);
+        crate::hook_tool::try_answer(&dir, &input).unwrap()
+    };
+    for command in [
+        "git update-ref refs/heads/develop HEAD",
+        "git branch -f develop HEAD",
+        "git checkout -B develop",
+        "git switch -C develop",
+        "git fetch . HEAD:develop",
+    ] {
+        let (word, why) = answer(command);
+        assert_eq!(word, "deny", "{command}: {why}");
+    }
+    dir.git(&["checkout", "--quiet", "develop"]).unwrap();
+    for command in ["git merge docs/idea", "git reset --hard docs/idea"] {
+        let (word, why) = answer(command);
+        assert_eq!(word, "deny", "{command}: {why}");
+    }
 }

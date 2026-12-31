@@ -4,15 +4,16 @@
 //! allowed.
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 
 use crate::adapters::git::Repository;
-use crate::adapters::{agents, forges, project_files};
+use crate::adapters::{agents, approvals, forges, project_files};
 use crate::cli::rights;
 use crate::core::adapter::{self, Adapter, Change, Protected, Request};
 use crate::core::agent::{self, Decision, Edit, Shell, Tool};
 use crate::core::edits;
+use crate::core::forge::PullEnds;
 use crate::core::steps::{self, Context, Proof};
 use crate::core::tasks as task_rules;
 
@@ -50,6 +51,7 @@ fn decide(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<Decision> {
              tagged. `devflow setup check` says whether the hooks of devflow are set up.",
         );
     };
+    let can_ask = adapter.can_ask();
     let folder = event.folder.as_deref().map_or(dir, Path::new);
     let repository = match Repository::find(folder) {
         Ok(repository) => repository,
@@ -65,23 +67,29 @@ fn decide(adapter: &dyn Adapter, dir: &Path, input: &str) -> Option<Decision> {
         ));
     }
     match request {
-        Request::Edit { path, change } => decide_edit(&repository, path.as_deref(), change),
+        Request::Edit { path, change } => {
+            decide_edit(&repository, can_ask, path.as_deref(), change)
+        }
         Request::Edits(list) => strictest(
             list.into_iter()
-                .map(|(path, change)| decide_edit(&repository, path.as_deref(), change)),
+                .map(|(path, change)| decide_edit(&repository, can_ask, path.as_deref(), change)),
         ),
         Request::Harmless | Request::SubAgent => None,
-        Request::Other(name) => judge(&repository, &Tool::Other(&name), None),
+        Request::Other(name) => judge(&repository, can_ask, &Tool::Other(&name), None),
         Request::Shell(None) => ask("the command is missing in the event, so it is asked."),
-        Request::Shell(Some(command)) => {
-            judge(&repository, &Tool::Shell(Shell { command: &command }), None)
-        }
+        Request::Shell(Some(command)) => judge(
+            &repository,
+            can_ask,
+            &Tool::Shell(Shell { command: &command }),
+            None,
+        ),
     }
 }
 
 /// What the core decides for one file that the hand of the agent changes.
 fn decide_edit(
     repository: &Repository,
+    can_ask: bool,
     path: Option<&str>,
     change: Result<Change, &'static str>,
 ) -> Option<Decision> {
@@ -94,7 +102,7 @@ fn decide_edit(
         file: &file,
         new_content: &new,
     };
-    judge(repository, &Tool::Edit(edit), old.as_deref())
+    judge(repository, can_ask, &Tool::Edit(edit), old.as_deref())
 }
 
 /// The strictest of several answers: a block, then an ask, then no opinion. A change that names
@@ -117,10 +125,15 @@ fn strictest(decisions: impl Iterator<Item = Option<Decision>>) -> Option<Decisi
 
 /// What the core decides for the kind of tool; `old` is the file as it is now, for an edit.
 /// `None` means that devflow has no opinion and the tool of the agent goes its own way.
-fn judge(repository: &Repository, tool: &Tool<'_>, old: Option<&str>) -> Option<Decision> {
+fn judge(
+    repository: &Repository,
+    can_ask: bool,
+    tool: &Tool<'_>,
+    old: Option<&str>,
+) -> Option<Decision> {
     let protected = agents::protected_files();
     match tool {
-        Tool::Shell(shell) => Some(for_command(repository, shell, &protected)),
+        Tool::Shell(shell) => Some(for_command(repository, can_ask, shell, &protected)),
         Tool::Edit(edit) => match edits::decide(edit, old, &protected) {
             Decision::Allow => None,
             other => Some(other),
@@ -129,7 +142,12 @@ fn judge(repository: &Repository, tool: &Tool<'_>, old: Option<&str>) -> Option<
     }
 }
 
-fn for_command(repository: &Repository, shell: &Shell<'_>, protected: &[Protected]) -> Decision {
+fn for_command(
+    repository: &Repository,
+    can_ask: bool,
+    shell: &Shell<'_>,
+    protected: &[Protected],
+) -> Decision {
     let rights = match rights::granted(repository) {
         Ok(rights) => rights,
         Err(error) => {
@@ -139,17 +157,79 @@ fn for_command(repository: &Repository, shell: &Shell<'_>, protected: &[Protecte
         }
     };
     let proof = || proof_of(repository);
-    let base = base_of_merge(repository, shell.command);
+    let ends = ends_of_merge(repository, shell.command);
     let hosts = forges::programs();
+    let (checks, run, unreadable) = lifted_by_the_configuration(repository);
     let context = Context {
         rights: &rights,
         branch: repository.branch.as_deref(),
-        pull_request_base: base.as_deref(),
+        pull_request_base: ends.as_ref().map(|ends| ends.base.as_str()),
+        pull_request_head: ends.as_ref().map(|ends| ends.head.as_str()),
         proof: &proof,
         protected,
         hosts: &hosts,
+        checks: &checks,
+        run: &run,
+        unreadable: unreadable.as_deref(),
     };
-    steps::decide(shell, &context)
+    let decision = steps::decide(shell, &context);
+    mark_the_approval(repository, can_ask, shell, decision)
+}
+
+/// A command that records an approval of the developer works for the agent only with a mark that
+/// this hook leaves when it asks. A tool that cannot ask leaves none. A command that stopped half
+/// way (the review of the secrets of its commit) is not asked again while its documents stay.
+fn mark_the_approval(
+    repository: &Repository,
+    can_ask: bool,
+    shell: &Shell<'_>,
+    decision: Decision,
+) -> Decision {
+    let Decision::Ask(why) = &decision else {
+        return decision;
+    };
+    let (commands, alone) = steps::approval_commands(shell.command);
+    let Some(first) = commands.first() else {
+        return decision;
+    };
+    if !can_ask {
+        return Decision::Block(format!(
+            "`devflow {}` records an approval that only the developer gives, and this tool cannot \
+             ask them. The developer runs the command in a terminal of their own.",
+            first.join(" ")
+        ));
+    }
+    let marked = || -> io::Result<bool> {
+        for words in &commands {
+            let key = approvals::key(repository, words)?;
+            if alone && approvals::is_started(repository, &key)? {
+                return Ok(true);
+            }
+            approvals::leave_pending(repository, &key)?;
+        }
+        Ok(false)
+    };
+    match marked() {
+        Ok(true) => Decision::Allow,
+        Ok(false) => decision,
+        Err(error) => Decision::Ask(format!(
+            "{why} The mark of the question could not be written ({error}), so the command will \
+             be refused; the developer runs it in a terminal of their own."
+        )),
+    }
+}
+
+/// The check commands and the entries of `run:` of the project that the command runs in, and
+/// the error of a configuration that cannot be read. Such a configuration lifts nothing, so the
+/// lists are empty.
+fn lifted_by_the_configuration(
+    repository: &Repository,
+) -> (Vec<String>, Vec<String>, Option<String>) {
+    match project_files::config(&repository.root) {
+        Ok(Some(config)) => (config.commands.into_values().collect(), config.run, None),
+        Ok(None) => (Vec::new(), Vec::new(), None),
+        Err(error) => (Vec::new(), Vec::new(), Some(error.to_string())),
+    }
 }
 
 /// The proof that a step on a task branch needs: the one that devflow wrote for exactly this
@@ -176,19 +256,41 @@ fn proof_of(repository: &Repository) -> Proof {
     }
 }
 
-/// The branch that a command to merge a pull request merges into, asked of the host only for that command.
-fn base_of_merge(repository: &Repository, command: &str) -> Option<String> {
-    let words: Vec<&str> = command.split_whitespace().collect();
-    let at = words.windows(2).position(|pair| pair == ["pr", "merge"])?;
-    let number = words[at + 2..]
+/// The branches that a command to merge a pull request merges into and comes from, asked of the
+/// host only for that command.
+fn ends_of_merge(repository: &Repository, command: &str) -> Option<PullEnds> {
+    // Parts of the line end at `;`, `&`, `|`, a new line and brackets. Only one merge, with one
+    // number behind it, has ends that can be told; with more, they are unknown, so it is asked.
+    let parts: Vec<Vec<&str>> = command
+        .split([';', '&', '|', '\n', '(', ')', '`'])
+        .map(|part| part.split_whitespace().collect())
+        .collect();
+    let mut merges = parts
         .iter()
-        .find_map(|word| word.parse::<u64>().ok())?;
+        .flat_map(|words| {
+            words
+                .windows(2)
+                .enumerate()
+                .map(move |(at, pair)| (words, at, pair))
+        })
+        .filter(|(_, _, pair)| *pair == ["pr", "merge"]);
+    let (words, at, _) = merges.next()?;
+    if merges.next().is_some() {
+        return None;
+    }
+    let mut numbers = words[at + 2..]
+        .iter()
+        .filter_map(|word| word.parse::<u64>().ok());
+    let number = numbers.next()?;
+    if numbers.next().is_some() {
+        return None;
+    }
     let config = project_files::config(&repository.root)
         .ok()
         .flatten()
         .unwrap_or_default();
     forges::of(&config.trackers)
-        .pull_request_base(&repository.root, number)
+        .pull_request_ends(&repository.root, number)
         .ok()
 }
 

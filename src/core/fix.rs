@@ -68,15 +68,16 @@ pub fn plan_with_release_fix(plan: &str, version: &str, id: EpicId, name: &str) 
     let end = plan[after..]
         .find("\n## ")
         .map_or(plan.len(), |at| after + at + 1);
-    let separator = if plan[..end].ends_with('\n') {
-        ""
-    } else {
-        "\n"
+    let before = match &plan[..end] {
+        text if text.ends_with("\n\n") => "",
+        text if text.ends_with('\n') => "\n",
+        _ => "\n\n",
     };
+    let after = if plan[end..].is_empty() { "" } else { "\n" };
     let block = format!(
-        "{separator}### {id} {name}\nstatus: in_progress | depends: none | fix: release\n\
+        "{before}### {id} {name}\nstatus: in_progress | depends: none | fix: release\n\
          Goal: The failures of the full QA of release {version} are fixed.\n\
-         Out of scope: Anything but those failures.\n"
+         Out of scope: Anything but those failures.\n{after}"
     );
     Some(format!("{}{block}{}", &plan[..end], &plan[end..]))
 }
@@ -93,34 +94,16 @@ pub fn failures(proof: &str) -> Vec<String> {
     result.split(", ").map(str::to_owned).collect()
 }
 
-/// The parts of `tasks.md` for the failures, one task each, with a criterion that says it is gone.
-pub fn tasks_for(id: EpicId, failures: &[String]) -> String {
-    let mut text = String::new();
-    for (index, failure) in failures.iter().enumerate() {
-        let number = index + 1;
-        let slug: String = failure
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() {
-                    c.to_ascii_lowercase()
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        let slug = slug
-            .split('-')
-            .filter(|word| !word.is_empty())
-            .collect::<Vec<_>>()
-            .join("-");
-        text += &format!(
-            "\n## T{number:02} {slug}\nstatus: planned | issue: | branch: | pr: | depends: none\n\
-             Goal: This failure of the full QA is gone: {failure}.\n\
-             - [ ] {id}-T{number:02}-C1: The full QA no longer reports: {failure}.\n\
-             Out of scope: Any other failure.\nDocuments: none\n"
-        );
-    }
-    text
+/// The part of `tasks.md` for the failures of a full QA: one task that lists them all, because
+/// they often have one cause. It has no criterion: only who found the cause can write one that a
+/// test proves, and `epic check` refuses the task until then.
+pub fn task_for(version: &str, failures: &[String]) -> String {
+    format!(
+        "\n## T01 full-qa\nstatus: planned | issue: | branch: | pr: | depends: none\n\
+         Goal: The full QA of {version} no longer reports: {}.\n\
+         Out of scope: Anything but the cause of these failures.\nDocuments: none\n",
+        failures.join("; ")
+    )
 }
 
 #[cfg(test)]
@@ -150,19 +133,28 @@ mod tests {
     }
 
     #[test]
-    fn e13_t02_c1_a_release_fix_joins_its_release_and_a_task_is_made_for_each_failure() {
+    fn e13_t02_c1_a_release_fix_joins_its_release_and_its_task_lists_every_failure() {
         let id: EpicId = "E02".parse().unwrap();
         let text = plan_with_release_fix(PLAN, "0.1.0", id, "qa").unwrap();
         let plan = plan::read("plan.md", &text).unwrap();
         assert_eq!(plan.releases[0].epics[1].fix, Some(plan::Fix::Release));
         assert!(text.ends_with("## Change log\n- x\n"), "{text}");
         assert!(plan_with_release_fix(PLAN, "9.9.9", id, "qa").is_none());
+        // An empty line stands on both sides of it.
+        let spaced = "# Plan\n\n## Release 0.1.0: a\n\n### E01 a\n\n## Release 0.2.0: b\n";
+        let text = plan_with_release_fix(spaced, "0.1.0", id, "qa").unwrap();
+        assert!(text.contains("### E01 a\n\n### E02 qa\n"), "{text}");
+        assert!(
+            text.contains("those failures.\n\n## Release 0.2.0"),
+            "{text}"
+        );
         let proof = "Result: not verified: lint failed, the history holds secrets\n";
         let found = failures(proof);
         assert_eq!(found, ["lint failed", "the history holds secrets"]);
-        let tasks = tasks_for(id, &found);
+        let tasks = task_for("0.1.0", &found);
+        assert_eq!(tasks.matches("## T").count(), 1, "{tasks}");
         assert!(
-            tasks.contains("## T02 the-history-holds-secrets"),
+            tasks.contains("lint failed; the history holds secrets"),
             "{tasks}"
         );
         assert!(failures("Result: verified\n").is_empty());
