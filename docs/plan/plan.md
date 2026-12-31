@@ -159,12 +159,19 @@ Notes: `local` stays as it is (Docker, OrbStack). `remote` is the adapter of the
 
 Must have:
 - the notes of the release say what E25 to E28 fixed, by finding
+- the project raises its own version when a release starts
 
 ### E30 release-notes
 status: completed | depends: E28
 Goal: The notes of release 0.3.1 say what E25 to E28 changed, by finding of `docs/brainstorm/2026-12-28-field-test.md`.
 Out of scope: code; E29
 Notes: E25 to E28 stay in release 0.4.0, because a completed epic does not change its release. Release 0.3.1 is cut from `develop`, so it carries their code; this epic only writes down what that code does.
+
+### E31 raise-version
+status: planned | depends: E30
+Goal: `release start` raises the version of this project, so that a release needs no epic only for its number.
+Out of scope: the notes (E30); any other change of the release path
+Notes: The version is in `Cargo.toml`, `Cargo.lock` and `.devflow/version`. The command of `raise_version:` changes the three, and the first use of it is release 0.3.1.
 
 ## Release 0.4.0: ready for any project
 
@@ -232,3 +239,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-29: E27: Approved by the developer: the program knows no language, no test tool and no report format; results are plain lines, and when: sets the stage of a check
 - 2026-12-31: E29: Decided by the developer on 2026-12-30 and 2026-12-31: the sub-agents leave E29 and the rule of one agent stays; E29 also brings the documents in line with the code and takes the debts of the review of E28
 - 2026-12-31: 0.3.1, E30: The developer asked for release 0.3.1 of what is on develop; E25 to E28 are completed and keep release 0.4.0, so the new epic E30 release-notes carries release 0.3.1
+- 2026-12-31: E31: Release 0.3.1 cannot start while the project reports 0.3.0, and this project names no `raise_version:`; the new epic E31 raise-version adds it and raises the version to 0.3.1
