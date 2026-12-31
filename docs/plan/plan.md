@@ -155,6 +155,17 @@ Goal: At `release ship` the developer chooses whether the packages are built her
 Out of scope: signing the packages; building other targets than `macos_arm64` and `linux_x64`
 Notes: `local` stays as it is (Docker, OrbStack). `remote` is the adapter of the host; for GitHub a workflow `.github/workflows/release.yml`, written by `init` and `migrate kit`, run by the tag and by hand with the tag as input, that builds the tag in a clean copy and attaches the packages with their checksums. `release ship` waits for the run and stops when it fails. It pays the two debts of E09: a package that cannot be built no longer leaves a tag without a release, and a published release is not published twice. The version check in `release ship` and `fix ship` gets a test of its own: E23 rewrites the package step of `release ship`, so the way to drive a ship that needs the developer's terminal is built there (the debt of E21). The wait for a run of the host is added to the contract of E22 here, where it is first used.
 
+## Release 0.3.1: the notes of the field test fixes
+
+Must have:
+- the notes of the release say what E25 to E28 fixed, by finding
+
+### E30 release-notes
+status: planned | depends: E28
+Goal: The notes of release 0.3.1 say what E25 to E28 changed, by finding of `docs/brainstorm/2026-12-28-field-test.md`.
+Out of scope: code; E29
+Notes: E25 to E28 stay in release 0.4.0, because a completed epic does not change its release. Release 0.3.1 is cut from `develop`, so it carries their code; this epic only writes down what that code does.
+
 ## Release 0.4.0: ready for any project
 
 Must have:
@@ -220,3 +231,4 @@ Parts of the product document that no epic covers so far:
 - 2026-12-29: E29: Asked by the developer: E29 also replaces the rule that one agent works alone with a number of sub-agents that the developer allows
 - 2026-12-29: E27: Approved by the developer: the program knows no language, no test tool and no report format; results are plain lines, and when: sets the stage of a check
 - 2026-12-31: E29: Decided by the developer on 2026-12-30 and 2026-12-31: the sub-agents leave E29 and the rule of one agent stays; E29 also brings the documents in line with the code and takes the debts of the review of E28
+- 2026-12-31: 0.3.1, E30: The developer asked for release 0.3.1 of what is on develop; E25 to E28 are completed and keep release 0.4.0, so the new epic E30 release-notes carries release 0.3.1
