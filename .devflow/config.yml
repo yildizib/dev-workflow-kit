@@ -41,3 +41,6 @@ package:
 
 # The version of the project: the first version line of Cargo.toml.
 version: sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1
+
+# Raises it in the three places that carry it; `release start` runs it with the number.
+raise_version: sh scripts/raise-version.sh {version}
