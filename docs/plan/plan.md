@@ -161,7 +161,7 @@ Must have:
 - the notes of the release say what E25 to E28 fixed, by finding
 
 ### E30 release-notes
-status: planned | depends: E28
+status: completed | depends: E28
 Goal: The notes of release 0.3.1 say what E25 to E28 changed, by finding of `docs/brainstorm/2026-12-28-field-test.md`.
 Out of scope: code; E29
 Notes: E25 to E28 stay in release 0.4.0, because a completed epic does not change its release. Release 0.3.1 is cut from `develop`, so it carries their code; this epic only writes down what that code does.
