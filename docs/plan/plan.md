@@ -168,7 +168,7 @@ Out of scope: code; E29
 Notes: E25 to E28 stay in release 0.4.0, because a completed epic does not change its release. Release 0.3.1 is cut from `develop`, so it carries their code; this epic only writes down what that code does.
 
 ### E31 raise-version
-status: planned | depends: E30
+status: in_progress | depends: E30
 Goal: `release start` raises the version of this project, so that a release needs no epic only for its number.
 Out of scope: the notes (E30); any other change of the release path
 Notes: The version is in `Cargo.toml`, `Cargo.lock` and `.devflow/version`. The command of `raise_version:` changes the three, and the first use of it is release 0.3.1.
