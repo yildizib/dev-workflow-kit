@@ -62,6 +62,7 @@ mod plan;
 mod platform_tests;
 mod product;
 mod program_copy;
+mod raise_version;
 mod release;
 mod repository;
 mod rights;
