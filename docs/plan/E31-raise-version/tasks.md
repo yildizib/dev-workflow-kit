@@ -13,7 +13,7 @@ that no test can prove E31-T01-C3 [manual]: ...
 -->
 
 ## T01 raise-version-script
-status: verified | issue: github#458 | branch: feature/E31-T01-raise-version-script | pr: | depends: none
+status: completed | issue: github#458 | branch: feature/E31-T01-raise-version-script | pr: #459 (4f06e33) | depends: none
 Goal: A script raises the version of this project in its three places, and the configuration names it.
 - [x] E31-T01-C1: `scripts/raise-version.sh <number>` run on a copy of `Cargo.toml`, `Cargo.lock` and `.devflow/version` writes the number in each, and every other line stays as it was.
 - [x] E31-T01-C2: The script stops with an error and changes no file when the number is not three numbers (`1.2`, `v1.2.3`, `1.2.3-rc1`) or is missing.
